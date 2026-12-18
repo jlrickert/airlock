@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,6 +44,25 @@ type Config struct {
 	// connection; "0s" means until reset by hand.
 	BreakerFor     *spec.Duration `json:"breaker_for,omitempty"`
 	SessionTimeout spec.Duration  `json:"session_timeout,omitempty"`
+	// Web turns on the owner's web GUI on its own listener.
+	Web *Web `json:"web,omitempty"`
+}
+
+// Web configures the GUI listener.
+type Web struct {
+	Listen string `json:"listen"`
+	// BaseURL is where browsers reach the GUI. Its origin is checked on
+	// every change, its host is the passkey relying party ID, and https
+	// marks cookies Secure.
+	BaseURL string `json:"base_url"`
+	TLS     *TLS   `json:"tls,omitempty"`
+	// AllowedCIDRs limits client addresses; empty allows any.
+	AllowedCIDRs []string `json:"allowed_cidrs,omitempty"`
+	// AllowPlainHTTP permits plain HTTP on a non-loopback listener, for a
+	// TLS-terminating proxy.
+	AllowPlainHTTP bool `json:"allow_plain_http,omitempty"`
+	// TrustedProxies may set X-Forwarded-For.
+	TrustedProxies []string `json:"trusted_proxies,omitempty"`
 }
 
 // TLS names the certificate and key files.
@@ -143,10 +164,55 @@ func (c *Config) check() error {
 	if c.BreakerFor != nil && *c.BreakerFor < 0 {
 		p = append(p, "breaker_for must not be negative")
 	}
+	if c.Web != nil {
+		p = append(p, c.Web.check()...)
+	}
 	if len(p) > 0 {
 		return fmt.Errorf("config: %s", strings.Join(p, "; "))
 	}
 	return nil
+}
+
+func (w *Web) check() []string {
+	var p []string
+	host, _, err := net.SplitHostPort(w.Listen)
+	if err != nil {
+		p = append(p, fmt.Sprintf("web.listen %q must be host:port", w.Listen))
+	} else if w.TLS == nil && !w.AllowPlainHTTP && !isLoopback(host) {
+		p = append(p, "web.listen is not a loopback address: set web.tls, or web.allow_plain_http behind a TLS-terminating proxy")
+	}
+	if w.TLS != nil && (w.TLS.Cert == "" || w.TLS.Key == "") {
+		p = append(p, "web.tls needs cert and key")
+	}
+	u, err := url.Parse(w.BaseURL)
+	switch {
+	case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil:
+		p = append(p, "web.base_url must be an origin such as https://airlock.example.com:8444")
+	case net.ParseIP(u.Hostname()) != nil:
+		p = append(p, "web.base_url must use a host name, not an IP address: passkeys need one (use localhost for local testing)")
+	case u.Scheme == "http" && !isLoopback(u.Hostname()):
+		p = append(p, "web.base_url must be https unless the host is localhost")
+	}
+	for _, list := range [][]string{w.AllowedCIDRs, w.TrustedProxies} {
+		for _, c := range list {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				p = append(p, fmt.Sprintf("web: %q is not a CIDR", c))
+			}
+		}
+	}
+	return p
+}
+
+// Origin returns base_url's origin, e.g. https://airlock.example.com:8444.
+// prefixes parses CIDRs that check has accepted.
+func prefixes(list []string) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(list))
+	for _, c := range list {
+		if p, err := netip.ParsePrefix(c); err == nil {
+			out = append(out, p.Masked())
+		}
+	}
+	return out
 }
 
 func isLoopback(host string) bool {

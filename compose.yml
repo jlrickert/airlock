@@ -20,7 +20,9 @@ services:
       - ./dev/gateway/airlockd.json:/etc/airlock/airlockd.json:ro
       - ./dev/gateway:/dev-gateway:ro
       - state:/state
-    ports: ["127.0.0.1:${AIRLOCK_STACK_PORT:-8443}:8443"]
+    ports:
+      - "127.0.0.1:${AIRLOCK_STACK_PORT:-8443}:8443"
+      - "127.0.0.1:${AIRLOCK_STACK_WEB_PORT:-8445}:8444"
 
   web-1:
     build: &target {context: dev/target, dockerfile: Containerfile}

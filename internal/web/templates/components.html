@@ -1,0 +1,56 @@
+{{/* Shared components. Each takes the arguments its comment lists; build
+     them with dict. */}}
+
+{{/* flashes: the view. Shows its Notice, Warning and Error. */}}
+{{define "flashes"}}
+{{- if .Notice}}
+<div class="toasts">
+  <div class="toast ok" role="status"><p>{{.Notice}}</p><button type="button" class="link" data-close>Close</button></div>
+</div>
+{{- end}}
+{{- if .Warning}}
+<p class="flash warn" role="status">{{.Warning}}</p>
+{{- end}}
+{{- if .Error}}
+<p class="flash err" role="alert">{{.Error}}</p>
+{{- end}}
+{{end}}
+
+{{/* field: Name, Label; optional ID, LabelHidden, Type (text), Value, Hint,
+     Error, Autocomplete, InputMode, MinLength, MaxLength, Pattern,
+     Capitalize, Required, Autofocus, Prose (a value that is ordinary words,
+     so spelling is checked), Rows (a value of several lines). */}}
+{{define "field"}}
+{{- $id := or .ID (print "f-" .Name)}}
+<div class="field">
+  <label for="{{$id}}"{{if .LabelHidden}} class="visually-hidden"{{end}}>{{.Label}}</label>
+  {{- if .Rows}}
+  <textarea id="{{$id}}" name="{{.Name}}" rows="{{.Rows}}"
+    {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
+    {{- if not .Prose}} spellcheck="false"{{end}}
+    {{- if or .Hint .Error}} aria-describedby="{{if .Hint}}{{$id}}-hint{{end}}{{if and .Hint .Error}} {{end}}{{if .Error}}{{$id}}-error{{end}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
+    {{- if .Required}} required{{end}}>{{.Value}}</textarea>
+  {{- else}}
+  <input type="{{or .Type "text"}}" id="{{$id}}" name="{{.Name}}"
+    {{- if .Value}} value="{{.Value}}"{{end}}
+    {{- if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}
+    {{- if .InputMode}} inputmode="{{.InputMode}}"{{end}}
+    {{- if .MinLength}} minlength="{{.MinLength}}"{{end}}
+    {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
+    {{- if .Pattern}} pattern="{{.Pattern}}"{{end}}
+    {{- if .Capitalize}} autocapitalize="{{.Capitalize}}"{{end}}
+    {{- if not .Prose}} spellcheck="false"{{end}}
+    {{- if or .Hint .Error}} aria-describedby="{{if .Hint}}{{$id}}-hint{{end}}{{if and .Hint .Error}} {{end}}{{if .Error}}{{$id}}-error{{end}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
+    {{- if .Required}} required{{end}}
+    {{- if .Autofocus}} autofocus{{end}}>
+  {{- end}}
+  {{- if .Hint}}
+  <p class="hint" id="{{$id}}-hint">{{.Hint}}</p>
+  {{- end}}
+  {{- if .Error}}
+  <p class="error" id="{{$id}}-error">{{.Error}}</p>
+  {{- end}}
+</div>
+{{end}}

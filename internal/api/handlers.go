@@ -41,12 +41,15 @@ func (s *Server) vaultStatus(w http.ResponseWriter, _ *http.Request) error {
 	return ok(w, vs)
 }
 
-func (s *Server) vaultState() (VaultStatus, error) {
-	h, err := s.Store.VaultHeader()
+func (s *Server) vaultState() (VaultStatus, error) { return VaultState(s.Store, s.Vault) }
+
+// VaultState reports whether the vault exists and is unlocked.
+func VaultState(st *store.Store, v *vault.State) (VaultStatus, error) {
+	h, err := st.VaultHeader()
 	if err != nil {
 		return VaultStatus{}, err
 	}
-	vs := VaultStatus{Initialized: h != nil, Sealed: s.Vault.Sealed()}
+	vs := VaultStatus{Initialized: h != nil, Sealed: v.Sealed()}
 	if h != nil {
 		vs.KDF = h.KDF
 	}
@@ -54,39 +57,49 @@ func (s *Server) vaultState() (VaultStatus, error) {
 }
 
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) error {
+	st, err := StatusOf(s.Store, s.Vault)
+	if err != nil {
+		return err
+	}
+	return ok(w, st)
+}
+
+// StatusOf summarizes the vault, the counts of each kind, and the blocked
+// connections. The API's /status and the GUI's overview share it.
+func StatusOf(s *store.Store, v *vault.State) (Status, error) {
 	var st Status
 	var err error
-	if st.Vault, err = s.vaultState(); err != nil {
-		return err
+	if st.Vault, err = VaultState(s, v); err != nil {
+		return st, err
 	}
-	scripts, err := s.Store.ListScripts()
+	scripts, err := s.ListScripts()
 	if err != nil {
-		return err
+		return st, err
 	}
-	groups, err := s.Store.ListGroups()
+	groups, err := s.ListGroups()
 	if err != nil {
-		return err
+		return st, err
 	}
-	conns, err := s.Store.ListConnections()
+	conns, err := s.ListConnections()
 	if err != nil {
-		return err
+		return st, err
 	}
-	creds, err := s.Store.ListCredentials()
+	creds, err := s.ListCredentials()
 	if err != nil {
-		return err
+		return st, err
 	}
-	toks, err := s.Store.ListTokens()
+	toks, err := s.ListTokens()
 	if err != nil {
-		return err
+		return st, err
 	}
-	if st.Breakers, err = s.Store.ListBreakers(); err != nil {
-		return err
+	if st.Breakers, err = s.ListBreakers(); err != nil {
+		return st, err
 	}
 	if st.Breakers == nil {
 		st.Breakers = []store.Breaker{}
 	}
 	st.Scripts, st.Groups, st.Connections, st.Credentials, st.Tokens = len(scripts), len(groups), len(conns), len(creds), len(toks)
-	return ok(w, st)
+	return st, nil
 }
 
 // UnlockRequest carries the vault secret.
