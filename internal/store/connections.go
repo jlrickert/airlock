@@ -9,6 +9,7 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/jlrickert/airlock/internal/spec"
 )
@@ -86,8 +87,15 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 	if c.RunnerMode != RunnerKept && c.RunnerMode != RunnerEphemeral {
 		return invalid("runner_mode must be kept or ephemeral")
 	}
-	if strings.ContainsAny(c.HostKey, "\r\n") {
-		return invalid("host_key must be one line")
+	if c.HostKey = strings.TrimSpace(c.HostKey); c.HostKey != "" {
+		if strings.ContainsAny(c.HostKey, "\r\n") {
+			return invalid("host_key must be one line")
+		}
+		pk, _, _, _, err := ssh.ParseAuthorizedKey([]byte(c.HostKey))
+		if err != nil {
+			return invalid("host_key: %v", err)
+		}
+		c.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk)))
 	}
 	for k, v := range c.Labels {
 		if !labelRe.MatchString(k) || !labelRe.MatchString(v) {
@@ -229,5 +237,19 @@ func (s *Store) DeleteConnection(name string) error {
 			return fmt.Errorf("delete breaker: %w", err)
 		}
 		return conns.Delete([]byte(name))
+	})
+}
+
+// SetConnectionArch records the architecture detected on a connection.
+// It is a cache, so it neither bumps Updated nor notifies watchers.
+func (s *Store) SetConnectionArch(name, arch string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		conns := tx.Bucket(bConnections)
+		c, found, err := getJSON[Connection](conns, name)
+		if err != nil || !found || c.Arch == arch {
+			return err
+		}
+		c.Arch = arch
+		return putJSON(conns, []byte(name), c)
 	})
 }
