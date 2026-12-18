@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	bolt "go.etcd.io/bbolt"
 	berrors "go.etcd.io/bbolt/errors"
@@ -62,6 +63,9 @@ func CheckScript(def spec.Definition, body []byte) error {
 	}
 	if bytes.IndexByte(body, 0) >= 0 {
 		return invalid("script body contains a NUL byte")
+	}
+	if !utf8.Valid(body) {
+		return invalid("script body is not valid UTF-8")
 	}
 	d := def
 	if err := d.Validate(); err != nil {

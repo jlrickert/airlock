@@ -36,7 +36,7 @@ var ErrExpired = errors.New("token expired")
 type Token struct {
 	Name          string            `json:"name"`
 	Kind          string            `json:"kind"`
-	Hash          string            `json:"hash"`
+	Hash          string            `json:"hash,omitempty"`
 	Hint          string            `json:"hint"`
 	Connections   []string          `json:"connections,omitempty"`
 	Labels        map[string]string `json:"labels,omitempty"`
