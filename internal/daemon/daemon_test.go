@@ -27,6 +27,7 @@ func TestParseConfig(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"state_dir": "rel", "listen": "127.0.0.1:1"}`,
+		`{"state_dir": "/` + strings.Repeat("x", 100) + `", "listen": "127.0.0.1:1"}`,
 		`{"state_dir": "/s", "listen": "0.0.0.0:8443"}`,
 		`{"state_dir": "/s", "listen": "127.0.0.1:8443", "unknown": 1}`,
 		`{"state_dir": "/s", "listen": "127.0.0.1:99999"}`,
