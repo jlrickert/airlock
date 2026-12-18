@@ -173,17 +173,46 @@ func resolve(c *catalog, e *entry, a args) ([]string, error) {
 // callTool runs a tool for a token. It returns a protocol-level error only
 // for problems with the call itself; failures on a target are results.
 func (g *Gateway) callTool(ctx context.Context, ts *tokenServer, name string, raw json.RawMessage) *mcp.CallToolResult {
-	reqID := newRequestID()
-	start := time.Now()
 	tok, err := g.currentToken(ts)
 	if err != nil {
-		g.audit(ts.tokenName, name, "", reqID, start, false, err)
+		g.audit(ts.tokenName, name, "", newRequestID(), time.Now(), false, err)
 		return errorResult(agentErr(CodeUnauthorized, "this token is no longer valid"))
 	}
 	if !g.limiter.allow(ts.hash, tok.RatePerMinute) {
-		g.audit(ts.tokenName, name, "", reqID, start, false, errors.New("rate limited"))
+		g.audit(ts.tokenName, name, "", newRequestID(), time.Now(), false, errors.New("rate limited"))
 		return errorResult(agentErr(CodeRateLimited, "too many calls; slow down"))
 	}
+	return g.invoke(ctx, tok, name, raw)
+}
+
+// RunAsOwner runs a tool on one connection for the owner (airlock tool
+// run), through the same validation and output handling as an agent call.
+// The result is the JSON an agent would see.
+func (g *Gateway) RunAsOwner(ctx context.Context, tool, connection string, params map[string]json.RawMessage, dryRun bool) (isError bool, result json.RawMessage, err error) {
+	args := map[string]any{"target": connection}
+	for k, v := range params {
+		if _, reserved := spec.ReservedParams[k]; reserved {
+			return false, nil, fmt.Errorf("parameter %q is reserved", k)
+		}
+		args[k] = v
+	}
+	if dryRun {
+		args["dry_run"] = true
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return false, nil, err
+	}
+	tok := store.Token{Name: "owner", Kind: store.TokenAgent, AllTools: true, Connections: []string{connection}}
+	res := g.invoke(ctx, tok, tool, raw)
+	return res.IsError, json.RawMessage(res.Content[0].(*mcp.TextContent).Text), nil
+}
+
+// invoke runs a call for a token whose validity is already established.
+func (g *Gateway) invoke(ctx context.Context, tok store.Token, name string, raw json.RawMessage) *mcp.CallToolResult {
+	reqID := newRequestID()
+	start := time.Now()
+	ts := &tokenServer{tokenName: tok.Name}
 	cat, err := buildCatalog(g.cfg.Store, tok)
 	if err != nil {
 		g.audit(ts.tokenName, name, "", reqID, start, false, err)

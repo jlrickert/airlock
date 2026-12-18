@@ -253,3 +253,48 @@ func (s *Store) SetConnectionArch(name, arch string) error {
 		return putJSON(conns, []byte(name), c)
 	})
 }
+
+// ImportConnections creates or (with replace) replaces a batch of
+// connections in one transaction: all or nothing.
+func (s *Store) ImportConnections(batch []Connection, replace bool) ([]ImportResult, error) {
+	var out []ImportResult
+	err := s.update(func(tx *bolt.Tx) error {
+		conns := tx.Bucket(bConnections)
+		now := s.now()
+		seen := map[string]bool{}
+		for _, c := range batch {
+			if seen[c.Name] {
+				return invalid("connection %s appears twice", c.Name)
+			}
+			seen[c.Name] = true
+			old, found, err := getJSON[Connection](conns, c.Name)
+			if err != nil {
+				return err
+			}
+			action := ActionCreated
+			c.Created, c.Arch = now, ""
+			if found {
+				if !replace {
+					return exists("connection", c.Name)
+				}
+				action, c.Created = ActionReplaced, old.Created
+				if old.Host == c.Host && old.Port == c.Port {
+					c.Arch = old.Arch
+				}
+			}
+			if err := checkConnection(tx, &c); err != nil {
+				return fmt.Errorf("connection %s: %w", c.Name, err)
+			}
+			c.Updated = now
+			if err := putJSON(conns, []byte(c.Name), c); err != nil {
+				return err
+			}
+			out = append(out, ImportResult{Name: c.Name, Action: action})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

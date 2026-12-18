@@ -36,7 +36,14 @@ type Server struct {
 	Transport transport.Transport
 	// FetchHostKey reads a server's host key for pinning.
 	FetchHostKey func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
-	Log          *slog.Logger
+	// Tools runs a tool as the owner (airlock tool run).
+	Tools ToolRunner
+	Log   *slog.Logger
+}
+
+// ToolRunner runs a tool on one connection through the agent call path.
+type ToolRunner interface {
+	RunAsOwner(ctx context.Context, tool, connection string, params map[string]json.RawMessage, dryRun bool) (isError bool, result json.RawMessage, err error)
 }
 
 // Error is the error body: {"error": {...}}.
@@ -105,10 +112,15 @@ func (s *Server) Handler() http.Handler {
 	route("POST /connections/{name}/test", s.testConnection)
 	route("POST /connections/{name}/uninstall", s.uninstallConnection)
 	route("POST /hostkeys", s.fetchHostKey)
+	route("POST /connections/import", s.importConnections)
+
+	route("POST /tools/{name}/run", s.runTool)
 
 	route("GET /credentials", s.listCredentials)
 	route("POST /credentials", s.createCredential)
 	route("GET /credentials/{name}", s.getCredential)
+	route("POST /credentials/import", s.importCredentials)
+	route("POST /credentials/export", s.exportCredentials)
 	route("DELETE /credentials/{name}", s.deleteCredential)
 
 	route("GET /tokens", s.listTokens)

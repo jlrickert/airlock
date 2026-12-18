@@ -9,7 +9,6 @@ import (
 
 	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/spec"
-	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/vault"
 )
@@ -480,35 +479,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	c := store.Credential{Name: req.Name, Kind: req.Kind, User: req.User}
-	var secret []byte
-	switch req.Kind {
-	case store.CredentialSSHKey:
-		if req.Password != "" {
-			return badRequest("password is only for kind password")
-		}
-		var key sshkey.Key
-		switch {
-		case req.Generate && req.PrivateKey != "":
-			return badRequest("give private_key or generate, not both")
-		case req.Generate:
-			key, err = sshkey.Generate("airlock:" + req.Name)
-		case req.PrivateKey != "":
-			key, err = sshkey.Parse([]byte(req.PrivateKey), []byte(req.Passphrase))
-		default:
-			return badRequest("ssh_key needs private_key or generate")
-		}
-		if err != nil {
-			return err
-		}
-		c.PublicKey, c.Fingerprint, secret = key.Public, key.Fingerprint, key.Private
-	case store.CredentialPassword:
-		if req.PrivateKey != "" || req.Passphrase != "" || req.Generate {
-			return badRequest("private_key, passphrase and generate are only for kind ssh_key")
-		}
-		secret = []byte(req.Password)
-	default:
-		return badRequest("kind must be ssh_key or password")
+	c, secret, err := credentialFrom(req)
+	if err != nil {
+		return err
 	}
 	c, err = s.Store.PutCredential(c, secret, k, req.Replace)
 	clear(secret)
