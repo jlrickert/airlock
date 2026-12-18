@@ -6,10 +6,16 @@
   <p>No owner password is set. On the gateway, run <code>airlockd owner set-password</code>, then load this page again.</p>
   {{- else if .Data.PasswordOff}}
   <p>Password sign-in is turned off for this gateway.</p>
+  {{- else if .Data.Code}}
+  <form method="post" action="/login/code" class="stack">
+    {{- template "code" "Six digits. It changes every 30 seconds."}}
+    <button type="submit" class="button">Sign in</button>
+  </form>
+  <p><a href="/login">Start again</a></p>
   {{- else}}
   <form method="post" action="/login" class="stack">
-    {{- /* A username field the browser fills from its password manager,
-         so a saved password is matched to this gateway's owner. */}}
+    {{- /* A username the browser's password manager files the password
+         under, so a saved password is matched to this gateway's owner. */}}
     <input type="text" name="username" value="owner" autocomplete="username" hidden>
     {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Autofocus" true)}}
     <button type="submit" class="button">Sign in</button>

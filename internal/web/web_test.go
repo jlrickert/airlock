@@ -52,13 +52,15 @@ func (c *clock) add(d time.Duration) {
 }
 
 type harness struct {
-	t      *testing.T
-	st     *store.Store
-	srv    *Server
-	h      http.Handler
-	clock  *clock
-	audit  *bytes.Buffer
+	t     *testing.T
+	st    *store.Store
+	srv   *Server
+	h     http.Handler
+	clock *clock
+	audit *bytes.Buffer
+	// cookie is the session cookie; jar holds the others by name.
 	cookie *http.Cookie
+	jar    map[string]*http.Cookie
 }
 
 func setup(t *testing.T, mod func(*Config)) *harness {
@@ -87,7 +89,7 @@ func setup(t *testing.T, mod func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{t: t, st: st, srv: srv, h: srv.Handler(), clock: c, audit: &audit}
+	return &harness{t: t, st: st, srv: srv, h: srv.Handler(), clock: c, audit: &audit, jar: map[string]*http.Cookie{}}
 }
 
 type req struct {
@@ -124,13 +126,21 @@ func (h *harness) do(r req) *httptest.ResponseRecorder {
 	if h.cookie != nil {
 		hr.AddCookie(h.cookie)
 	}
+	for _, c := range h.jar {
+		hr.AddCookie(c)
+	}
 	w := httptest.NewRecorder()
 	h.h.ServeHTTP(w, hr)
 	for _, c := range w.Result().Cookies() {
-		if c.MaxAge < 0 {
+		switch {
+		case strings.HasSuffix(c.Name, sessionCookie) && c.MaxAge < 0:
 			h.cookie = nil
-		} else {
+		case strings.HasSuffix(c.Name, sessionCookie):
 			h.cookie = c
+		case c.MaxAge < 0:
+			delete(h.jar, c.Name)
+		default:
+			h.jar[c.Name] = c
 		}
 	}
 	return w
@@ -339,20 +349,6 @@ func TestHTMXUnauthorized(t *testing.T) {
 func TestPasswordStates(t *testing.T) {
 	h := setup(t, nil)
 	if _, err := h.st.UpdateOwner(func(o *store.Owner) error {
-		o.TOTP = &store.SealedSecret{Salt: []byte("s"), Nonce: []byte("n"), Ciphertext: []byte("c")}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	expect(t, h.login(testPassword), http.StatusForbidden, "TOTP")
-	if h.cookie != nil {
-		t.Fatal("signed in past a TOTP secret")
-	}
-
-	if err := h.st.ResetFactors(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.st.UpdateOwner(func(o *store.Owner) error {
 		o.PasswordHash = ""
 		return nil
 	}); err != nil {
@@ -469,6 +465,9 @@ func TestNoInlineScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages["overview"] = h.do(req{method: "GET", path: "/"}).Body.String()
+	pages["security"] = h.do(req{method: "GET", path: "/security"}).Body.String()
+	pages["totp setup"] = h.do(req{method: "GET", path: "/security/totp"}).Body.String()
+	pages["reauth"] = h.do(req{method: "GET", path: "/reauth"}).Body.String()
 	for name, body := range pages {
 		if !strings.Contains(body, "<!doctype html>") {
 			t.Fatalf("%s: not a page:\n%s", name, body)

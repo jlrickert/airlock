@@ -1,26 +1,39 @@
 package web
 
 import (
-	"context"
 	"net/http"
+	"sync/atomic"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 )
 
-// hashing bounds concurrent password checks: each argon2id run takes 64 MiB.
-var hashing = make(chan struct{}, 2)
+// codeStepTimeout is how long a sign-in waits for its TOTP code.
+const codeStepTimeout = 5 * time.Minute
+
+// pendingLogin is a sign-in whose password was right, waiting for its TOTP
+// code. It holds the opened secret, never the password.
+type pendingLogin struct {
+	secret []byte
+	addr   string
+	tries  atomic.Int32
+}
 
 type loginData struct {
 	// NoPassword: no owner password is set yet.
 	NoPassword bool
 	// PasswordOff: the owner turned password sign-in off.
 	PasswordOff bool
+	// Code: the password was right; the page asks for the TOTP code.
+	Code bool
 }
 
-func (s *Server) loginState() (store.Owner, loginData, error) {
+func (s *Server) loginView(r *http.Request) (view, error) {
+	v := s.newView(r, "Sign in", "/login")
 	o, err := s.cfg.Store.GetOwner()
-	return o, loginData{NoPassword: o.PasswordHash == "", PasswordOff: !o.PasswordLogin}, err
+	v.Data = loginData{NoPassword: o.PasswordHash == "", PasswordOff: !o.PasswordLogin}
+	return v, err
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
@@ -28,78 +41,104 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	_, data, err := s.loginState()
+	v, err := s.loginView(r)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	v := s.newView(r, "Sign in", "/login")
-	v.Data = data
 	s.render(w, "login", v, http.StatusOK)
+}
+
+// refuseLogin shows the sign-in page again with err's message, at the
+// password step or, with code, the code step.
+func (s *Server) refuseLogin(w http.ResponseWriter, r *http.Request, err error, code bool) {
+	status, msg, ok := factorMessage(err)
+	if !ok {
+		s.fail(w, r, err)
+		return
+	}
+	v, verr := s.loginView(r)
+	if verr != nil {
+		s.fail(w, r, verr)
+		return
+	}
+	d := v.Data.(loginData)
+	d.Code = code
+	v.Data, v.Error = d, msg
+	s.render(w, "login", v, status)
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	addr := addrFrom(r.Context())
-	owner, data, err := s.loginState()
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	v := s.newView(r, "Sign in", "/login")
-	v.Data = data
-	refuse := func(code int, msg string) {
-		v.Error = msg
-		s.render(w, "login", v, code)
-	}
-	if data.NoPassword || data.PasswordOff {
-		refuse(http.StatusForbidden, "Password sign-in is not available.")
-		return
-	}
-	if !s.limiter.Allow(addr) {
-		s.cfg.Audit.Warn("web sign-in refused", "reason", "too many failures", "addr", addr)
-		refuse(http.StatusTooManyRequests, "Too many failed sign-ins from this address. Wait a few minutes and try again.")
-		return
-	}
 	password := r.PostFormValue("password")
-	ok, stale, err := s.verify(r.Context(), owner.PasswordHash, password)
+	o, err := s.checkPassword(r.Context(), addr, password)
 	if err != nil {
-		refuse(http.StatusServiceUnavailable, "The gateway is busy. Try again in a moment.")
+		s.refuseLogin(w, r, err, false)
 		return
 	}
-	if !ok {
-		s.limiter.Fail(addr)
-		s.cfg.Audit.Warn("web sign-in failed", "method", "password", "addr", addr)
-		refuse(http.StatusUnauthorized, "That password is not right.")
+	if o.TOTP == nil {
+		s.limiter.Reset(addr)
+		s.signIn(w, r, "password")
 		return
 	}
-	if owner.TOTP != nil {
-		// TOTP sign-in arrives with TOTP enrolment; until then a stored
-		// secret must not be skipped.
-		refuse(http.StatusForbidden, "This gateway needs a TOTP code, which this version cannot check.")
+	secret, err := s.openTOTP(r.Context(), o, password)
+	if err != nil {
+		s.refuseLogin(w, r, err, false)
 		return
 	}
-	s.limiter.Reset(addr)
-	if stale {
-		s.rehash(password)
-	}
-	if err := s.openSession(w, r, "password"); err != nil {
+	token := randomToken()
+	now := s.cfg.Now()
+	s.pending.put(sessionID(token), &pendingLogin{secret: secret, addr: addr}, now.Add(codeStepTimeout), now)
+	http.SetCookie(w, s.newCookie(pendingCookie, token, codeStepTimeout))
+	v, err := s.loginView(r)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.cfg.Audit.Info("web sign-in", "method", "password", "addr", addr)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	d := v.Data.(loginData)
+	d.Code = true
+	v.Data = d
+	s.render(w, "login", v, http.StatusOK)
 }
 
-// verify checks a password with at most len(hashing) checks at once.
-func (s *Server) verify(ctx context.Context, hash, password string) (ok, stale bool, err error) {
-	select {
-	case hashing <- struct{}{}:
-	case <-ctx.Done():
-		return false, false, ctx.Err()
+var errCodeStepGone = &errFactor{http.StatusUnauthorized, "That sign-in has expired. Enter your password again."}
+
+func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
+	addr := addrFrom(r.Context())
+	c, err := r.Cookie(s.cookieName(pendingCookie))
+	if err != nil {
+		s.refuseLogin(w, r, errCodeStepGone, false)
+		return
 	}
-	defer func() { <-hashing }()
-	ok, stale = passwd.Verify(hash, password, passwd.Default)
-	return ok, stale, nil
+	key := sessionID(c.Value)
+	p, ok := s.pending.get(key, s.cfg.Now())
+	if !ok || p.addr != addr {
+		s.refuseLogin(w, r, errCodeStepGone, false)
+		return
+	}
+	if err := s.checkCode(addr, p.secret, r.PostFormValue("code")); err != nil {
+		if p.tries.Add(1) >= passwd.MaxFailures {
+			s.pending.del(key)
+			s.refuseLogin(w, r, errCodeStepGone, false)
+			return
+		}
+		s.refuseLogin(w, r, err, true)
+		return
+	}
+	s.pending.del(key)
+	http.SetCookie(w, s.newCookie(pendingCookie, "", -1))
+	s.limiter.Reset(addr)
+	s.signIn(w, r, "password+totp")
+}
+
+// signIn opens a session and goes to the overview.
+func (s *Server) signIn(w http.ResponseWriter, r *http.Request, method string) {
+	if err := s.openSession(w, r, method); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.cfg.Audit.Info("web sign-in", "method", method, "addr", addrFrom(r.Context()))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // rehash stores the password again with the current parameters.

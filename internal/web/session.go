@@ -6,19 +6,37 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/store"
 )
 
-const cookieName = "airlock-session"
+const (
+	sessionCookie = "airlock-session"
+	// pendingCookie names a sign-in waiting for its TOTP code.
+	pendingCookie = "airlock-pending"
+)
 
-// cookie is the session cookie's name: with the __Host- prefix over https,
-// so the browser accepts it only Secure, for this host, on path /.
-func (s *Server) cookie() string {
+// cookieName is a cookie's name: with the __Host- prefix over https, so the
+// browser accepts it only Secure, for this host, on path /.
+func (s *Server) cookieName(base string) string {
 	if s.secure {
-		return "__Host-" + cookieName
+		return "__Host-" + base
 	}
-	return cookieName
+	return base
+}
+
+// newCookie sets a cookie for maxAge, or removes it when maxAge < 0.
+func (s *Server) newCookie(base, value string, maxAge time.Duration) *http.Cookie {
+	age := int(maxAge.Seconds())
+	if maxAge < 0 {
+		age = -1
+	}
+	// Secure follows base_url: plain http is allowed on loopback.
+	return &http.Cookie{ //nolint:gosec // Secure is set whenever base_url is https
+		Name: s.cookieName(base), Value: value, Path: "/", MaxAge: age,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
+	}
 }
 
 func randomToken() string {
@@ -38,7 +56,7 @@ func sessionID(value string) string {
 // still open. It ends one that has expired and records use at most once a
 // minute.
 func (s *Server) loadSession(r *http.Request) (store.WebSession, bool) {
-	c, err := r.Cookie(s.cookie())
+	c, err := r.Cookie(s.cookieName(sessionCookie))
 	if err != nil || c.Value == "" {
 		return store.WebSession{}, false
 	}
@@ -82,12 +100,7 @@ func (s *Server) openSession(w http.ResponseWriter, r *http.Request, method stri
 	if err := s.cfg.Store.PutWebSession(ws, now.Add(-IdleTimeout)); err != nil {
 		return err
 	}
-	// Secure follows base_url: plain http is allowed on loopback.
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is set whenever base_url is https
-		Name: s.cookie(), Value: value, Path: "/",
-		MaxAge: int(MaxAge.Seconds()), HttpOnly: true, Secure: s.secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	http.SetCookie(w, s.newCookie(sessionCookie, value, MaxAge))
 	return nil
 }
 
@@ -97,10 +110,7 @@ func (s *Server) closeSession(w http.ResponseWriter, r *http.Request) {
 	if ws, ok := sessionFrom(r.Context()); ok {
 		_ = s.cfg.Store.DeleteWebSessions("", ws.ID)
 	}
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // matches openSession
-		Name: s.cookie(), Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.secure,
-		SameSite: http.SameSiteLaxMode,
-	})
+	http.SetCookie(w, s.newCookie(sessionCookie, "", -1))
 	// Local storage holds only the light or dark choice, which is kept.
 	w.Header().Set("Clear-Site-Data", `"cookies", "cache"`)
 }

@@ -44,6 +44,7 @@ type view struct {
 // nav is the rail. Later pages add their entries here.
 var nav = []navItem{
 	{Title: "Overview", URL: "/"},
+	{Title: "Security", URL: "/security"},
 }
 
 // newView starts the view of a page at path for the request's session.

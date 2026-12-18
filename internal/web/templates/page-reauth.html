@@ -1,0 +1,19 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Confirm it's you</h1>
+</header>
+{{- template "flashes" .}}
+<section class="unit">
+  <div class="unit-body">
+    <p>This change needs a full sign-in within the last five minutes.</p>
+    <form method="post" action="/reauth" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="next" value="{{.Data.Next}}">
+      <input type="text" name="username" value="owner" autocomplete="username" hidden>
+      {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Autofocus" true)}}
+      {{- if .Data.TOTP}}{{template "code"}}{{end}}
+      <button type="submit" class="button">Confirm</button>
+    </form>
+  </div>
+</section>
+{{end}}
