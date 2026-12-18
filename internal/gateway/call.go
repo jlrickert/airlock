@@ -313,7 +313,7 @@ func (g *Gateway) runOne(ctx context.Context, tokenName string, e *entry, conn s
 	}
 	if resp.Error != nil {
 		g.audit(tokenName, e.name, conn.Name, reqID, start, false, fmt.Errorf("runner: %s: %s", resp.Error.Code, resp.Error.Message))
-		r.Error = runnerError(resp.Error)
+		r.Error = runnerError(resp.Error, conn)
 		return r
 	}
 
@@ -347,16 +347,16 @@ func transportError(err error) *AgentError {
 	}
 }
 
-// runnerError passes on runner refusals that are about the agent's input;
-// everything else gets a fixed message.
-func runnerError(e *protocol.Error) *AgentError {
+// runnerError passes on runner refusals that are about the agent's input,
+// scrubbed of connection details; everything else gets a fixed message.
+func runnerError(e *protocol.Error, conn store.Connection) *AgentError {
 	switch e.Code {
 	case protocol.CodeInvalidParams, protocol.CodeDryRunUnsupported:
-		return agentErr(CodeInvalidParams, "%s", e.Message)
+		return agentErr(CodeInvalidParams, "%s", scrub(e.Message, conn))
 	case protocol.CodeUnknownRoot:
 		return agentErr(CodeInvalidParams, "unknown root")
 	case protocol.CodeNotFound:
-		return agentErr(CodeNotFound, "%s", e.Message)
+		return agentErr(CodeNotFound, "%s", scrub(e.Message, conn))
 	default:
 		return agentErr(CodeToolFailed, "the tool could not run on this target")
 	}
