@@ -27,8 +27,11 @@ type Owner struct {
 	// the password; nil when TOTP is off.
 	TOTP *SealedSecret `json:"totp,omitempty"`
 	// TOTPLastStep is the last accepted time step, so a code works once.
-	TOTPLastStep int64     `json:"totp_last_step,omitempty"`
-	Updated      time.Time `json:"updated,omitzero"`
+	TOTPLastStep int64 `json:"totp_last_step,omitempty"`
+	// PasskeyUserID is the random WebAuthn user handle every passkey is
+	// registered under; set with the first passkey.
+	PasskeyUserID []byte    `json:"passkey_user_id,omitempty"`
+	Updated       time.Time `json:"updated,omitzero"`
 }
 
 // SealedSecret is a secret encrypted under a password-derived key.
@@ -129,6 +132,16 @@ func (s *Store) ListPasskeys() ([]Passkey, error) {
 	})
 	sortBy(out, func(p Passkey) time.Time { return p.Created })
 	return out, err
+}
+
+// CountPasskeys returns how many passkeys are registered.
+func (s *Store) CountPasskeys() (int, error) {
+	var n int
+	err := s.db.View(func(tx *bolt.Tx) error {
+		n = tx.Bucket(bPasskeys).Stats().KeyN
+		return nil
+	})
+	return n, err
 }
 
 // AddPasskey stores a new passkey.

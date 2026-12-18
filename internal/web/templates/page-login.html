@@ -2,24 +2,37 @@
 <main class="solo" id="main" tabindex="-1">
   <h1>Sign in</h1>
   {{- template "flashes" .}}
-  {{- if .Data.NoPassword}}
-  <p>No owner password is set. On the gateway, run <code>airlockd owner set-password</code>, then load this page again.</p>
-  {{- else if .Data.PasswordOff}}
-  <p>Password sign-in is turned off for this gateway.</p>
-  {{- else if .Data.Code}}
+  {{- if .Data.Code}}
   <form method="post" action="/login/code" class="stack">
     {{- template "code" "Six digits. It changes every 30 seconds."}}
     <button type="submit" class="button">Sign in</button>
   </form>
   <p><a href="/login">Start again</a></p>
   {{- else}}
+  {{- if .Data.NoPassword}}
+  {{- if not .Data.Passkey}}
+  <p>No owner password is set. On the gateway, run <code>airlockd owner set-password</code>, then load this page again.</p>
+  {{- end}}
+  {{- else if .Data.PasswordOff}}
+  <p>Password sign-in is turned off for this gateway.</p>
+  {{- else}}
   <form method="post" action="/login" class="stack">
     {{- /* A username the browser's password manager files the password
-         under, so a saved password is matched to this gateway's owner. */}}
+         under, so a saved password is matched to this gateway's owner.
+         With a passkey registered, the webauthn token lets the browser
+         offer it in the same autofill list. */}}
     <input type="text" name="username" value="owner" autocomplete="username" hidden>
-    {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Autofocus" true)}}
+    {{- $autocomplete := "current-password"}}
+    {{- if .Data.Passkey}}{{$autocomplete = "current-password webauthn"}}{{end}}
+    {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" $autocomplete "Required" true "Autofocus" true)}}
     <button type="submit" class="button">Sign in</button>
   </form>
+  {{- end}}
+  {{- if .Data.Passkey}}
+  <p class="actions"><button type="button" class="button{{if and (not .Data.PasswordOff) (not .Data.NoPassword)}} quiet{{end}}" data-passkey-login hidden>Sign in with a passkey</button></p>
+  <p class="hint" data-passkey-unsupported hidden>This browser cannot use passkeys.</p>
+  <p class="error" data-passkey-status role="status"></p>
+  {{- end}}
   {{- end}}
 </main>
 {{end}}

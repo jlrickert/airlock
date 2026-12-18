@@ -173,9 +173,21 @@ re-encrypts it. Changes on the Security page ask for the password (and code)
 again, and other sensitive changes need a full sign-in within the last five
 minutes.
 
+Passkeys sign in with the device's screen lock or a security key instead of
+the password. Add them on the Security page; each one asks your device to
+verify you (PIN or biometrics), so a passkey sign-in is a full sign-in. The
+sign-in page offers a saved passkey in the password field's autofill and with
+a "Sign in with a passkey" button. The passkey's relying party is the
+`base_url` host, so passkeys made for one `base_url` do not work at another.
+Once a passkey exists, password sign-in can be turned off; the last passkey
+cannot then be removed until password sign-in is back on. Removing a passkey
+also tells the browser's password manager to forget it, where the browser
+supports that.
+
 `airlockd owner set-password` on the gateway cannot re-encrypt the TOTP key,
 so it turns TOTP off. `airlockd owner reset-factors` is the break-glass: it
-removes TOTP, ends all sessions, and turns password sign-in back on.
+removes TOTP and every passkey, ends all sessions, and turns password sign-in
+back on.
 
 Pages carry a strict Content-Security-Policy (only the GUI's own scripts and
 styles, nothing inline, no framing), refuse cross-site requests, and check a

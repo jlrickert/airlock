@@ -3,6 +3,80 @@
   <h1>Security</h1>
 </header>
 {{- template "flashes" .}}
+<section class="unit" id="passkeys">
+  <div class="unit-label"><h2>Passkeys</h2><span class="count">{{len .Data.Passkeys}}</span></div>
+  <div class="unit-body" data-passkey-sync data-rp-id="{{.Data.RPID}}" data-user-id="{{.Data.UserID}}" data-credential-ids="{{.Data.CredentialIDs}}">
+    <p>Sign in with your device's screen lock or a security key instead of a password.</p>
+    {{- if .Data.Passkeys}}
+    <table class="data collapse">
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Added</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        {{- range .Data.Passkeys}}
+        <tr>
+          <th scope="row" data-label="Name">{{.Name}}</th>
+          <td data-label="Added">{{when .Created}}</td>
+          <td data-label="Last used">{{if .LastUsed.IsZero}}never{{else}}{{when .LastUsed}}{{end}}</td>
+          <td>
+            <button type="button" class="button quiet" commandfor="rename-{{.ID}}" command="show-modal">Rename</button>
+            <button type="button" class="button quiet danger" commandfor="remove-{{.ID}}" command="show-modal">Remove</button>
+            <dialog class="confirm" id="rename-{{.ID}}" aria-labelledby="rename-{{.ID}}-title">
+              <h2 id="rename-{{.ID}}-title">Rename passkey</h2>
+              <form method="post" action="/security/passkeys/rename" class="stack">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                {{- template "field" (dict "ID" (print "name-" .ID) "Name" "name" "Label" "Name" "Value" .Name "MaxLength" 64 "Required" true "Prose" true)}}
+                <p class="actions">
+                  <button type="submit" class="button">Save</button>
+                  <button type="button" class="button quiet" commandfor="rename-{{.ID}}" command="close">Cancel</button>
+                </p>
+              </form>
+            </dialog>
+            <dialog class="confirm" id="remove-{{.ID}}" aria-labelledby="remove-{{.ID}}-title">
+              <h2 id="remove-{{.ID}}-title">Remove {{.Name}}?</h2>
+              <form method="post" action="/security/passkeys/delete" class="stack">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <p>It will no longer sign in to this gateway. Your password manager is told to forget it, where the browser supports that.</p>
+                <p class="actions">
+                  <button type="submit" class="button danger">Remove</button>
+                  <button type="button" class="button quiet" commandfor="remove-{{.ID}}" command="close">Cancel</button>
+                </p>
+              </form>
+            </dialog>
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    {{- end}}
+    <p class="actions"><button type="button" class="button" data-passkey-register hidden>Add a passkey</button></p>
+    <p class="hint" data-passkey-unsupported hidden>This browser cannot create passkeys.</p>
+    <p class="error" data-passkey-status role="status"></p>
+  </div>
+</section>
+<section class="unit" id="password-login">
+  <div class="unit-label"><h2>Password sign-in</h2>{{if .Data.PasswordLogin}}<span class="state ok">on</span>{{else}}<span class="state">off</span>{{end}}</div>
+  <div class="unit-body">
+    <form method="post" action="/security/password-login" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{- if .Data.PasswordLogin}}
+      <p>With password sign-in off, only a passkey signs in.</p>
+      <p class="actions"><button type="submit" class="button quiet danger"{{if not .Data.Passkeys}} disabled aria-describedby="password-login-hint"{{end}}>Turn password sign-in off</button></p>
+      {{- if not .Data.Passkeys}}
+      <p class="hint" id="password-login-hint">Add a passkey first.</p>
+      {{- end}}
+      {{- else}}
+      <input type="hidden" name="enabled" value="on">
+      <p>Only a passkey signs in. Turn password sign-in on to use the password{{if .Data.TOTP}} and TOTP code{{end}} again.</p>
+      <p class="actions"><button type="submit" class="button">Turn password sign-in on</button></p>
+      {{- end}}
+    </form>
+    <p class="hint">Lost every passkey? <code>airlockd owner reset-factors</code> on the gateway turns password sign-in back on.</p>
+  </div>
+</section>
+{{- if .Data.PasswordLogin}}
 <section class="unit" id="password">
   <div class="unit-label"><h2>Password</h2></div>
   <div class="unit-body">
@@ -36,6 +110,7 @@
     <p class="hint">Lost the app? <code>airlockd owner reset-factors</code> on the gateway turns TOTP off.</p>
   </div>
 </section>
+{{- end}}
 <section class="unit" id="sessions">
   <div class="unit-label"><h2>Sessions</h2><span class="count">{{len .Data.Sessions}}</span></div>
   <div class="unit-body">

@@ -6,14 +6,21 @@
 <section class="unit">
   <div class="unit-body">
     <p>This change needs a full sign-in within the last five minutes.</p>
+    {{- if .Data.Passkey}}
+    <p class="actions"><button type="button" class="button" data-passkey-reauth data-next="{{.Data.Next}}" hidden>Confirm with a passkey</button></p>
+    <p class="hint" data-passkey-unsupported hidden>This browser cannot use passkeys.</p>
+    <p class="error" data-passkey-status role="status"></p>
+    {{- end}}
+    {{- if .Data.Password}}
     <form method="post" action="/reauth" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="next" value="{{.Data.Next}}">
       <input type="text" name="username" value="owner" autocomplete="username" hidden>
-      {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Autofocus" true)}}
+      {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Autofocus" (not .Data.Passkey))}}
       {{- if .Data.TOTP}}{{template "code"}}{{end}}
-      <button type="submit" class="button">Confirm</button>
+      <button type="submit" class="button{{if .Data.Passkey}} quiet{{end}}">Confirm with the password</button>
     </form>
+    {{- end}}
   </div>
 </section>
 {{end}}
