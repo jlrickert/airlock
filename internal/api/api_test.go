@@ -190,7 +190,7 @@ func TestResourcesFlow(t *testing.T) {
 		t.Fatalf("credential: %+v", cred)
 	}
 	e.do("POST", "/credentials", CredentialCreate{Name: "web-key", Kind: store.CredentialSSHKey, Generate: true}, http.StatusConflict, nil)
-	e.do("POST", "/credentials", CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "app", Password: "pw"}, http.StatusCreated, nil)
+	e.do("POST", "/credentials", CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "app", Password: "plaintext-marker-pw"}, http.StatusCreated, nil)
 	e.do("POST", "/credentials", CredentialCreate{Name: "x", Kind: store.CredentialSSHKey, PrivateKey: "garbage"}, http.StatusBadRequest, nil)
 
 	conn := store.Connection{Name: "web-1", Host: "web-1.example.com", User: "deploy", Credential: "web-key",
@@ -312,7 +312,7 @@ func TestBulkAndToolRun(t *testing.T) {
 	var sum ImportSummary
 	e.do("POST", "/credentials/import", CredentialImport{Items: []CredentialCreate{
 		{Name: "web-key", Kind: store.CredentialSSHKey, PrivateKey: string(key.Private)},
-		{Name: "db", Kind: store.CredentialPassword, User: "app", Password: "pw"},
+		{Name: "db", Kind: store.CredentialPassword, User: "app", Password: "plaintext-marker-pw"},
 	}}, http.StatusOK, &sum)
 	if len(sum.Results) != 2 {
 		t.Fatalf("%+v", sum)
@@ -327,7 +327,7 @@ func TestBulkAndToolRun(t *testing.T) {
 	e.do("POST", "/credentials/export", CredentialExport{Passphrase: "short"}, http.StatusBadRequest, nil)
 	var b json.RawMessage
 	e.do("POST", "/credentials/export", CredentialExport{Passphrase: "a long bundle passphrase"}, http.StatusOK, &b)
-	if strings.Contains(string(b), "pw") || strings.Contains(string(b), "PRIVATE KEY") {
+	if strings.Contains(string(b), "plaintext-marker-pw") || strings.Contains(string(b), "PRIVATE KEY") {
 		t.Fatal("export bundle holds plaintext")
 	}
 	e.do("POST", "/credentials/import", CredentialImport{Bundle: b, Passphrase: "wrong passphrase!!"}, http.StatusBadRequest, nil)
