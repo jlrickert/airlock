@@ -65,6 +65,10 @@ type SSH struct {
 // DBPath is the state file.
 func (c *Config) DBPath() string { return filepath.Join(c.StateDir, "airlock.db") }
 
+// maxSocketPath is the longest unix socket path that works on both Linux
+// (107) and macOS (103).
+const maxSocketPath = 103
+
 // SocketPath is the admin socket.
 func (c *Config) SocketPath() string { return filepath.Join(c.StateDir, "admin.sock") }
 
@@ -114,6 +118,8 @@ func (c *Config) check() error {
 	var p []string
 	if c.StateDir == "" || !filepath.IsAbs(c.StateDir) {
 		p = append(p, "state_dir must be an absolute path")
+	} else if n := len(c.SocketPath()); n > maxSocketPath {
+		p = append(p, fmt.Sprintf("state_dir is too long: the admin socket path would be %d bytes; unix sockets allow %d", n, maxSocketPath))
 	}
 	host, port, err := net.SplitHostPort(c.Listen)
 	if err != nil {
