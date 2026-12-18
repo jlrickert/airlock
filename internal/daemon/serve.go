@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jlrickert/airlock/internal/api"
+	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport/sshtransport"
@@ -55,7 +56,9 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 		defer f.Close()
 		auditOut = f
 	}
-	audit := slog.New(slog.NewJSONHandler(auditOut, nil)).With("log", "audit")
+	// The ring keeps recent records for airlock audit tail.
+	ring := audit.NewRing(2000)
+	auditLog := slog.New(ring.Handler(slog.NewJSONHandler(auditOut, nil))).With("log", "audit")
 
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return err
@@ -97,7 +100,7 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 	})
 	defer tr.Close()
 	gw := gateway.New(gateway.Config{
-		Store: st, Transport: tr, Log: log, Audit: audit, Version: opts.Version,
+		Store: st, Transport: tr, Log: log, Audit: auditLog, Version: opts.Version,
 		PerConnection: cfg.Limits.PerConnection, Total: cfg.Limits.Total,
 		SessionTimeout: time.Duration(cfg.SessionTimeout),
 	})
@@ -106,7 +109,7 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 	if dialTimeout == 0 {
 		dialTimeout = 10 * time.Second
 	}
-	apiSrv := &api.Server{Store: st, Vault: vs, Transport: tr, Tools: gw, Log: log,
+	apiSrv := &api.Server{Store: st, Vault: vs, Transport: tr, Tools: gw, Audit: ring, Log: log,
 		FetchHostKey: func(ctx context.Context, host string, port int) (ssh.PublicKey, error) {
 			return sshtransport.FetchHostKey(ctx, host, port, dialTimeout)
 		}}

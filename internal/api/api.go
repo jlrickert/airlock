@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
@@ -38,6 +39,8 @@ type Server struct {
 	FetchHostKey func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
 	// Tools runs a tool as the owner (airlock tool run).
 	Tools ToolRunner
+	// Audit holds recent audit records for GET /audit; nil serves none.
+	Audit *audit.Ring
 	Log   *slog.Logger
 }
 
@@ -131,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 
 	route("GET /breakers", s.listBreakers)
 	route("DELETE /breakers/{name}", s.resetBreaker)
+
+	route("GET /audit", s.auditRecords)
 
 	route("GET /vault", s.vaultStatus)
 	route("POST /vault/unlock", s.unlockVault)
