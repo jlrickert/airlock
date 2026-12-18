@@ -52,6 +52,22 @@ Fixtures use the CLI's own import formats (`dev/fixtures/credentials.json`,
 `connections.json`, `tools/<name>/{tool.json,script}`), so editing them is
 also a way to try those formats.
 
+### Integration tests
+
+```sh
+mise run itest         # builds, then runs ./itest against its own stack
+```
+
+The tests start a separate stack (project `airlock-itest` on
+`127.0.0.1:18443`, state in `.itest/`), so the dev stack keeps running. They
+cover tools end to end (both runner modes, password logins, fan-out, built-ins),
+live catalog changes, replacement of a tampered runner, sweeping of stale
+ephemeral folders, blocking after one rejected login, what the agent sees, and
+the footprint on the servers: `authorized_keys` unchanged, nothing left by the
+ephemeral runner, only `~/.airlock/airlock-runner` by the kept one, nothing
+after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up
+for a look afterwards. CI runs them on Docker and Podman.
+
 ## License
 
 [Apache-2.0](LICENSE)

@@ -23,3 +23,26 @@ jobs:
         with:
           version: v2.15.0
       - run: go test -race ./...
+  itest:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: scripts/build.sh
+      - name: Start the podman API for compose
+        if: matrix.engine == 'podman'
+        run: |
+          systemctl --user start podman.socket
+          echo "DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock" >> "$GITHUB_ENV"
+          podman version
+      - run: go test -tags integration -count=1 -v ./itest/...
+        env:
+          AIRLOCK_ENGINE: ${{ matrix.engine }}
