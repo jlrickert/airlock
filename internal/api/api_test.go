@@ -1,0 +1,246 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/vault"
+)
+
+type env struct {
+	t      *testing.T
+	srv    *httptest.Server
+	st     *store.Store
+	vs     *vault.State
+	secret string // vault secret
+	owner  string
+	agent  string
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "airlock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	key := vault.GenerateKey()
+	h, k, err := vault.Init(vault.ParseSecret([]byte(key)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InitVault(h); err != nil {
+		t.Fatal(err)
+	}
+	vs := &vault.State{}
+	vs.Set(k)
+	_, owner, err := st.CreateToken(store.Token{Name: "owner", Kind: store.TokenOwner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, agent, err := st.CreateToken(store.Token{Name: "agent", Kind: store.TokenAgent, AllTools: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer((&Server{Store: st, Vault: vs}).Handler())
+	t.Cleanup(srv.Close)
+	return &env{t: t, srv: srv, st: st, vs: vs, secret: key, owner: owner, agent: agent}
+}
+
+// do sends a request as the owner and decodes the response into out.
+func (e *env) do(method, path string, body any, wantStatus int, out any) {
+	e.t.Helper()
+	e.doAs(e.owner, method, path, body, wantStatus, out)
+}
+
+func (e *env) doAs(token, method, path string, body any, wantStatus int, out any) {
+	e.t.Helper()
+	var rd io.Reader
+	if s, ok := body.(string); ok {
+		rd = strings.NewReader(s)
+	} else if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, e.srv.URL+Prefix+path, rd)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != wantStatus {
+		e.t.Fatalf("%s %s: status %d, want %d: %s", method, path, resp.StatusCode, wantStatus, data)
+	}
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			e.t.Fatalf("decode %s: %v", data, err)
+		}
+	}
+}
+
+const scriptJSON = `{"definition": {"name": "uptime", "type": "shell", "description": "Load averages.",
+  "params": {"type": "object", "additionalProperties": false, "properties": {}}},
+  "body": "uptime\n", "note": "first"}`
+
+func TestAuth(t *testing.T) {
+	e := setup(t)
+	e.doAs("", "GET", "/status", nil, http.StatusUnauthorized, nil)
+	e.doAs("alo_nope", "GET", "/status", nil, http.StatusUnauthorized, nil)
+	e.doAs(e.agent, "GET", "/status", nil, http.StatusUnauthorized, nil)
+	e.do("GET", "/status", nil, http.StatusOK, nil)
+	e.do("GET", "/nothing", nil, http.StatusNotFound, nil)
+	e.doAs("", "GET", "/nothing", nil, http.StatusUnauthorized, nil)
+}
+
+func TestScriptsFlow(t *testing.T) {
+	e := setup(t)
+	var v ScriptView
+	e.do("POST", "/scripts", scriptJSON, http.StatusCreated, &v)
+	if v.Current != 1 || v.Version.Body != "uptime\n" {
+		t.Fatalf("%+v", v)
+	}
+	e.do("POST", "/scripts", scriptJSON, http.StatusConflict, nil)
+
+	upd := strings.Replace(scriptJSON, `uptime\n`, `uptime -p\n`, 1)
+	e.do("PUT", "/scripts/uptime", upd, http.StatusOK, &v)
+	if v.Current != 2 {
+		t.Fatalf("after update: %+v", v)
+	}
+	e.do("PUT", "/scripts/other", upd, http.StatusBadRequest, nil)
+
+	var hist []ScriptVersion
+	e.do("GET", "/scripts/uptime/history", nil, http.StatusOK, &hist)
+	if len(hist) != 2 || hist[0].Body != "" {
+		t.Fatalf("history: %+v", hist)
+	}
+	e.do("GET", "/scripts/uptime?version=1", nil, http.StatusOK, &v)
+	if v.Version.Body != "uptime\n" || v.Current != 2 {
+		t.Fatalf("version 1: %+v", v)
+	}
+	e.do("POST", "/scripts/uptime/rollback", RollbackRequest{Version: 1}, http.StatusOK, &v)
+	if v.Current != 1 {
+		t.Fatalf("rollback: %+v", v)
+	}
+	var list []ScriptSummary
+	e.do("GET", "/scripts", nil, http.StatusOK, &list)
+	if len(list) != 1 || list[0].Type != "shell" {
+		t.Fatalf("list: %+v", list)
+	}
+
+	// Validation errors carry the problems.
+	var er map[string]Error
+	bad := strings.Replace(scriptJSON, `"type": "shell"`, `"type": "cobol"`, 1)
+	e.do("POST", "/scripts/validate", bad, http.StatusBadRequest, &er)
+	if er["error"].Code != CodeInvalid || len(er["error"].Problems) == 0 {
+		t.Fatalf("validate: %+v", er)
+	}
+	e.do("POST", "/scripts/validate", scriptJSON, http.StatusOK, nil)
+	reserved := strings.Replace(scriptJSON, `"name": "uptime"`, `"name": "read_file"`, 1)
+	e.do("POST", "/scripts", reserved, http.StatusBadRequest, nil)
+
+	// Unknown fields and trailing data are refused.
+	e.do("POST", "/scripts", `{"definition": {}, "body": "", "extra": 1}`, http.StatusBadRequest, nil)
+	e.do("POST", "/scripts", scriptJSON+"{}", http.StatusBadRequest, nil)
+
+	var types []ScriptType
+	e.do("GET", "/script-types", nil, http.StatusOK, &types)
+	if types[len(types)-1].Type != "custom" {
+		t.Fatalf("types: %+v", types)
+	}
+}
+
+func TestResourcesFlow(t *testing.T) {
+	e := setup(t)
+	e.do("POST", "/scripts", scriptJSON, http.StatusCreated, nil)
+	e.do("POST", "/groups", store.Group{Name: "base", Scripts: []string{"uptime"}, Builtins: []string{"read_file"}}, http.StatusCreated, nil)
+
+	var cred store.Credential
+	e.do("POST", "/credentials", CredentialCreate{Name: "web-key", Kind: store.CredentialSSHKey, Generate: true}, http.StatusCreated, &cred)
+	if !strings.HasPrefix(cred.PublicKey, "ssh-ed25519 ") || cred.Sealed != nil {
+		t.Fatalf("credential: %+v", cred)
+	}
+	e.do("POST", "/credentials", CredentialCreate{Name: "web-key", Kind: store.CredentialSSHKey, Generate: true}, http.StatusConflict, nil)
+	e.do("POST", "/credentials", CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "app", Password: "pw"}, http.StatusCreated, nil)
+	e.do("POST", "/credentials", CredentialCreate{Name: "x", Kind: store.CredentialSSHKey, PrivateKey: "garbage"}, http.StatusBadRequest, nil)
+
+	conn := store.Connection{Name: "web-1", Host: "web-1.example.com", User: "deploy", Credential: "web-key",
+		Groups: []string{"base"}, Labels: map[string]string{"env": "prod"}}
+	e.do("POST", "/connections", conn, http.StatusCreated, nil)
+	conn.Port = 2222
+	conn.Labels = map[string]string{"env": "staging"}
+	var got store.Connection
+	e.do("PUT", "/connections/web-1", conn, http.StatusOK, &got)
+	if got.Port != 2222 || got.RunnerMode != store.RunnerKept {
+		t.Fatalf("connection: %+v", got)
+	}
+	var cs []store.Connection
+	e.do("GET", "/connections?label=env=prod", nil, http.StatusOK, &cs)
+	if len(cs) != 0 {
+		t.Fatalf("label filter: %+v", cs)
+	}
+	e.do("GET", "/connections?label=env=staging", nil, http.StatusOK, &cs)
+	if len(cs) != 1 {
+		t.Fatalf("label filter: %+v", cs)
+	}
+
+	var tc TokenCreated
+	e.do("POST", "/tokens", store.Token{Name: "claude", Labels: map[string]string{"env": "staging"}, Tools: []string{"uptime"}}, http.StatusCreated, &tc)
+	if !strings.HasPrefix(tc.Secret, store.AgentPrefix) || tc.Token.Hash != "" || tc.Token.Kind != store.TokenAgent {
+		t.Fatalf("token: %+v", tc)
+	}
+	var toks []store.Token
+	e.do("GET", "/tokens", nil, http.StatusOK, &toks)
+	for _, tk := range toks {
+		if tk.Hash != "" {
+			t.Fatal("token hash exposed")
+		}
+	}
+	var tk store.Token
+	e.do("PUT", "/tokens/claude", store.Token{AllTools: true}, http.StatusOK, &tk)
+	if !tk.AllTools || len(tk.Labels) != 0 {
+		t.Fatalf("token update: %+v", tk)
+	}
+	// The agent token still cannot reach the API.
+	e.doAs(tc.Secret, "GET", "/tokens", nil, http.StatusUnauthorized, nil)
+
+	e.do("DELETE", "/groups/base", nil, http.StatusConflict, nil)
+	e.do("DELETE", "/credentials/web-key", nil, http.StatusConflict, nil)
+	e.do("DELETE", "/connections/web-1", nil, http.StatusNoContent, nil)
+	e.do("DELETE", "/groups/base", nil, http.StatusNoContent, nil)
+	e.do("DELETE", "/tokens/claude", nil, http.StatusNoContent, nil)
+	e.do("GET", "/tokens/claude", nil, http.StatusNotFound, nil)
+
+	var st Status
+	e.do("GET", "/status", nil, http.StatusOK, &st)
+	if st.Scripts != 1 || st.Credentials != 2 || st.Connections != 0 || st.Vault.Sealed {
+		t.Fatalf("status: %+v", st)
+	}
+}
+
+func TestVaultSealedAndUnlock(t *testing.T) {
+	e := setup(t)
+	e.vs.Set(nil)
+	var er map[string]Error
+	e.do("POST", "/credentials", CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "u", Password: "p"}, http.StatusServiceUnavailable, &er)
+	if er["error"].Code != CodeSealed {
+		t.Fatalf("%+v", er)
+	}
+	e.do("POST", "/vault/unlock", UnlockRequest{Secret: vault.GenerateKey()}, http.StatusForbidden, nil)
+	var vs VaultStatus
+	e.do("POST", "/vault/unlock", UnlockRequest{Secret: e.secret}, http.StatusOK, &vs)
+	if vs.Sealed || !vs.Initialized {
+		t.Fatalf("%+v", vs)
+	}
+	e.do("POST", "/credentials", CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "u", Password: "p"}, http.StatusCreated, nil)
+}

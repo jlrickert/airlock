@@ -265,3 +265,36 @@ func AAD(bucket, id, purpose string) string {
 
 // Equal compares two secrets in constant time.
 func Equal(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }
+
+// State holds the keyring of a running gateway, which may be sealed.
+type State struct {
+	mu sync.RWMutex
+	k  *Keyring
+}
+
+// Keyring returns the unlocked keyring, or ErrSealed.
+func (s *State) Keyring() (*Keyring, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.k == nil {
+		return nil, ErrSealed
+	}
+	return s.k, nil
+}
+
+// Set installs an unlocked keyring. A nil keyring seals the state.
+func (s *State) Set(k *Keyring) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.k != nil && s.k != k {
+		s.k.Close()
+	}
+	s.k = k
+}
+
+// Sealed reports whether no keyring is installed.
+func (s *State) Sealed() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.k == nil
+}
