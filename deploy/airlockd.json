@@ -1,0 +1,9 @@
+{
+  "state_dir": "/var/lib/airlock",
+  "listen": "0.0.0.0:8443",
+  "tls": {"cert": "/etc/airlock/tls/cert.pem", "key": "/etc/airlock/tls/key.pem"},
+  "audit_log": "/var/lib/airlock/audit.jsonl",
+  "log_level": "info",
+  "breaker_for": "1h",
+  "limits": {"per_connection": 4, "total": 32}
+}

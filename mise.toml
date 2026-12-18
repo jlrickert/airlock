@@ -49,6 +49,10 @@ description = "Shell in the dev stack with the airlock CLI, logged in as the own
 run = "scripts/stack.sh shell"
 raw = true
 
+[tasks."release:dry"]
+description = "Build the release archives and SHA256SUMS into ./dist, as the tag workflow does (version 0.0.0-dev)"
+run = "scripts/release.sh v0.0.0-dev"
+
 [tasks.check]
 description = "Build, lint and unit tests"
 depends = ["build", "lint", "test"]

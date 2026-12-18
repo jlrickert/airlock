@@ -1,0 +1,46 @@
+# airlockd as a hardened systemd service. Install the binary to
+# /usr/local/bin/airlockd, the config to /etc/airlock/airlockd.json and the
+# vault key to /etc/airlock/vault.key (root, 0600); see the README.
+[Unit]
+Description=airlock gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=airlock
+Group=airlock
+ExecStart=/usr/local/bin/airlockd serve --config /etc/airlock/airlockd.json
+# The vault key reaches airlockd only as a systemd credential. Prefer
+# LoadCredentialEncrypted= with a key made by systemd-creds encrypt.
+LoadCredential=airlock-vault-key:/etc/airlock/vault.key
+Restart=on-failure
+RestartSec=5s
+
+StateDirectory=airlock
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target
