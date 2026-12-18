@@ -2,5 +2,10 @@
   "state_dir": "/state",
   "listen": "0.0.0.0:8443",
   "allow_plain_http": true,
-  "log_level": "debug"
+  "log_level": "debug",
+  "web": {
+    "listen": "0.0.0.0:8444",
+    "base_url": "http://localhost:8445",
+    "allow_plain_http": true
+  }
 }

@@ -25,6 +25,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("stale ephemeral folder is swept", testStaleSweep)
 	t.Run("rejected login blocks once", testBlockedOnce)
 	t.Run("agent sees no connection details", testNoLeaks)
+	t.Run("web GUI sign-in", testWebSignIn)
 	t.Run("footprint", func(t *testing.T) { testFootprint(t, before) })
 }
 

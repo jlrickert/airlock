@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/vault"
 )
@@ -129,6 +130,44 @@ func (a admin) unlock(secret string) (AdminStatus, error) {
 	return AdminStatus{KDF: h.KDF}, nil
 }
 
+// PasswordRequest sets the owner's web password.
+type PasswordRequest struct {
+	Password string `json:"password"`
+}
+
+// setPassword sets the owner's password. TOTP is sealed under the old
+// password, which this break-glass path does not know, so it is turned
+// off; existing web sessions end.
+func (a admin) setPassword(pw string) error {
+	if err := passwd.Check(pw); err != nil {
+		return err
+	}
+	h, err := passwd.Hash(pw, passwd.Default)
+	if err != nil {
+		return err
+	}
+	_, err = a.st.UpdateOwner(func(o *store.Owner) error {
+		o.PasswordHash, o.TOTP, o.TOTPLastStep = h, nil, 0
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := a.st.DeleteWebSessions(""); err != nil {
+		return err
+	}
+	a.log.Info("owner password set; TOTP off, web sessions ended")
+	return nil
+}
+
+func (a admin) resetFactors() error {
+	if err := a.st.ResetFactors(); err != nil {
+		return err
+	}
+	a.log.Info("owner factors reset: passkeys and TOTP removed, password login on, web sessions ended")
+	return nil
+}
+
 func (a admin) status() (AdminStatus, error) {
 	h, err := a.st.VaultHeader()
 	if err != nil || h == nil {
@@ -166,6 +205,17 @@ func adminHandler(st *store.Store, vs *vault.State, log *slog.Logger) http.Handl
 		}
 		res, err := a.ownerToken(req)
 		reply(w, res, err)
+	})
+	mux.HandleFunc("POST /owner/password", func(w http.ResponseWriter, r *http.Request) {
+		var req PasswordRequest
+		if err := decode(r, &req); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, struct{}{}, a.setPassword(req.Password))
+	})
+	mux.HandleFunc("POST /owner/reset-factors", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, struct{}{}, a.resetFactors())
 	})
 	mux.HandleFunc("POST /vault/rekey", func(w http.ResponseWriter, r *http.Request) {
 		var req SecretRequest

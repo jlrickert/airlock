@@ -1,0 +1,19 @@
+{{define "content"}}
+<main class="solo" id="main" tabindex="-1">
+  <h1>Sign in</h1>
+  {{- template "flashes" .}}
+  {{- if .Data.NoPassword}}
+  <p>No owner password is set. On the gateway, run <code>airlockd owner set-password</code>, then load this page again.</p>
+  {{- else if .Data.PasswordOff}}
+  <p>Password sign-in is turned off for this gateway.</p>
+  {{- else}}
+  <form method="post" action="/login" class="stack">
+    {{- /* A username field the browser fills from its password manager,
+         so a saved password is matched to this gateway's owner. */}}
+    <input type="text" name="username" value="owner" autocomplete="username" hidden>
+    {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Autofocus" true)}}
+    <button type="submit" class="button">Sign in</button>
+  </form>
+  {{- end}}
+</main>
+{{end}}

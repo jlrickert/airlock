@@ -1,0 +1,1793 @@
+/* airlock web UI. One stylesheet, no build step. Taken from toolrack's.
+ *
+ * Order: fonts, tokens, theme, base elements, layout, components
+ * (alphabetical), narrow units, narrow screens, motion. Every color, size,
+ * and space below the theme is a token. The two widths at which the page
+ * changes shape are written out where they are used, because a query cannot
+ * read a token. A component is one class; a variant is a second class on the
+ * same element.
+ */
+
+/* Fonts */
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/static/fonts/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Commit Mono";
+  src: url("/static/fonts/commit-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Commit Mono";
+  src: url("/static/fonts/commit-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* Tokens. The sizes, spaces and times are here; the colors are a theme's,
+ * below. */
+
+:root {
+  color-scheme: light dark;
+
+  --line-strong: color-mix(in oklab, var(--line), var(--ink) 45%);
+  --scrim: light-dark(#16202a99, #000000b3);
+  --shadow: light-dark(#16202a55, #000000a6);
+
+  --sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Commit Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --t-small: 0.75rem;
+  --t-body: 0.875rem;
+  --t-lead: 1rem;
+  --t-title: 1.25rem;
+  --t-display: 1.75rem;
+
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2.5rem;
+
+  --rail: 12rem;
+  --bar: 3.25rem;
+  --measure: 76rem;
+  --prose: 68ch;
+  --form: 24rem;
+  --form-wide: 44rem;
+  --dialog: 28rem;
+  --editor: 72rem;
+  --schema: 22rem;
+  --label: 7rem;
+  --column: 16rem;
+  --number: 2rem;
+  --mark: 1.5rem;
+  --drop: 10vh;
+  --toast: 22rem;
+  --radius: 6px;
+  --radius-card: 10px;
+  --pill: 999px;
+  --edge: 3px;
+  --underline: 0.2em;
+  --lift: 0 0.75rem 2rem -0.75rem;
+  --quick: 120ms;
+  --slide: 240ms;
+  --stay: 8s;
+}
+
+/* Theme: one block of colors, and a color is light-dark(light, dark). Light
+ * or dark follows the system unless scheme.js has stored a choice in
+ * data-scheme. */
+
+:root {
+  --surface: light-dark(#faf3ee, #160c10);
+  --surface-raised: light-dark(#ffffff, #221318);
+  --surface-high: light-dark(#f5e5dd, #2e1a22);
+  --line: light-dark(#e5d2c8, #3d232c);
+  --ink: light-dark(#2d1f1f, #f2dfd8);
+  --ink-dim: light-dark(#7a5c5c, #aa8d88);
+  --accent: light-dark(#c9485a, #e47587);
+  --link: light-dark(#a82f47, #f4a0ab);
+  --action-ink: light-dark(#ffffff, #160c10);
+  --direct: light-dark(#0a6676, #4fc3d4);
+  --draft: light-dark(#5b39bd, #a892f5);
+  --ok: light-dark(#467954, #7bc58a);
+  --warn: light-dark(#9e6018, #e6b35a);
+  --err: light-dark(#b23a4c, #e66878);
+}
+
+[data-scheme="light"] {
+  color-scheme: light;
+}
+
+[data-scheme="dark"] {
+  color-scheme: dark;
+}
+
+/* Base elements */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--t-body) / 1.5 var(--sans);
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--t-display);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+
+small {
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+p {
+  margin: 0 0 var(--s3);
+  max-width: var(--prose);
+}
+
+a {
+  color: var(--link);
+}
+
+a,
+.link {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+  text-underline-offset: var(--underline);
+}
+
+a:hover,
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.93em;
+}
+
+code {
+  overflow-wrap: break-word;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="search"],
+input[type="url"],
+input[type="tel"],
+select,
+textarea {
+  width: 100%;
+  padding: var(--s2) var(--s2);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+input[type="text"],
+input[type="password"],
+input[type="search"],
+input[type="url"],
+input[type="tel"] {
+  font-family: var(--mono);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+input:user-invalid {
+  border-color: var(--err);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+form {
+  margin: 0;
+}
+
+/* Layout: a bar across the top; under it a rail and a stack of units for
+ * signed-in pages, and one narrow column for the rest. */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+}
+
+.shell > .topbar {
+  grid-column: 1 / -1;
+}
+
+.rail {
+  position: sticky;
+  top: var(--bar);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  height: calc(100dvh - var(--bar));
+  padding: var(--s4) var(--s2);
+  overflow-y: auto;
+  background: var(--surface-raised);
+  border-right: 1px solid var(--line);
+}
+
+.rail h2 {
+  padding: 0 var(--s2);
+  font-size: var(--t-small);
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+.rail ul {
+  display: grid;
+  gap: var(--s1);
+  margin: var(--s1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail li a {
+  display: block;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.rail li a:hover {
+  background: var(--surface-high);
+}
+
+.rail li a[aria-current] {
+  background: var(--surface-high);
+  font-weight: 600;
+}
+
+/* The rail's lists, which htmx replaces as one when the page changes. They
+ * take the room there is, so the foot sits at the bottom. */
+.rail-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+/* Planned: a page that has its place and is not built yet. After an entry
+ * in the rail, and under the heading of the page itself. */
+.planned {
+  font-size: var(--t-small);
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+p.planned {
+  margin: var(--s1) 0 0;
+}
+
+.rail-end {
+  margin-top: auto;
+}
+
+.rail-foot {
+  padding: var(--s3) var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.shell > main {
+  min-width: 0;
+  max-width: var(--measure);
+  padding-bottom: var(--s6);
+  /* A part of the page is replaced by putting the new one in before the
+   * old one is taken out. A browser that holds the page still by what is
+   * on screen would follow the old one down the page as that happens. */
+  overflow-anchor: none;
+}
+
+.solo {
+  width: 100%;
+  max-width: var(--form);
+  margin: var(--drop) auto var(--s6);
+  padding: var(--s5);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.solo.wide {
+  max-width: var(--form-wide);
+  padding: 0 var(--s4);
+  background: none;
+  border: 0;
+}
+
+.solo h1 {
+  margin-bottom: var(--s4);
+}
+
+.solo .unit {
+  margin-inline: 0;
+}
+
+/* A page of one column has its heading in line with what is under it. */
+.solo .page-head {
+  padding-inline: 0;
+}
+
+.solo .page-head h1 {
+  margin-bottom: 0;
+}
+
+/* Components */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s4) 0 0;
+  max-width: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-lead);
+  font-weight: 700;
+  color: inherit;
+  text-decoration: none;
+}
+
+.button {
+  display: inline-block;
+  padding: var(--s2) var(--s4);
+  background: var(--link);
+  color: var(--action-ink);
+  border: 1px solid var(--link);
+  border-radius: var(--radius);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: color-mix(in oklab, var(--link), var(--ink) 18%);
+  border-color: color-mix(in oklab, var(--link), var(--ink) 18%);
+}
+
+.button.quiet {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line-strong);
+  font-weight: 400;
+}
+
+.button.quiet:hover {
+  background: var(--surface-high);
+  border-color: var(--accent);
+}
+
+.button.danger {
+  background: var(--err);
+  border-color: var(--err);
+}
+
+.button.quiet.danger {
+  background: transparent;
+  color: var(--err);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.choice {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.choice button {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2.25rem;
+  min-block-size: 2.25rem;
+  padding: var(--s1) var(--s3);
+  background: transparent;
+  color: var(--ink-dim);
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  font-size: var(--t-small);
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.choice button:has(> .icon) {
+  padding: var(--s1);
+}
+
+.choice button:first-of-type {
+  border-inline-start: 0;
+}
+
+.choice button:hover {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+
+.choice button:focus-visible {
+  outline-offset: -2px;
+}
+
+.choice button[aria-pressed="true"] {
+  background: var(--surface-high);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+.choice button.direct[aria-pressed="true"] {
+  color: var(--direct);
+}
+
+.choice button.draft[aria-pressed="true"] {
+  color: var(--draft);
+}
+
+.choice button[aria-disabled="true"],
+.choice button[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--ink-dim);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse) {
+  .choice button {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+}
+
+.icon {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  vertical-align: -0.2em;
+}
+
+.mode-set {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s1) var(--s3);
+  margin-block: var(--s2);
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.legend dt {
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.legend dd {
+  margin: 0;
+}
+
+.code {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.confirm {
+  width: min(var(--dialog), calc(100vw - var(--s6)));
+  padding: 0;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
+}
+
+.confirm:modal {
+  overscroll-behavior: contain;
+}
+
+.confirm::backdrop {
+  background: var(--scrim);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.confirm h2 {
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+
+.confirm form {
+  padding: var(--s4);
+}
+
+/* A whole form in a dialog fills it. */
+.confirm form.stack {
+  max-width: none;
+  align-items: stretch;
+}
+
+.count {
+  padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
+  font-family: var(--mono);
+  font-size: var(--t-small);
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+.crumbs {
+  margin: 0 0 var(--s1);
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.data th,
+.data td {
+  padding: var(--s2) var(--s4) var(--s2) 0;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: baseline;
+  border-bottom: 1px solid var(--line);
+}
+
+.data th:last-child,
+.data td:last-child {
+  padding-right: 0;
+}
+
+.data thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-raised);
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+  border-bottom-color: var(--line);
+}
+
+.data tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.data .num {
+  text-align: right;
+}
+
+/* A link that names a row stands alone, not in a sentence, so it is a target
+   of its own: at least 24px each way, even for a name of two letters. */
+.data tbody th[scope="row"] a {
+  display: inline-block;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+
+/* The heading of a group of rows, in a table that is shown in groups. */
+.data th[scope="rowgroup"] {
+  padding-top: var(--s4);
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+.data tbody:first-of-type th[scope="rowgroup"] {
+  padding-top: var(--s2);
+}
+
+.data tbody + tbody tr:first-child > * {
+  border-top: 0;
+}
+
+.data.nowrap tbody th,
+.data.nowrap td {
+  white-space: nowrap;
+}
+
+.decide {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) var(--s5);
+  background: var(--surface-raised);
+  border-top: 1px solid var(--line);
+}
+
+.decide p {
+  margin: 0;
+}
+
+.decide .actions {
+  margin: 0;
+}
+
+.diff {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: var(--t-small);
+}
+
+.diff td {
+  padding: 0 var(--s2);
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff td.num {
+  width: 1%;
+  color: var(--ink-dim);
+  text-align: right;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.diff .add {
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface-raised));
+}
+
+.diff .del {
+  background: color-mix(in srgb, var(--err) 14%, var(--surface-raised));
+}
+
+.editor {
+  width: min(var(--editor), calc(100vw - var(--s6)));
+  max-height: calc(100dvh - var(--s6));
+  padding: var(--s4);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
+}
+
+.editor:modal {
+  overscroll-behavior: contain;
+}
+
+.editor::backdrop {
+  background: var(--scrim);
+}
+
+.editor > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s5);
+  align-items: start;
+}
+
+.editor h2 {
+  margin-block-end: var(--s2);
+}
+
+.editor h3 {
+  margin-block: var(--s4) var(--s2);
+  font-size: inherit;
+}
+
+.editor-help {
+  padding-inline-start: var(--s5);
+  border-inline-start: 1px solid var(--line);
+  font-size: var(--t-small);
+}
+
+.editor-help h3:first-child {
+  margin-block-start: 0;
+}
+
+.editor-main textarea {
+  font-family: var(--mono);
+}
+
+/* The form in the editor takes its column: the rule is the page's work. */
+.editor-main .stack {
+  align-items: stretch;
+  max-width: none;
+}
+
+.editor-main .hint {
+  max-width: none;
+}
+
+.schema {
+  margin-block-start: var(--s3);
+}
+
+.schema + .hint {
+  margin-block-start: var(--s2);
+}
+
+.schema summary {
+  width: fit-content;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.schema .code {
+  max-height: var(--schema);
+  margin-block-start: var(--s2);
+  overflow: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: var(--t-small);
+}
+
+.empty {
+  margin: 0;
+  color: var(--ink-dim);
+}
+
+.error {
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--err);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s1) var(--s5);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--ink-dim);
+}
+
+.facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.field {
+  display: grid;
+  gap: var(--s1);
+  width: 100%;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field.check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.field.check label {
+  font-weight: 400;
+}
+
+/* A set of checkboxes under one name. */
+.checks {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checks legend {
+  margin-bottom: var(--s1);
+  padding: 0;
+  font-weight: 600;
+}
+
+.filters,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+}
+
+.filters .field,
+.row .field {
+  width: auto;
+}
+
+.filters {
+  margin-bottom: var(--s4);
+}
+
+.flash {
+  max-width: none;
+  margin: 0 var(--s5) var(--s4);
+  padding: var(--s2) var(--s3);
+  background: var(--surface-high);
+  border: 1px solid var(--line);
+  border-left: var(--edge) solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.flash.ok {
+  border-left-color: var(--ok);
+}
+
+.flash.warn {
+  border-left-color: var(--warn);
+}
+
+.flash.err {
+  border-left-color: var(--err);
+}
+
+.flash > p {
+  max-width: none;
+  margin: 0;
+}
+
+.flash > .secret {
+  margin-top: var(--s2);
+}
+
+.confirm .flash,
+.solo .flash,
+.unit-body .flash {
+  margin: 0 0 var(--s4);
+}
+
+/* fold: a group of rows of a table that opens in place. Its first row names
+ * a thing with a link that opens it and closes it, and says which with
+ * aria-expanded; open, a second row holds the thing, in one cell. */
+
+.data .fold:not(:last-child) > tr:last-child > * {
+  border-bottom: 1px solid var(--line);
+}
+
+.data .fold > tr:has(+ tr) > * {
+  border-bottom: 0;
+}
+
+.fold a[aria-expanded]::before {
+  content: "\25B8" / "";
+  display: inline-block;
+  width: var(--s4);
+  color: var(--ink-dim);
+}
+
+.fold a[aria-expanded="true"]::before {
+  content: "\25BE" / "";
+}
+
+.data .fold > tr + tr > td {
+  padding: 0 0 var(--s4) var(--s4);
+}
+
+.fold > tr + tr > td > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.fold .unit-label {
+  margin-block: var(--s4) var(--s2);
+  padding: 0;
+  border: 0;
+}
+
+.fold h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.fold [id$="-rows"] > * + form {
+  margin-top: var(--s4);
+}
+
+/* help: a "?" beside a heading, and the explanation it opens over the
+ * page. The explanation is a popover, so the browser closes it on Escape
+ * and on a press anywhere else. Where the browser can place one thing by
+ * another it opens beside its button, and otherwise near the top. */
+.help {
+  display: inline-flex;
+  align-self: center;
+  /* The button is taller than the heading's line, which it must not grow. */
+  margin-block: calc((1lh - var(--mark)) / 2);
+}
+
+.help > button {
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--mark);
+  block-size: var(--mark);
+  padding: 0;
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--pill);
+  color: var(--ink-dim);
+  font: 600 var(--t-small) / 1 var(--sans);
+  cursor: pointer;
+}
+
+.help > button:hover,
+.help:has(:popover-open) > button {
+  background: var(--surface-high);
+  border-color: var(--ink-dim);
+  color: var(--ink);
+}
+
+.help > [popover] {
+  inline-size: min(var(--dialog), calc(100vw - var(--s6)));
+  max-block-size: calc(100dvh - var(--s6));
+  margin-block: var(--drop) auto;
+  padding: var(--s3) var(--s4);
+  overflow: auto;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
+  font-size: var(--t-body);
+  font-weight: 400;
+}
+
+.help > [popover] > :last-child {
+  margin-bottom: 0;
+}
+
+@supports (position-area: block-end) and (anchor-scope: --help) {
+  .help {
+    anchor-scope: --help;
+  }
+
+  .help > button {
+    anchor-name: --help;
+  }
+
+  .help > [popover] {
+    position-anchor: --help;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    inset: auto;
+    margin-block: var(--s1);
+    /* Kept off the edge of a narrow screen, where it is moved to fit. */
+    margin-inline: 0 var(--s3);
+  }
+}
+
+.hint {
+  max-width: var(--prose);
+  margin: 0;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.solo > .hint,
+.unit-body > .hint {
+  margin-top: var(--s3);
+}
+
+.lede {
+  margin-bottom: var(--s4);
+  font-size: var(--t-lead);
+}
+
+.link {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.link.danger {
+  color: var(--err);
+}
+
+.mode {
+  display: inline-block;
+  padding: 0 var(--s2);
+  background: color-mix(in oklab, currentColor 12%, transparent);
+  border: 1px solid currentColor;
+  border-radius: var(--pill);
+  font-family: var(--mono);
+  font-size: var(--t-small);
+}
+
+.mode.direct {
+  color: var(--direct);
+}
+
+.mode.draft {
+  color: var(--draft);
+}
+
+/* more: more about one thing, in its source's own words: what a server
+ * says about a tool. It is the body of the tool's own page, and in a list
+ * the row under the tool's row, which opens to the same. */
+
+.more h3 {
+  margin-block: var(--s4) var(--s2);
+  font-size: inherit;
+}
+
+.data tr:has(+ .more) > * {
+  padding-block-end: var(--s1);
+  border-bottom: 0;
+}
+
+.data .more > td {
+  padding-block-start: 0;
+}
+
+.more .state + .state {
+  margin-inline-start: var(--s3);
+}
+
+.more > td > details {
+  flex: 1;
+  min-width: 0;
+}
+
+.more > td > details > summary {
+  width: fit-content;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.more > td > details[open] > summary {
+  margin-block-end: var(--s2);
+}
+
+.names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--mono);
+  columns: var(--column) auto;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s5) var(--s5) var(--s4);
+}
+
+/* A page that is one list says what it is beside its title. */
+.page-head > .help {
+  align-self: center;
+  margin-inline-end: auto;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s4);
+  margin-top: var(--s3);
+  font-variant-numeric: tabular-nums;
+}
+
+.pager [aria-disabled="true"] {
+  color: var(--ink-dim);
+}
+
+/* pick: one choice of several, as radios in a fieldset. Each choice is a
+   div: its radio, its label, and after them a div of the fields that go
+   with it, which shows while it is chosen. Nothing is shown by a rule
+   here, only hidden, so a browser that does not know one shows it all.
+   A choice marked with the kind of thing it gives hides, anywhere in its
+   form, what is marked as giving the other kind. */
+.pick {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pick legend {
+  margin-bottom: var(--s1);
+  padding: 0;
+  font-weight: 600;
+}
+
+.pick > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s1) var(--s2);
+}
+
+.pick > div > div {
+  display: grid;
+  grid-column: 2;
+  gap: var(--s3);
+  padding-block: var(--s1) var(--s2);
+}
+
+.pick > div > input:not(:checked) ~ div {
+  display: none;
+}
+
+form:has(.pick [data-gives="namespace"]:checked) fieldset[data-gives="racks"],
+form:has(.pick [data-gives="racks"]:checked) fieldset[data-gives="namespace"] {
+  display: none;
+}
+
+.scheme {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.picture {
+  margin: 0;
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.picture img {
+  display: block;
+  inline-size: min(100%, var(--column));
+  block-size: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  image-rendering: pixelated;
+}
+
+.scheme select {
+  width: auto;
+  padding: var(--s1);
+  font-size: var(--t-small);
+  color: var(--ink);
+}
+
+/* rule: the rule of a custom tool, beside the buttons of its mode. It is
+ * one line however long the rule is, on the buttons' own line, and gives
+ * way to them when the line is short, so a tool with a rule is no taller
+ * than one without. */
+.rule {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: var(--column);
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--t-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.secret {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: var(--t-lead);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.skip {
+  position: absolute;
+  top: var(--s2);
+  left: var(--s2);
+  z-index: 3;
+  padding: var(--s2) var(--s4);
+  background: var(--link);
+  color: var(--action-ink);
+  border-radius: var(--radius);
+  font-weight: 600;
+}
+
+.skip:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+  max-width: var(--form);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.state::before {
+  content: "";
+  flex: none;
+  width: var(--s2);
+  height: var(--s2);
+  border: 1px solid var(--ink-dim);
+  border-radius: 50%;
+}
+
+.state.ok::before {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.state.warn::before {
+  background: var(--warn);
+  border-color: var(--warn);
+}
+
+.state.err::before {
+  background: var(--err);
+  border-color: var(--err);
+}
+
+.step {
+  display: grid;
+  grid-template-columns: var(--number) minmax(0, 1fr);
+  gap: var(--s2) var(--s3);
+  padding: var(--s3) 0 var(--s3) var(--s3);
+  border-left: var(--edge) solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  font-family: var(--mono);
+  color: var(--ink-dim);
+  text-align: right;
+}
+
+.step:last-child {
+  border-bottom: 0;
+}
+
+.step.direct {
+  border-left-color: var(--direct);
+}
+
+.step.draft {
+  border-left-color: var(--draft);
+}
+
+.step > div {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.step h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  margin: 0;
+  font-size: var(--t-body);
+  font-weight: 400;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+/* The namespace switcher, in the bar: which namespace the pages are in, and
+ * the others a person can go to. A details element, so it needs no script. */
+.switcher {
+  position: relative;
+}
+
+.switcher summary {
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.switcher summary:hover {
+  background: var(--surface-high);
+}
+
+.switcher ul {
+  position: absolute;
+  top: calc(100% + var(--s1));
+  left: 0;
+  display: grid;
+  gap: var(--s1);
+  min-width: max-content;
+  margin: 0;
+  padding: var(--s1);
+  list-style: none;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--lift) var(--shadow);
+}
+
+.switcher li a {
+  display: block;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+
+.switcher li a:hover,
+.switcher li a[aria-current] {
+  background: var(--surface-high);
+}
+
+/* Toasts: what a change answers with. They float over the top right corner,
+ * so nothing in the page moves. An ok toast goes by itself after --stay,
+ * waiting while the pointer or the focus is on it; a warn toast stays until
+ * it is closed. */
+.tabs {
+  display: inline-flex;
+  margin-bottom: var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.filters .tabs {
+  margin-bottom: 0;
+}
+
+.tabs a {
+  display: inline-grid;
+  place-items: center;
+  min-block-size: 2.25rem;
+  padding: var(--s1) var(--s3);
+  border-inline-start: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-size: var(--t-small);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:first-child {
+  border-inline-start: 0;
+}
+
+.tabs a:hover {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+
+.tabs a:focus-visible {
+  outline-offset: -2px;
+}
+
+.tabs a[aria-current="true"] {
+  background: var(--surface-high);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+@media (pointer: coarse) {
+  .tabs a {
+    min-block-size: 2.75rem;
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  background: var(--surface-high);
+  border: 1px solid var(--line);
+  border-left: var(--edge) solid var(--line-strong);
+  border-radius: var(--radius-card);
+  box-shadow: var(--lift) var(--shadow);
+  pointer-events: auto;
+}
+
+.toast.ok {
+  border-left-color: var(--ok);
+  animation: toast-retire 0s var(--stay) forwards;
+}
+
+.toast.warn {
+  border-left-color: var(--warn);
+}
+
+/* Specific enough to hold over the animation shorthand under motion below,
+   which would otherwise set the toast running again. */
+.toast.ok:hover,
+.toast.ok:focus-within {
+  animation-play-state: paused;
+}
+
+.toast > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.toast > .link {
+  flex: none;
+  font-size: var(--t-small);
+  color: var(--ink-dim);
+}
+
+.toasts {
+  position: fixed;
+  top: calc(var(--bar) + var(--s4));
+  right: var(--s4);
+  z-index: 2;
+  display: grid;
+  gap: var(--s2);
+  width: min(var(--toast), calc(100vw - var(--s6)));
+  pointer-events: none;
+}
+
+.unit-body .toasts {
+  position: static;
+}
+
+.unit-body .toast {
+  animation: none;
+}
+
+@keyframes toast-retire {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* The bar across the top of every page: the brand, the namespace switcher
+ * on a page that has one, and at its end the appearance menu and who is
+ * signed in. */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  min-height: var(--bar);
+  padding: var(--s2) var(--s4);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar a,
+.topbar .link {
+  color: inherit;
+}
+
+.topbar > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  margin-left: auto;
+}
+
+.unit {
+  margin: 0 var(--s5) var(--s4);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.unit-body {
+  min-width: 0;
+  padding: var(--s4);
+  container-type: inline-size;
+}
+
+.unit-body > * + form,
+.unit-body > [id$="-rows"] > * + form {
+  margin-top: var(--s4);
+}
+
+.unit-body > :last-child {
+  margin-bottom: 0;
+}
+
+.unit-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+
+.unit-label > .hint {
+  margin: 0;
+}
+
+.unit.direct {
+  border-left: var(--edge) solid var(--direct);
+}
+
+.unit.draft {
+  border-left: var(--edge) solid var(--draft);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Narrow units: a table marked .collapse turns each row into a labeled block
+ * when its unit is too narrow for columns. Each cell names its column in
+ * data-label. */
+
+@container (max-width: 34rem) {
+  .data.collapse thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .data.collapse tr {
+    display: block;
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .data.collapse tbody tr:last-child,
+  .data.collapse tr:has(+ .more) {
+    border-bottom: 0;
+  }
+
+  .data.collapse tr:has(+ .more) {
+    padding-block-end: 0;
+  }
+
+  .data.collapse tbody th,
+  .data.collapse td {
+    display: flex;
+    gap: var(--s3);
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .data.collapse tbody th[data-label]::before,
+  .data.collapse td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    width: var(--label);
+    color: var(--ink-dim);
+  }
+
+  /* A rule goes under the buttons of its mode here, where there is no
+   * room beside them and no column to keep even. */
+  .data.collapse .mode-set {
+    flex-wrap: wrap;
+  }
+}
+
+/* Narrow screens: the bar is no longer held at the top, and the rail lies
+ * across the page under it. */
+
+@media (max-width: 45rem) {
+  .editor > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .editor-help {
+    padding-inline-start: 0;
+    padding-block-start: var(--s4);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .topbar {
+    position: static;
+  }
+
+  .rail {
+    position: static;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: var(--s2) var(--s4);
+    height: auto;
+    padding: var(--s2) var(--s4);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rail h2 {
+    padding: 0;
+  }
+
+  .rail-nav,
+  .rail nav,
+  .rail ul {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s1) var(--s2);
+    margin: 0;
+  }
+
+  .rail-nav {
+    flex-basis: 100%;
+  }
+
+  .rail-end {
+    margin: 0;
+  }
+
+  .rail-foot {
+    width: 100%;
+    padding: var(--s2) 0 0;
+  }
+
+  .page-head {
+    padding: var(--s4);
+  }
+
+  .unit {
+    margin: 0 var(--s4) var(--s4);
+  }
+
+  .flash {
+    margin: 0 var(--s4) var(--s4);
+  }
+
+  .toasts {
+    top: var(--s4);
+  }
+
+  .solo {
+    margin-top: var(--s5);
+  }
+}
+
+/* Motion, for those who have not asked for less. */
+
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  .rail li a {
+    transition: background-color var(--quick), border-color var(--quick);
+  }
+
+  .toast {
+    animation: toast-in var(--slide) both;
+  }
+
+  .toast.ok {
+    animation:
+      toast-in var(--slide) both,
+      toast-out var(--slide) var(--stay) forwards;
+  }
+
+  .unit-body .toast {
+    animation: none;
+  }
+
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      translate: var(--s4) 0;
+    }
+  }
+
+  @keyframes toast-out {
+    to {
+      opacity: 0;
+      translate: var(--s4) 0;
+      visibility: hidden;
+    }
+  }
+}

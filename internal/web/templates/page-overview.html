@@ -1,0 +1,55 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Overview</h1>
+</header>
+{{- template "flashes" .}}
+<section class="unit" id="vault">
+  <div class="unit-label"><h2>Vault</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>State</dt>
+      <dd>{{if not .Data.Vault.Initialized}}<span class="state err">not initialized</span>{{else if .Data.Vault.Sealed}}<span class="state warn">sealed</span>{{else}}<span class="state ok">unlocked</span>{{end}}</dd>
+      {{- with .Data.Vault.KDF}}
+      <dt>Key derivation</dt><dd><code>{{.}}</code></dd>
+      {{- end}}
+    </dl>
+  </div>
+</section>
+<section class="unit" id="counts">
+  <div class="unit-label"><h2>Catalog</h2></div>
+  <div class="unit-body">
+    <dl class="facts">
+      <dt>Scripts</dt><dd>{{.Data.Scripts}}</dd>
+      <dt>Groups</dt><dd>{{.Data.Groups}}</dd>
+      <dt>Connections</dt><dd>{{.Data.Connections}}</dd>
+      <dt>Credentials</dt><dd>{{.Data.Credentials}}</dd>
+      <dt>Tokens</dt><dd>{{.Data.Tokens}}</dd>
+    </dl>
+  </div>
+</section>
+<section class="unit" id="blocked">
+  <div class="unit-label"><h2>Blocked connections</h2><span class="count">{{len .Data.Breakers}}</span></div>
+  <div class="unit-body">
+    {{- if .Data.Breakers}}
+    <table class="data collapse">
+      <thead>
+        <tr><th scope="col">Connection</th><th scope="col">Reason</th><th scope="col">Since</th><th scope="col">Until</th></tr>
+      </thead>
+      <tbody>
+        {{- range .Data.Breakers}}
+        <tr>
+          <th scope="row" data-label="Connection"><code>{{.Connection}}</code></th>
+          <td data-label="Reason">{{.Reason}}</td>
+          <td data-label="Since">{{when .Tripped}}</td>
+          <td data-label="Until">{{with when .Until}}{{.}}{{else}}cleared by hand{{end}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+    <p class="hint">Clear a block with <code>airlock connection unblock NAME</code>.</p>
+    {{- else}}
+    <p class="empty">No connection is blocked.</p>
+    {{- end}}
+  </div>
+</section>
+{{end}}

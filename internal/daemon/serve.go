@@ -20,6 +20,7 @@ import (
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport/sshtransport"
 	"github.com/jlrickert/airlock/internal/vault"
+	"github.com/jlrickert/airlock/internal/web"
 )
 
 // Options are runtime inputs to Serve besides the config file.
@@ -29,6 +30,8 @@ type Options struct {
 	Stderr io.Writer
 	// Ready, if set, receives the bound address once listening.
 	Ready func(addr string)
+	// WebReady, if set, receives the GUI's bound address once listening.
+	WebReady func(addr string)
 }
 
 func newLogger(w io.Writer, level string) *slog.Logger {
@@ -144,7 +147,36 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 	}
 	admSrv := &http.Server{Handler: adminHandler(st, vs, log), ReadHeaderTimeout: 10 * time.Second}
 
-	errc := make(chan error, 2)
+	var webSrv *http.Server
+	var webLn net.Listener
+	if cfg.Web != nil {
+		gui, err := web.New(web.Config{
+			Store: st, Vault: vs, Log: log, Audit: auditLog, BaseURL: cfg.Web.BaseURL,
+			AllowedCIDRs: prefixes(cfg.Web.AllowedCIDRs), TrustedProxies: prefixes(cfg.Web.TrustedProxies),
+			Version: opts.Version,
+		})
+		if err == nil {
+			webLn, err = (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Web.Listen)
+		}
+		if err != nil {
+			_ = ln.Close()
+			_ = adm.Close()
+			return fmt.Errorf("web: %w", err)
+		}
+		webSrv = &http.Server{
+			Handler:           gui.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+			MaxHeaderBytes:    64 << 10,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		}
+		if cfg.Web.TLS != nil {
+			webSrv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13}
+		}
+	}
+
+	errc := make(chan error, 3)
 	go func() {
 		if cfg.TLS != nil {
 			errc <- srv.ServeTLS(ln, cfg.TLS.Cert, cfg.TLS.Key)
@@ -156,6 +188,19 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 	log.Info("airlockd listening", "addr", ln.Addr().String(), "tls", cfg.TLS != nil, "version", opts.Version)
 	if opts.Ready != nil {
 		opts.Ready(ln.Addr().String())
+	}
+	if webSrv != nil {
+		go func() {
+			if cfg.Web.TLS != nil {
+				errc <- webSrv.ServeTLS(webLn, cfg.Web.TLS.Cert, cfg.Web.TLS.Key)
+			} else {
+				errc <- webSrv.Serve(webLn)
+			}
+		}()
+		log.Info("web GUI listening", "addr", webLn.Addr().String(), "base_url", cfg.Web.BaseURL, "tls", cfg.Web.TLS != nil)
+		if opts.WebReady != nil {
+			opts.WebReady(webLn.Addr().String())
+		}
 	}
 
 	select {
@@ -169,6 +214,9 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 	defer cancel()
 	_ = srv.Shutdown(sctx)
 	_ = admSrv.Shutdown(sctx)
+	if webSrv != nil {
+		_ = webSrv.Shutdown(sctx)
+	}
 	_ = os.Remove(cfg.SocketPath())
 	log.Info("airlockd stopped")
 	return err

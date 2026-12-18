@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/vault"
 )
@@ -188,6 +189,58 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 	tokenCmd.Flags().StringVar(&tokName, "name", "", "token name (default owner-<time>)")
 	tokenCmd.Flags().StringVar(&tokExpires, "expires", "30d", "lifetime, e.g. 12h or 30d; 0 for never")
 	ownerCmd.AddCommand(tokenCmd)
+
+	var pwStdin bool
+	setPwCmd := &cobra.Command{
+		Use:   "set-password",
+		Short: "Set the password for the web GUI",
+		Long: "Sets the owner's web GUI password. TOTP, which is sealed under the old password, is turned " +
+			"off and web sessions end; passkeys are kept.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := loadCfg()
+			if err != nil {
+				return err
+			}
+			pw, err := stdio.readSecret("New password", pwStdin, true)
+			if err != nil {
+				return err
+			}
+			if err := passwd.Check(pw); err != nil {
+				return usagef("%v", err)
+			}
+			err = withAdmin(cfg, func(c *AdminClient) error {
+				return c.Do(cmd.Context(), "POST", "/owner/password", PasswordRequest{Password: pw}, nil)
+			}, func(a admin) error { return a.setPassword(pw) })
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(stdio.Err, "password set; TOTP is off and web sessions have ended")
+			return nil
+		},
+	}
+	setPwCmd.Flags().BoolVar(&pwStdin, "password-stdin", false, "read the password from stdin")
+	ownerCmd.AddCommand(setPwCmd)
+
+	ownerCmd.AddCommand(&cobra.Command{
+		Use:   "reset-factors",
+		Short: "Break glass: remove passkeys and TOTP and turn password login back on",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := loadCfg()
+			if err != nil {
+				return err
+			}
+			err = withAdmin(cfg, func(c *AdminClient) error {
+				return c.Do(cmd.Context(), "POST", "/owner/reset-factors", nil, nil)
+			}, func(a admin) error { return a.resetFactors() })
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(stdio.Err, "passkeys and TOTP removed; password login is on; web sessions have ended")
+			return nil
+		},
+	})
 	root.AddCommand(ownerCmd)
 
 	// vault

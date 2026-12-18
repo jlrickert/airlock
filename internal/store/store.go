@@ -29,7 +29,8 @@ var (
 	bBreakers       = []byte("breakers")
 )
 
-var allBuckets = [][]byte{bMeta, bScripts, bScriptVersions, bGroups, bConnections, bCredentials, bTokens, bTokenHashes, bBreakers}
+var allBuckets = [][]byte{bMeta, bScripts, bScriptVersions, bGroups, bConnections, bCredentials, bTokens, bTokenHashes, bBreakers,
+	bPasskeys, bWebSessions}
 
 // SchemaVersion is the layout version written to meta.
 const SchemaVersion = 1
