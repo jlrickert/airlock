@@ -89,26 +89,36 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
-// stack runs scripts/stack.sh against the itest stack.
-func stack(args ...string) (string, error) {
+func stackCmd(args ...string) *exec.Cmd {
 	cmd := exec.Command(filepath.Join(root, "scripts", "stack.sh"), args...)
 	cmd.Env = append(os.Environ(),
 		"AIRLOCK_STACK_PROJECT="+project,
 		"AIRLOCK_STACK_PORT="+port,
 		"AIRLOCK_STACK_DIR="+stateDir,
+		"PODMAN_COMPOSE_WARNING_LOGS=false",
 	)
-	out, err := cmd.CombinedOutput()
+	return cmd
+}
+
+// stack runs scripts/stack.sh against the itest stack and returns its
+// combined output, for steps whose output is only shown on failure.
+func stack(args ...string) (string, error) {
+	out, err := stackCmd(args...).CombinedOutput()
 	return string(out), err
 }
 
-// compose runs a compose command in the itest project.
+// compose runs a compose command in the itest project and returns its
+// stdout; engines print notices on stderr.
 func compose(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := stack(append([]string{"compose"}, args...)...)
+	cmd := stackCmd(append([]string{"compose"}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("compose %v: %v\n%s", args, err, out)
+		t.Fatalf("compose %v: %v\n%s%s", args, err, out, stderr.String())
 	}
-	return out
+	return string(out)
 }
 
 // onTarget runs a shell command as root on a target container.
