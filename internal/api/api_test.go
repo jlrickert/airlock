@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jlrickert/airlock/internal/bundle"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -295,4 +296,69 @@ func TestRemoteEndpoints(t *testing.T) {
 	e.tr.UninstallFunc = nil
 	e.do("POST", "/connections/web-1/uninstall", nil, http.StatusNoContent, nil)
 	e.do("POST", "/connections/nope/test", nil, http.StatusNotFound, nil)
+}
+
+type fakeRunner struct{ got ToolRun }
+
+func (f *fakeRunner) RunAsOwner(_ context.Context, tool, conn string, params map[string]json.RawMessage, dry bool) (bool, json.RawMessage, error) {
+	f.got = ToolRun{Connection: conn, Params: params, DryRun: dry}
+	return tool == "fails", json.RawMessage(`{"stdout":"hi","untrusted_content":true}`), nil
+}
+
+func TestBulkAndToolRun(t *testing.T) {
+	bundle.Params = bundle.KDF{Time: 1, MemoryKiB: 8 * 1024, Threads: 1}
+	e := setup(t)
+	key, _ := sshkey.Generate("")
+	var sum ImportSummary
+	e.do("POST", "/credentials/import", CredentialImport{Items: []CredentialCreate{
+		{Name: "web-key", Kind: store.CredentialSSHKey, PrivateKey: string(key.Private)},
+		{Name: "db", Kind: store.CredentialPassword, User: "app", Password: "pw"},
+	}}, http.StatusOK, &sum)
+	if len(sum.Results) != 2 {
+		t.Fatalf("%+v", sum)
+	}
+	// All or nothing: one bad item stops the whole batch.
+	e.do("POST", "/credentials/import", CredentialImport{Items: []CredentialCreate{
+		{Name: "new-one", Kind: store.CredentialPassword, User: "u", Password: "p"},
+		{Name: "bad", Kind: store.CredentialSSHKey, PrivateKey: "garbage"},
+	}}, http.StatusBadRequest, nil)
+	e.do("GET", "/credentials/new-one", nil, http.StatusNotFound, nil)
+
+	e.do("POST", "/credentials/export", CredentialExport{Passphrase: "short"}, http.StatusBadRequest, nil)
+	var b json.RawMessage
+	e.do("POST", "/credentials/export", CredentialExport{Passphrase: "a long bundle passphrase"}, http.StatusOK, &b)
+	if strings.Contains(string(b), "pw") || strings.Contains(string(b), "PRIVATE KEY") {
+		t.Fatal("export bundle holds plaintext")
+	}
+	e.do("POST", "/credentials/import", CredentialImport{Bundle: b, Passphrase: "wrong passphrase!!"}, http.StatusBadRequest, nil)
+	e.do("POST", "/credentials/import", CredentialImport{Bundle: b, Passphrase: "a long bundle passphrase"}, http.StatusConflict, nil)
+	e.do("POST", "/credentials/import", CredentialImport{Bundle: b, Passphrase: "a long bundle passphrase", Replace: true}, http.StatusOK, &sum)
+	if len(sum.Results) != 2 || sum.Results[0].Action != store.ActionReplaced {
+		t.Fatalf("%+v", sum)
+	}
+	var c store.Credential
+	e.do("GET", "/credentials/web-key", nil, http.StatusOK, &c)
+	if c.Fingerprint != key.Fingerprint {
+		t.Fatal("round-tripped key differs")
+	}
+
+	e.do("POST", "/connections/import", ConnectionImport{Items: []store.Connection{
+		{Name: "a", Host: "a.example.com", User: "u", Credential: "db"},
+		{Name: "b", Host: "b.example.com", User: "u", Credential: "db"},
+	}}, http.StatusOK, &sum)
+	if len(sum.Results) != 2 {
+		t.Fatalf("%+v", sum)
+	}
+
+	e.do("POST", "/tools/uptime/run", ToolRun{Connection: "a"}, http.StatusBadRequest, nil) // no runner configured
+	fr := &fakeRunner{}
+	srv := httptest.NewServer((&Server{Store: e.st, Vault: e.vs, Tools: fr}).Handler())
+	defer srv.Close()
+	e.srv = srv
+	var tr ToolRunResult
+	e.do("POST", "/tools/uptime/run", ToolRun{Connection: "a", Params: map[string]json.RawMessage{"n": json.RawMessage("1")}, DryRun: true}, http.StatusOK, &tr)
+	if tr.IsError || fr.got.Connection != "a" || !fr.got.DryRun || string(fr.got.Params["n"]) != "1" {
+		t.Fatalf("%+v %+v", tr, fr.got)
+	}
+	e.do("POST", "/tools/uptime/run", ToolRun{Connection: "ghost"}, http.StatusNotFound, nil)
 }

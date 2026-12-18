@@ -39,23 +39,8 @@ func credentialAAD(name string) string { return vault.AAD("credentials", name, "
 // PutCredential seals secret with the keyring and stores the credential.
 // With replace false an existing name is refused.
 func (s *Store) PutCredential(c Credential, secret []byte, k *vault.Keyring, replace bool) (Credential, error) {
-	if err := checkName("credential", c.Name); err != nil {
+	if err := checkCredential(c, secret); err != nil {
 		return c, err
-	}
-	switch c.Kind {
-	case CredentialSSHKey:
-		if c.PublicKey == "" {
-			return c, invalid("ssh_key credential needs a public key")
-		}
-	case CredentialPassword:
-		if c.User == "" {
-			return c, invalid("password credential needs a user")
-		}
-	default:
-		return c, invalid("credential kind must be ssh_key or password")
-	}
-	if len(secret) == 0 {
-		return c, invalid("credential secret is empty")
 	}
 	sealed, err := k.Seal(credentialAAD(c.Name), secret)
 	if err != nil {
@@ -153,4 +138,124 @@ func (s *Store) DeleteCredential(name string) error {
 		}
 		return creds.Delete([]byte(name))
 	})
+}
+
+// CredentialInput is one credential of a batch.
+type CredentialInput struct {
+	Credential Credential
+	Secret     []byte
+}
+
+// Import results.
+const (
+	ActionCreated  = "created"
+	ActionReplaced = "replaced"
+)
+
+// ImportResult says what happened to one item of a batch.
+type ImportResult struct {
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
+
+func checkCredential(c Credential, secret []byte) error {
+	if err := checkName("credential", c.Name); err != nil {
+		return err
+	}
+	switch c.Kind {
+	case CredentialSSHKey:
+		if c.PublicKey == "" {
+			return invalid("credential %s: ssh_key needs a public key", c.Name)
+		}
+	case CredentialPassword:
+		if c.User == "" {
+			return invalid("credential %s: password needs a user", c.Name)
+		}
+	default:
+		return invalid("credential %s: kind must be ssh_key or password", c.Name)
+	}
+	if len(secret) == 0 {
+		return invalid("credential %s: secret is empty", c.Name)
+	}
+	return nil
+}
+
+// PutCredentials stores a batch in one transaction: all or nothing.
+// Existing names are refused unless replace is set.
+func (s *Store) PutCredentials(batch []CredentialInput, k *vault.Keyring, replace bool) ([]ImportResult, error) {
+	seen := map[string]bool{}
+	sealed := make([]Credential, len(batch))
+	for i, in := range batch {
+		if err := checkCredential(in.Credential, in.Secret); err != nil {
+			return nil, err
+		}
+		if seen[in.Credential.Name] {
+			return nil, invalid("credential %s appears twice", in.Credential.Name)
+		}
+		seen[in.Credential.Name] = true
+		ct, err := k.Seal(credentialAAD(in.Credential.Name), in.Secret)
+		if err != nil {
+			return nil, err
+		}
+		sealed[i] = in.Credential
+		sealed[i].Sealed = ct
+	}
+	var out []ImportResult
+	err := s.update(func(tx *bolt.Tx) error {
+		creds := tx.Bucket(bCredentials)
+		now := s.now()
+		for _, c := range sealed {
+			old, found, err := getJSON[Credential](creds, c.Name)
+			if err != nil {
+				return err
+			}
+			action := ActionCreated
+			c.Created = now
+			if found {
+				if !replace {
+					return exists("credential", c.Name)
+				}
+				action, c.Created = ActionReplaced, old.Created
+			}
+			c.Updated = now
+			if err := putJSON(creds, []byte(c.Name), c); err != nil {
+				return err
+			}
+			out = append(out, ImportResult{Name: c.Name, Action: action})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExportCredentials opens the named credentials (all if names is empty).
+func (s *Store) ExportCredentials(names []string, k *vault.Keyring) ([]CredentialInput, error) {
+	all, err := s.ListCredentials()
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, n := range names {
+		want[n] = true
+	}
+	filter := len(names) > 0
+	var out []CredentialInput
+	for _, c := range all {
+		if filter && !want[c.Name] {
+			continue
+		}
+		delete(want, c.Name)
+		pub, secret, err := s.CredentialSecret(c.Name, k)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, CredentialInput{Credential: pub, Secret: secret})
+	}
+	for n := range want {
+		return nil, notFound("credential", n)
+	}
+	return out, nil
 }

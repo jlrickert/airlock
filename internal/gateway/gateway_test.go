@@ -499,3 +499,21 @@ func TestTransportErrorsAreNeutral(t *testing.T) {
 		}
 	}
 }
+
+func TestRunAsOwner(t *testing.T) {
+	e := setup(t)
+	isErr, res, err := e.gw.RunAsOwner(context.Background(), "tail_log", "db-1", map[string]json.RawMessage{"log": json.RawMessage(`"app"`)}, true)
+	if err != nil || isErr {
+		t.Fatalf("%v %v %s", isErr, err, res)
+	}
+	if c := e.tr.Calls(); len(c) != 1 || c[0].Connection != "db-1" || !c[0].Request.DryRun {
+		t.Fatalf("%+v", c)
+	}
+	if _, _, err := e.gw.RunAsOwner(context.Background(), "tail_log", "db-1", map[string]json.RawMessage{"target": json.RawMessage(`"web-1"`)}, false); err == nil {
+		t.Fatal("reserved parameter accepted")
+	}
+	isErr, res, _ = e.gw.RunAsOwner(context.Background(), "restart_app", "db-1", nil, false)
+	if !isErr || !strings.Contains(string(res), CodeInvalidParams) {
+		t.Fatalf("tool not on connection: %v %s", isErr, res)
+	}
+}

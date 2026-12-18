@@ -402,3 +402,50 @@ func TestVaultHeader(t *testing.T) {
 		t.Fatal("stored header does not unlock the same key")
 	}
 }
+
+func TestBatchImports(t *testing.T) {
+	s := open(t)
+	k := fixture(t, s)
+	res, err := s.PutCredentials([]CredentialInput{
+		{Credential: Credential{Name: "db", Kind: CredentialPassword, User: "app"}, Secret: []byte("pw")},
+		{Credential: Credential{Name: "web-key", Kind: CredentialSSHKey, PublicKey: "ssh-ed25519 BBBB"}, Secret: []byte("NEW")},
+	}, k, false)
+	if !errors.Is(err, ErrExists) || res != nil {
+		t.Fatalf("existing name without replace: %v", err)
+	}
+	if _, err := s.GetCredential("db"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("failed batch was partly applied")
+	}
+	res, err = s.PutCredentials([]CredentialInput{
+		{Credential: Credential{Name: "db", Kind: CredentialPassword, User: "app"}, Secret: []byte("pw")},
+		{Credential: Credential{Name: "web-key", Kind: CredentialSSHKey, PublicKey: "ssh-ed25519 BBBB"}, Secret: []byte("NEW")},
+	}, k, true)
+	if err != nil || len(res) != 2 || res[1].Action != ActionReplaced {
+		t.Fatalf("%+v %v", res, err)
+	}
+	exp, err := s.ExportCredentials(nil, k)
+	if err != nil || len(exp) != 2 || string(exp[1].Secret) != "NEW" {
+		t.Fatalf("export %+v %v", exp, err)
+	}
+	if one, err := s.ExportCredentials([]string{"db"}, k); err != nil || len(one) != 1 || one[0].Credential.Name != "db" {
+		t.Fatalf("export one: %+v %v", one, err)
+	}
+	if _, err := s.ExportCredentials([]string{"ghost"}, k); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("export unknown: %v", err)
+	}
+
+	batch := []Connection{
+		{Name: "a", Host: "a.example.com", User: "u", Credential: "db"},
+		{Name: "b", Host: "b.example.com", User: "u", Credential: "nope"},
+	}
+	if _, err := s.ImportConnections(batch, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bad item: %v", err)
+	}
+	if _, err := s.GetConnection("a"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("failed connection batch was partly applied")
+	}
+	batch[1].Credential = "db"
+	if res, err := s.ImportConnections(batch, false); err != nil || len(res) != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}

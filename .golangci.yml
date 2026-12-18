@@ -11,8 +11,16 @@ linters:
       # G104 duplicates errcheck, which has the exclusions below.
       excludes: [G104]
     errcheck:
-      # Closing read-only descriptors can't lose data.
-      exclude-functions: [(*os.File).Close, golang.org/x/sys/unix.Close]
+      # Closing read-only descriptors and response bodies can't lose data;
+      # a failed write to the terminal has nowhere better to be reported.
+      exclude-functions:
+        - (*os.File).Close
+        - (io.ReadCloser).Close
+        - (*github.com/jlrickert/airlock/internal/store.Store).Close
+        - golang.org/x/sys/unix.Close
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
   exclusions:
     rules:
       # Tests build fixtures with ordinary permissions and read their own temp files.
