@@ -30,6 +30,9 @@ echo "== agent token dev-agent (label env=dev, all tools)"
 airlock token revoke dev-agent >/dev/null 2>&1 || true
 umask 077
 airlock token create dev-agent --label env=dev --all-tools > /dev-state/agent.token 2>/dev/null
+# With rootful Docker this script runs as real root; give the file to
+# whoever owns the state folder so it is readable on the host.
+chown "$(stat -c %u:%g /dev-state)" /dev-state/agent.token 2>/dev/null || true
 echo "secret written to .dev/agent.token"
 
 cat <<MSG
