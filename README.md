@@ -293,6 +293,18 @@ When a server rejects airlock's login, the connection is blocked for
 `airlock connection list` shows `blocked`; fix the credential and run
 `airlock connection unblock NAME`.
 
+### Audit
+
+Every tool call writes one JSON record to `audit_log`: token, tool, target,
+request id, outcome, duration and, for failures, the real cause the agent
+was not shown. The gateway also keeps the last 2000 records in memory:
+
+```sh
+airlock audit tail                               # the last 50 calls
+airlock audit tail --connection web-1 --follow   # keep printing new ones
+airlock audit tail --tool restart_app --json     # one JSON record per line
+```
+
 ## Before using airlock on real servers
 
 - Tell whoever watches those servers: a binary named `airlock-runner` will
