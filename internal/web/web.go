@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/vault"
@@ -59,9 +61,15 @@ type Server struct {
 	limiter *passwd.Limiter
 	pending holder[*pendingLogin]
 	enrol   holder[[]byte]
-	pages   map[string]*template.Template
-	etags   map[string]string
-	mux     *http.ServeMux
+	wa      *webauthn.WebAuthn
+	// logins holds passkey sign-in challenges, which anyone may ask for;
+	// ceremonies holds a signed-in session's, so the first cannot crowd
+	// out the second.
+	logins     holder[*webauthn.SessionData]
+	ceremonies holder[*webauthn.SessionData]
+	pages      map[string]*template.Template
+	etags      map[string]string
+	mux        *http.ServeMux
 }
 
 // New checks the configuration and builds the GUI.
@@ -88,6 +96,9 @@ func New(cfg Config) (*Server, error) {
 		secure:  u.Scheme == "https",
 		limiter: passwd.NewLimiter(cfg.Now),
 	}
+	if s.wa, err = newWebAuthn(s.origin); err != nil {
+		return nil, fmt.Errorf("web: passkeys: %w", err)
+	}
 	if s.pages, err = parsePages(); err != nil {
 		return nil, err
 	}
@@ -101,6 +112,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /login", s.loginPage)
 	m.HandleFunc("POST /login", s.login)
 	m.HandleFunc("POST /login/code", s.loginCode)
+	m.HandleFunc("POST /login/passkey/options", s.passkeyLoginOptions)
+	m.HandleFunc("POST /login/passkey", s.passkeyLogin)
 	page := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(h)) }
 	page("POST /logout", s.logout)
 	page("GET /{$}", s.overview)
@@ -111,7 +124,15 @@ func (s *Server) routes() {
 	page("GET /security/totp", s.totpPage)
 	page("POST /security/totp", s.enableTOTP)
 	page("POST /security/totp/disable", s.disableTOTP)
-	m.Handle("POST /security/sessions/end", s.signedIn(s.requireFresh(http.HandlerFunc(s.endSessions))))
+	page("POST /reauth/passkey/options", s.passkeyReauthOptions)
+	page("POST /reauth/passkey", s.passkeyReauth)
+	page("POST /security/passkeys/rename", s.renamePasskey)
+	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
+	fresh("POST /security/sessions/end", s.endSessions)
+	fresh("POST /security/passkeys/options", s.passkeyRegisterOptions)
+	fresh("POST /security/passkeys", s.passkeyRegister)
+	fresh("POST /security/passkeys/delete", s.deletePasskey)
+	fresh("POST /security/password-login", s.setPasswordLogin)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 	})

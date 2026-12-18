@@ -27,12 +27,18 @@ type loginData struct {
 	PasswordOff bool
 	// Code: the password was right; the page asks for the TOTP code.
 	Code bool
+	// Passkey: at least one passkey is registered.
+	Passkey bool
 }
 
 func (s *Server) loginView(r *http.Request) (view, error) {
 	v := s.newView(r, "Sign in", "/login")
 	o, err := s.cfg.Store.GetOwner()
-	v.Data = loginData{NoPassword: o.PasswordHash == "", PasswordOff: !o.PasswordLogin}
+	if err != nil {
+		return v, err
+	}
+	n, err := s.cfg.Store.CountPasskeys()
+	v.Data = loginData{NoPassword: o.PasswordHash == "", PasswordOff: !o.PasswordLogin, Passkey: n > 0}
 	return v, err
 }
 

@@ -20,11 +20,16 @@ const enrolTimeout = 10 * time.Minute
 // notices are the messages a page shows after a change, by the key in its
 // ?notice= parameter, so no text from the address reaches the page.
 var notices = map[string]string{
-	"password":      "Password changed. Your other sessions have ended.",
-	"totp-on":       "TOTP is on. Sign-in now asks for a code.",
-	"totp-off":      "TOTP is off.",
-	"session-ended": "Session ended.",
-	"others-ended":  "All other sessions have ended.",
+	"password":        "Password changed. Your other sessions have ended.",
+	"totp-on":         "TOTP is on. Sign-in now asks for a code.",
+	"totp-off":        "TOTP is off.",
+	"session-ended":   "Session ended.",
+	"others-ended":    "All other sessions have ended.",
+	"passkey-added":   "Passkey added.",
+	"passkey-renamed": "Passkey renamed.",
+	"passkey-removed": "Passkey removed.",
+	"password-on":     "Password sign-in is on.",
+	"password-off":    "Password sign-in is off. Sign in with a passkey from now on.",
 }
 
 func (s *Server) withNotice(v *view, r *http.Request) {
@@ -67,6 +72,10 @@ func (s *Server) requireFresh(next http.Handler) http.Handler {
 			}
 		}
 		to := "/reauth?next=" + url.QueryEscape(safeNext(back))
+		if strings.Contains(r.Header.Get("Accept"), "application/json") {
+			writeJSON(w, http.StatusForbidden, map[string]string{"reauth": to})
+			return
+		}
 		if r.Header.Get("HX-Request") != "" {
 			w.Header().Set("HX-Redirect", to)
 			w.WriteHeader(http.StatusForbidden)
@@ -98,8 +107,15 @@ type sessionRow struct {
 }
 
 type securityData struct {
-	TOTP     bool
-	Sessions []sessionRow
+	TOTP          bool
+	PasswordLogin bool
+	Passkeys      []store.Passkey
+	// RPID, UserID and CredentialIDs let the page tell the browser's
+	// password manager which passkeys still exist.
+	RPID          string
+	UserID        string
+	CredentialIDs string
+	Sessions      []sessionRow
 }
 
 func (s *Server) securityView(r *http.Request) (view, error) {
@@ -114,7 +130,19 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 	}
 	ws, _ := sessionFrom(r.Context())
 	now := s.cfg.Now()
-	d := securityData{TOTP: o.TOTP != nil}
+	keys, err := s.cfg.Store.ListPasskeys()
+	if err != nil {
+		return v, err
+	}
+	d := securityData{
+		TOTP: o.TOTP != nil, PasswordLogin: o.PasswordLogin, Passkeys: keys,
+		RPID: s.wa.Config.RPID, UserID: b64.EncodeToString(o.PasskeyUserID),
+	}
+	ids := make([]string, len(keys))
+	for i, k := range keys {
+		ids[i] = k.ID
+	}
+	d.CredentialIDs = strings.Join(ids, " ")
 	for _, x := range all {
 		if now.Sub(x.LastSeen) > IdleTimeout || now.Sub(x.Created) > MaxAge {
 			continue
@@ -386,14 +414,23 @@ func (s *Server) endSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 type reauthData struct {
-	TOTP bool
-	Next string
+	TOTP     bool
+	Password bool
+	Passkey  bool
+	Next     string
 }
 
 func (s *Server) reauthView(r *http.Request, next string) (view, error) {
 	v := s.newView(r, "Confirm it's you", "")
 	o, err := s.cfg.Store.GetOwner()
-	v.Data = reauthData{TOTP: o.TOTP != nil, Next: safeNext(next)}
+	if err != nil {
+		return v, err
+	}
+	n, err := s.cfg.Store.CountPasskeys()
+	v.Data = reauthData{
+		TOTP: o.TOTP != nil, Password: o.PasswordLogin && o.HasPassword(),
+		Passkey: n > 0, Next: safeNext(next),
+	}
 	return v, err
 }
 
