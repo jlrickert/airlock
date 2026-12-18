@@ -1,0 +1,13 @@
+/bin/
+/dist/
+/.dev/
+/internal/runnerbin/bin/
+.env
+.env.*
+!.env.example
+graphify-out/
+.DS_Store
+.idea/
+*.iml
+go.work
+go.work.sum

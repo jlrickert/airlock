@@ -1,0 +1,29 @@
+# Versions CI uses: Go from go.mod, golangci-lint from the workflow.
+[tools]
+go = "1.27.5"
+golangci-lint = "2.15.0"
+
+[tasks.build]
+description = "Build the runner for linux/amd64+arm64, then airlockd and airlock with the runners embedded, into ./bin"
+run = "scripts/build.sh"
+
+[tasks.test]
+description = "Unit tests (Linux-only runner tests skip on other systems; see test:linux)"
+run = "go test -race ./..."
+
+[tasks."test:linux"]
+description = "All unit tests inside a Linux container (runs the runner's memfd and process tests on macOS)"
+run = "scripts/engine.sh run --rm -v \"$PWD\":/src -v airlock-gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27.5 go test ./..."
+
+[tasks.lint]
+description = "go vet and golangci-lint"
+run = ["go vet ./...", "golangci-lint run ./..."]
+
+[tasks.itest]
+description = "Integration tests against the compose stack (podman or docker; AIRLOCK_ENGINE picks)"
+depends = ["build"]
+run = "go test -tags integration -count=1 -v ./itest/..."
+
+[tasks.check]
+description = "Build, lint and unit tests"
+depends = ["build", "lint", "test"]
