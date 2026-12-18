@@ -5,8 +5,302 @@ have written and approved. Each script becomes one MCP tool. An agent sees
 tool names, parameters and results — never hosts, accounts, credentials or
 how servers are reached.
 
-> **Status:** under construction. See the plan in progress; the README will
-> cover setup, the security model and writing scripts once the core lands.
+It is a single-user tool: one owner runs `airlockd` (the gateway) and manages
+it with the `airlock` CLI.
+
+```
+agent ──MCP──▶ airlockd ──SSH──▶ server: airlock-runner runs the approved script
+               (tokens, scripts,          (no shell, sealed script, cleared env,
+                vault, audit)              timeout, capped output)
+```
+
+1. The agent calls a tool, e.g. `tail_log {"target": "web-1", "log": "errors"}`.
+2. airlockd checks that the agent's token allows that target and tool, that the
+   tool is in one of the target's script groups, and that the parameters match
+   the tool's schema.
+3. airlockd logs in to the server over SSH with the credential from its
+   encrypted vault, checking the pinned host key.
+4. It places `airlock-runner` on the server (see [Runner modes](#runner-modes))
+   and sends the request as JSON on stdin.
+5. The runner validates the parameters again, runs the script and prints JSON.
+6. airlockd rewrites, redacts and truncates the output, marks it as untrusted
+   and returns it.
+
+## Security model
+
+airlockd holds real login credentials for every server you add, so **airlockd
+is the trust root**: whoever controls the gateway has a shell on every
+connection. Run it on a machine you trust, and treat its host, its state
+folder and its vault key like the SSH keys they protect.
+
+airlock never touches `authorized_keys` on your servers; it logs in with
+whatever access you gave the credential. That rules out forced commands and
+`from=` restrictions, so the guarantees are about what **agents** can do:
+
+- **An agent sees only the tools its token allows**, on the connections its
+  token allows. Tokens are the main control; there is no separate read/write
+  permission. A tool's `writes` flag is informational (it sets MCP's
+  read-only/destructive hints).
+- **Parameters never become shell.** They are validated against the tool's
+  schema (enums, anchored patterns with a length limit, integer ranges) by
+  airlockd and again by the runner, and travel as JSON on stdin. Each
+  parameter becomes exactly one argument; there is no shell in between.
+- **Scripts run confined:** the body is loaded into a sealed memfd and run by
+  an absolute-path interpreter that must be root-owned and not writable by
+  others; the environment is cleared; stdin is `/dev/null`; a timeout kills the
+  whole process group; output is capped.
+- **Built-in file tools are confined to roots** you configure per connection,
+  using `openat2` with `RESOLVE_BENEATH` (no `..` or symlink escapes).
+- **Output is untrusted.** Results pass through your rewrite rules and
+  redaction of common secret shapes (private keys, cloud and API tokens), are
+  truncated, and carry `"untrusted_content": true`.
+- **Nothing about how a server is reached reaches the agent.** Errors are
+  fixed, neutral messages; the real cause goes to the audit log. A leak test
+  (`internal/gateway/leak_test.go`) plants markers in every host, user, port,
+  key, path and variable and fails if any appears in anything airlock sends an
+  agent. This covers what airlock writes; script descriptions, examples and
+  script output are yours and are not policed.
+- **Credentials are encrypted at rest** (AES-256-GCM under a data key wrapped
+  by a key you supply at runtime). The key is never stored next to the
+  database.
+- **A rejected login blocks the connection** after one attempt, so a bad or
+  revoked key cannot hammer a server or lock an account.
+
+## Install
+
+Download the archive for your platform from the
+[releases](https://github.com/jlrickert/airlock/releases) and check it
+against `SHA256SUMS`:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS          # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+tar -xzf airlockd_<version>_linux_amd64.tar.gz     # the gateway (Linux), with deploy/ files
+tar -xzf airlock_<version>_darwin_arm64.tar.gz     # the CLI (macOS or Linux)
+```
+
+`airlockd` embeds `airlock-runner` for linux/amd64 and linux/arm64 and
+uploads the right one to each server. To build from source instead:
+`mise run build` (binaries in `./bin`).
+
+## Gateway setup
+
+On a Linux host, from the extracted `airlockd` archive (it contains
+`deploy/airlockd.service` and an example `deploy/airlockd.json`):
+
+```sh
+sudo useradd --system --home-dir /var/lib/airlock --shell /usr/sbin/nologin airlock
+sudo install -m 755 airlockd /usr/local/bin/
+sudo install -d -m 755 /etc/airlock
+sudo install -m 644 deploy/airlockd.json /etc/airlock/   # edit listen and tls
+sudo sh -c 'umask 077; airlockd vault genkey > /etc/airlock/vault.key'
+sudo install -m 644 deploy/airlockd.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemd-run --wait --pipe -p User=airlock -p StateDirectory=airlock \
+  -p LoadCredential=airlock-vault-key:/etc/airlock/vault.key \
+  airlockd init --config /etc/airlock/airlockd.json
+sudo systemctl enable --now airlockd
+sudo -u airlock airlockd owner token --config /etc/airlock/airlockd.json --expires 30d
+```
+
+The last command prints an owner token for the CLI, once. Keep a copy of
+`vault.key` somewhere safe and offline: without it the stored credentials
+cannot be decrypted.
+
+The vault key is read, in order, from the systemd credential
+`airlock-vault-key`, the file named by `AIRLOCK_VAULT_KEY_FILE`, or
+`AIRLOCK_VAULT_KEY` (removed from the environment once read). Without any of
+them airlockd starts sealed: tool calls report the target as unavailable until
+you run `airlock vault unlock`. `airlockd vault rekey` wraps the data key with
+a new secret.
+
+### Configuration
+
+| Key | Meaning |
+|---|---|
+| `state_dir` | Database and admin socket (mode 0700). |
+| `listen` | Address for `/mcp` and `/api/v1`. |
+| `tls` | `{"cert", "key"}` files. TLS 1.3 only. Without TLS, `listen` must be loopback unless `allow_plain_http` is set (for a TLS-terminating proxy). |
+| `audit_log` | File for JSON audit records, one per tool call; stderr if empty. |
+| `log_level` | `debug`, `info`, `warn` or `error`. |
+| `breaker_for` | How long a rejected login blocks a connection (default `1h`; `0s` = until unblocked by hand). |
+| `limits` | `per_connection` (4) and `total` (32) concurrent calls. |
+| `ssh` | `dial_timeout` (10s) and `idle_timeout` (5m) for pooled connections. |
+| `session_timeout` | Idle MCP sessions are closed after this (1h). |
+
+`airlockd config check` validates a file.
+
+### Hardening
+
+- Put airlockd on its own host or VM, reachable only from where your agents
+  and you work. Use TLS, or a TLS proxy on the same host with
+  `allow_plain_http`.
+- The unit runs as an unprivileged user with a read-only system, no
+  capabilities and a syscall filter. Prefer `LoadCredentialEncrypted=` with a
+  key made by `systemd-creds encrypt` over a plain key file.
+- Give each server credential only the access its scripts need: a dedicated
+  account, sudo rules for exactly the commands scripts run, nothing more.
+- Bind agent tokens to the addresses they are used from (`--cidr`), give them
+  an expiry and a rate limit, and scope them to the fewest connections and
+  tools that do the job.
+- Ship `audit_log` somewhere the gateway cannot rewrite.
+
+## Using the CLI
+
+```sh
+airlock login --server https://airlock.example.com:8443 --token-stdin < owner.token
+airlock status
+```
+
+Every command is `airlock <noun> <verb> [NAME] [flags]`; `--json` gives
+machine-readable output, and `--help` works everywhere. Secrets are only read
+from a prompt or a `--*-stdin` flag, never from flag values.
+
+```sh
+# Credentials (stored in the vault; never shown again)
+airlock credential generate deploy-key            # prints the public key to install yourself
+airlock credential add-key ops-key --file ~/.ssh/id_ed25519 --passphrase-stdin
+airlock credential add-password db-login --user backup --password-stdin
+
+# A group of scripts, and a connection that uses it
+airlock group create web --script tail_log --script restart_app --builtin read_file
+airlock connection create web-1 --host web-1.example.com --user deploy \
+  --credential deploy-key --group web --label env=prod --label role=web \
+  --root logs=/var/log/app
+airlock connection test web-1                     # login, architecture, runner
+
+# Try a tool exactly as an agent would
+airlock tool run tail_log --connection web-1 --param log=errors --param lines=20
+```
+
+`connection create` fetches the server's host key and asks you to confirm its
+fingerprint (or pass `--host-key-fingerprint SHA256:…` after checking it out
+of band). Credentials and connections can be imported and exported in bulk
+(`import --file`, `export --file`); credential exports are always an
+encrypted bundle.
+
+## Writing scripts
+
+A script is a definition (`tool.json`) and a body. Saving one makes it live
+for every connection whose groups include it; each save is a new version.
+
+```sh
+airlock script create tail_log --type shell --def tool.json --body tail_log.sh
+airlock script edit tail_log            # $EDITOR on definition + body (terminal only)
+airlock script history tail_log
+airlock script diff tail_log --from 1 --to 2
+airlock script rollback tail_log --to 1
+airlock script import --dir tools/      # tools/<name>/tool.json + tools/<name>/script
+```
+
+```json
+{
+  "name": "tail_log",
+  "type": "shell",
+  "description": "Last lines of the application log or the error log.",
+  "params": {
+    "type": "object", "additionalProperties": false, "required": ["log"],
+    "properties": {
+      "log":   {"type": "string", "enum": ["app", "errors"], "description": "Which log."},
+      "lines": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 50}
+    }
+  },
+  "args": ["{lines}", "{log}"],
+  "output": {"format": "lines", "description": "Raw log lines, oldest first."},
+  "examples": [{"description": "Last 5 errors", "params": {"log": "errors", "lines": 5}}],
+  "fanout": true,
+  "timeout": "15s",
+  "max_output": "1MiB"
+}
+```
+
+```sh
+#!/bin/sh
+# tail_log.sh: $1 is lines, $2 is the log name (already validated)
+exec tail -n "$1" "/var/log/app/$2.log"
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Tool name: `^[a-z][a-z0-9_]{1,63}$`, not a built-in's name. |
+| `type` | `shell`, `bash`, `python`, `node`, `perl`, `ruby`, `php`, or `custom` (needs `interpreter`). Run `airlock script types` for the default interpreters. A connection can override the path per type (`--interpreter python=/opt/py/bin/python3`). |
+| `params` | JSON Schema subset: an object with `additionalProperties: false`. Strings need an `enum`, or an anchored `pattern` with `maxLength`; integers need `minimum` and `maximum`; booleans; arrays of those with `maxItems`. Values starting with `-` are refused unless `x-allowLeadingDash` is set. |
+| `args` | Argument template. `"{p}"` alone becomes one argument (dropped if `p` is absent with no default); `"{p...}"` one argument per array item; `"--n={p}"` substitutes in place (`p` must be required or have a default). |
+| `env` | Constant environment variables for the script. |
+| `output` | `format` (`text`, `lines`, `json`, `table`), `description`, and optional `schema`: stdout is then parsed as JSON and returned as structured content, or the call fails with `output_mismatch`. |
+| `examples` | Shown to the agent in the tool description. |
+| `writes` | Informational: marks the tool as changing things. |
+| `fanout` | Allow `targets` or `labels` to run on several connections at once. |
+| `dry_run` | `{"args": [...], "env": {...}}` added when the agent asks for a dry run (`AIRLOCK_DRY_RUN=1` is set too). |
+| `timeout`, `max_output`, `stderr` | Defaults 30s (max 10m), 1MiB (max 8MiB), `return` (or `drop`, `on_error`). |
+
+Scripts also get `AIRLOCK_PARAMS` (all parameters as JSON),
+`AIRLOCK_PARAM_<NAME>` for scalar parameters and `AIRLOCK_VAR_<K>` for the
+connection's `--var K=V` values. The working directory is the login user's
+home; `PATH` is `/usr/local/bin:/usr/bin:/bin`.
+
+Descriptions and examples are for the agent; airlock never treats them as a
+security control. Write them so a model can pick the right tool and
+parameters without trial and error.
+
+### Built-in tools
+
+Read-only file tools, available on connections that declare `--root
+NAME=/abs/path` and whose groups enable them (`--builtin`): `list_dir`,
+`stat`, `read_file`, `tail_file`, `find`, `grep`, `disk_usage` and
+`checksum`. Paths are relative to a root and cannot leave it.
+
+## Tokens and connecting an agent
+
+```sh
+airlock token create claude-web --label role=web --tool tail_log --tool read_file \
+  --cidr 192.0.2.10/32 --rate 60/min --expires 30d      # prints the token once
+```
+
+A token reaches connections by name (`--connection`) or by label selector
+(`--label`, all must match), and tools by name (`--tool`) or all of them
+(`--all-tools`). Scope changes apply to the next call; `airlock token revoke`
+ends its sessions. Add it to Claude Code:
+
+```sh
+claude mcp add --transport http airlock https://airlock.example.com:8443/mcp \
+  --header "Authorization: Bearer $(cat claude-web.token)"
+```
+
+The agent gets one tool per script and built-in it can reach, plus
+`list_targets` (names, descriptions, labels and tools of its targets — no
+addresses). Each tool takes `target`, and fan-out tools also `targets` or
+`labels`.
+
+## Runner modes
+
+airlock needs a small static binary on the server to run scripts safely.
+Choose per connection with `--runner-mode`:
+
+- **kept** (default): stays at `~/.airlock/airlock-runner`. Its SHA-256 is
+  checked before every call and it is replaced if it differs.
+- **ephemeral**: uploaded to `~/.airlock-run-<random>/` for each call; the
+  runner deletes itself before running anything. Leftovers older than ten
+  minutes (from a killed upload) are swept on the next connection.
+
+The runner is one-shot in both modes: nothing stays running.
+`airlock connection uninstall NAME` removes it. The commands airlockd runs over
+SSH are fixed strings; the only variable part is a random hex nonce.
+
+### Blocked connections
+
+When a server rejects airlock's login, the connection is blocked for
+`breaker_for` without further attempts; agents see it as unavailable.
+`airlock connection list` shows `blocked`; fix the credential and run
+`airlock connection unblock NAME`.
+
+## Before using airlock on real servers
+
+- Tell whoever watches those servers: a binary named `airlock-runner` will
+  appear in the login user's home (or briefly, in ephemeral mode) and run
+  scripts over SSH.
+- Install the credential's public key the way you normally manage access;
+  airlock does not touch `authorized_keys`.
+- Start with read-only scripts and a narrow token, and read the audit log.
 
 ## Development
 
