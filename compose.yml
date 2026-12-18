@@ -1,5 +1,8 @@
 # Dev and integration stack. Use the mise tasks rather than calling this
 # directly: `mise run stack` creates .dev/ (keys and the vault key) first.
+# scripts/stack.sh sets the project name; AIRLOCK_STACK_PORT and
+# AIRLOCK_STACK_DIR move the published port and the state folder, so the
+# integration tests run their own stack next to the dev one.
 #
 #   gateway  airlockd, published on 127.0.0.1:8443 only (plain HTTP, dev only)
 #   web-1    OpenSSH test server (users deploy: key, pwuser: password)
@@ -12,29 +15,26 @@ services:
     build: {context: ., dockerfile: Containerfile, target: airlockd}
     image: localhost/airlock-dev/airlockd
     entrypoint: ["/bin/sh", "/dev-gateway/entrypoint.sh"]
-    env_file: [.dev/gateway.env]
+    env_file: ["${AIRLOCK_STACK_DIR:-./.dev}/gateway.env"]
     volumes:
       - ./dev/gateway/airlockd.json:/etc/airlock/airlockd.json:ro
       - ./dev/gateway:/dev-gateway:ro
       - state:/state
-    ports: ["127.0.0.1:8443:8443"]
-    networks: {airlock: {ipv4_address: 172.31.250.10}}
+    ports: ["127.0.0.1:${AIRLOCK_STACK_PORT:-8443}:8443"]
 
   web-1:
     build: &target {context: dev/target, dockerfile: Containerfile}
     image: localhost/airlock-dev/target
     hostname: web-1
     environment: {TARGET_NAME: web-1}
-    volumes: ["./.dev:/seed:ro"]
-    networks: {airlock: {ipv4_address: 172.31.250.21}}
+    volumes: ["${AIRLOCK_STACK_DIR:-./.dev}:/seed:ro"]
 
   web-2:
     build: *target
     image: localhost/airlock-dev/target
     hostname: web-2
     environment: {TARGET_NAME: web-2}
-    volumes: ["./.dev:/seed:ro"]
-    networks: {airlock: {ipv4_address: 172.31.250.22}}
+    volumes: ["${AIRLOCK_STACK_DIR:-./.dev}:/seed:ro"]
 
   client:
     profiles: [tools]
@@ -43,15 +43,9 @@ services:
     depends_on: [gateway]
     volumes:
       - .:/src:ro
-      - ./.dev:/dev-state
+      - ${AIRLOCK_STACK_DIR:-./.dev}:/dev-state
       - client-config:/config
-    networks: {airlock: {ipv4_address: 172.31.250.30}}
 
 volumes:
   state:
   client-config:
-
-networks:
-  airlock:
-    ipam:
-      config: [{subnet: 172.31.250.0/24}]
