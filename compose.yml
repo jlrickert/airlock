@@ -1,0 +1,57 @@
+# Dev and integration stack. Use the mise tasks rather than calling this
+# directly: `mise run stack` creates .dev/ (keys and the vault key) first.
+#
+#   gateway  airlockd, published on 127.0.0.1:8443 only (plain HTTP, dev only)
+#   web-1    OpenSSH test server (users deploy: key, pwuser: password)
+#   web-2    same
+#   client   `mise run shell`: airlock CLI, logged in as the owner
+name: airlock-dev
+
+services:
+  gateway:
+    build: {context: ., dockerfile: Containerfile, target: airlockd}
+    image: localhost/airlock-dev/airlockd
+    entrypoint: ["/bin/sh", "/dev-gateway/entrypoint.sh"]
+    env_file: [.dev/gateway.env]
+    volumes:
+      - ./dev/gateway/airlockd.json:/etc/airlock/airlockd.json:ro
+      - ./dev/gateway:/dev-gateway:ro
+      - state:/state
+    ports: ["127.0.0.1:8443:8443"]
+    networks: {airlock: {ipv4_address: 172.31.250.10}}
+
+  web-1:
+    build: &target {context: dev/target, dockerfile: Containerfile}
+    image: localhost/airlock-dev/target
+    hostname: web-1
+    environment: {TARGET_NAME: web-1}
+    volumes: ["./.dev:/seed:ro"]
+    networks: {airlock: {ipv4_address: 172.31.250.21}}
+
+  web-2:
+    build: *target
+    image: localhost/airlock-dev/target
+    hostname: web-2
+    environment: {TARGET_NAME: web-2}
+    volumes: ["./.dev:/seed:ro"]
+    networks: {airlock: {ipv4_address: 172.31.250.22}}
+
+  client:
+    profiles: [tools]
+    build: {context: ., dockerfile: Containerfile, target: dev-client}
+    image: localhost/airlock-dev/client
+    depends_on: [gateway]
+    volumes:
+      - .:/src:ro
+      - ./.dev:/dev-state
+      - client-config:/config
+    networks: {airlock: {ipv4_address: 172.31.250.30}}
+
+volumes:
+  state:
+  client-config:
+
+networks:
+  airlock:
+    ipam:
+      config: [{subnet: 172.31.250.0/24}]

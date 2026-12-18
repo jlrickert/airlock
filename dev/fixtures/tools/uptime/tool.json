@@ -1,0 +1,10 @@
+{
+  "name": "uptime",
+  "type": "shell",
+  "description": "Load averages, uptime and memory use of the server.",
+  "params": {"type": "object", "additionalProperties": false, "properties": {}},
+  "output": {"format": "text", "description": "Output of uptime, then free -m."},
+  "writes": false,
+  "fanout": true,
+  "timeout": "10s"
+}

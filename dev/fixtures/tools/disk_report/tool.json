@@ -1,0 +1,32 @@
+{
+  "name": "disk_report",
+  "type": "python",
+  "description": "Size and free space of the root and log filesystems, as JSON.",
+  "params": {"type": "object", "additionalProperties": false, "properties": {}},
+  "output": {
+    "format": "json",
+    "description": "One entry per filesystem; sizes in MiB.",
+    "schema": {
+      "type": "object",
+      "required": ["filesystems"],
+      "properties": {
+        "filesystems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "size_mib", "free_mib", "used_percent"],
+            "properties": {
+              "path": {"type": "string"},
+              "size_mib": {"type": "integer"},
+              "free_mib": {"type": "integer"},
+              "used_percent": {"type": "number"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "writes": false,
+  "fanout": false,
+  "timeout": "10s"
+}

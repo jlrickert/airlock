@@ -1,0 +1,23 @@
+{
+  "name": "tail_log",
+  "type": "shell",
+  "description": "Last lines of the application log or the error log.",
+  "params": {
+    "type": "object", "additionalProperties": false, "required": ["log"],
+    "properties": {
+      "log": {"type": "string", "enum": ["app", "errors"], "description": "Which log to read."},
+      "lines": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 50,
+                "description": "How many lines from the end."}
+    }
+  },
+  "args": ["{lines}", "{log}"],
+  "output": {"format": "lines", "description": "Raw log lines, oldest first."},
+  "examples": [
+    {"description": "Last 5 errors", "params": {"log": "errors", "lines": 5},
+     "output": "2026-12-17T10:25:00Z ERROR web-1 request 25 failed"}
+  ],
+  "writes": false,
+  "fanout": true,
+  "timeout": "15s",
+  "max_output": "1MiB"
+}

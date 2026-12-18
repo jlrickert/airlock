@@ -1,0 +1,6 @@
+{
+  "state_dir": "/state",
+  "listen": "0.0.0.0:8443",
+  "allow_plain_http": true,
+  "log_level": "debug"
+}
