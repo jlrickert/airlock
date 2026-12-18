@@ -54,3 +54,8 @@
   {{- end}}
 </div>
 {{end}}
+
+{{/* code: the TOTP code field. Optional Hint. */}}
+{{define "code"}}
+{{- template "field" (dict "Name" "code" "Label" "Code from your authenticator app" "InputMode" "numeric" "Autocomplete" "one-time-code" "Pattern" "[0-9]{6}" "MinLength" 6 "MaxLength" 6 "Required" true "Hint" .)}}
+{{end}}

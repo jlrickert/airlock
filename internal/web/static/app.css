@@ -1224,6 +1224,19 @@ form:has(.pick [data-gives="racks"]:checked) fieldset[data-gives="namespace"] {
   color: var(--ink);
 }
 
+/* qr: a QR code to scan. It keeps its white ground in either scheme, as
+ * scanners expect dark modules on light. */
+.qr {
+  margin: 0 0 var(--s4);
+}
+
+.qr svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
 /* rule: the rule of a custom tool, beside the buttons of its mode. It is
  * one line however long the rule is, on the buttons' own line, and gives
  * way to them when the line is short, so a tool with a rule is no taller

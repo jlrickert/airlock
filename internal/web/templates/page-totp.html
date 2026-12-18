@@ -1,0 +1,32 @@
+{{define "content"}}
+<header class="page-head">
+  <h1>Set up TOTP</h1>
+</header>
+{{- template "flashes" .}}
+<section class="unit">
+  <div class="unit-label"><h2>1. Add airlock to your authenticator app</h2></div>
+  <div class="unit-body">
+    <p>Scan the code, or enter the key by hand. On a phone, <a href="{{.Data.URI}}">open it in the app</a>.</p>
+    <figure class="qr">{{.Data.QR}}</figure>
+    <dl class="facts">
+      <dt>Key</dt><dd><code>{{.Data.Secret}}</code></dd>
+      <dt>Type</dt><dd>time-based, SHA-1, 6 digits, 30 seconds</dd>
+    </dl>
+  </div>
+</section>
+<section class="unit">
+  <div class="unit-label"><h2>2. Confirm</h2></div>
+  <div class="unit-body">
+    <form method="post" action="/security/totp" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="text" name="username" value="owner" autocomplete="username" hidden>
+      {{- template "field" (dict "Name" "password" "Label" "Password" "Type" "password" "Autocomplete" "current-password" "Required" true "Hint" "The key is stored encrypted under your password.")}}
+      {{- template "code" "The code the app shows now."}}
+      <p class="actions">
+        <a class="button quiet" href="/security">Cancel</a>
+        <button type="submit" class="button">Turn TOTP on</button>
+      </p>
+    </form>
+  </div>
+</section>
+{{end}}
