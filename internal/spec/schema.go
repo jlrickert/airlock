@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -42,8 +43,23 @@ type Property struct {
 	Default json.RawMessage `json:"default,omitempty"`
 
 	AllowLeadingDash bool `json:"x-allowLeadingDash,omitempty"`
+}
 
-	re *regexp.Regexp
+// patterns caches compiled patterns. Schemas are shared between goroutines
+// (built-in tools are package globals), so the cache lives here rather
+// than on the Property.
+var patterns sync.Map // pattern -> *regexp.Regexp
+
+func compilePattern(pattern string) (*regexp.Regexp, error) {
+	if re, ok := patterns.Load(pattern); ok {
+		return re.(*regexp.Regexp), nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	patterns.Store(pattern, re)
+	return re, nil
 }
 
 // Kinds of parameter values.
@@ -206,11 +222,8 @@ func (prop *Property) check(path string, p *Problems, isItem bool) {
 			if !strings.HasPrefix(body, "^") || !strings.HasSuffix(body, "$") || strings.HasSuffix(body, `\$`) {
 				p.add("%s: pattern must be anchored with ^ and $", path)
 			}
-			re, err := regexp.Compile(prop.Pattern)
-			if err != nil {
+			if _, err := compilePattern(prop.Pattern); err != nil {
 				p.add("%s: invalid pattern: %v", path, err)
-			} else {
-				prop.re = re
 			}
 			if prop.MaxLength == nil {
 				p.add("%s: a pattern needs maxLength", path)
@@ -414,17 +427,14 @@ func (prop *Property) checkString(s string) error {
 	if prop.MaxLength != nil && utf8.RuneCountInString(s) > *prop.MaxLength {
 		return fmt.Errorf("at most %d characters", *prop.MaxLength)
 	}
-	if prop.re == nil && prop.Pattern != "" {
-		re, err := regexp.Compile(prop.Pattern)
-		if err != nil {
-			return errors.New("invalid pattern")
-		}
-		prop.re = re
-	}
-	if prop.re == nil {
+	if prop.Pattern == "" {
 		return errors.New("no enum or pattern")
 	}
-	if !prop.re.MatchString(s) {
+	re, err := compilePattern(prop.Pattern)
+	if err != nil {
+		return errors.New("invalid pattern")
+	}
+	if !re.MatchString(s) {
 		return fmt.Errorf("must match %s", prop.Pattern)
 	}
 	return nil
