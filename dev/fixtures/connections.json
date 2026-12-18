@@ -1,0 +1,11 @@
+[
+  {"name": "web-1", "description": "dev target, kept runner", "host": "web-1", "port": 22,
+   "user": "deploy", "credential": "deploy-key", "runner_mode": "kept", "groups": ["base"],
+   "labels": {"env": "dev"}, "roots": {"logs": "/var/log/app"}},
+  {"name": "web-2", "description": "dev target, ephemeral runner", "host": "web-2", "port": 22,
+   "user": "deploy", "credential": "deploy-key", "runner_mode": "ephemeral", "groups": ["base"],
+   "labels": {"env": "dev"}, "roots": {"logs": "/var/log/app"}},
+  {"name": "web-1-pw", "description": "web-1 through a password login", "host": "web-1", "port": 22,
+   "user": "pwuser", "credential": "pw", "groups": ["base"], "labels": {"env": "dev", "auth": "password"},
+   "roots": {"logs": "/var/log/app"}}
+]

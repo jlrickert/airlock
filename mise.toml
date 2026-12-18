@@ -24,6 +24,31 @@ description = "Integration tests against the compose stack (podman or docker; AI
 depends = ["build"]
 run = "go test -tags integration -count=1 -v ./itest/..."
 
+[tasks.stack]
+description = "Start the dev stack (airlockd + two OpenSSH test servers); bare, see stack:seed"
+run = "scripts/stack.sh up"
+
+[tasks."stack:seed"]
+description = "Load dev/fixtures into the dev stack through the airlock CLI (credentials, scripts, group, connections, agent token)"
+run = "scripts/stack.sh seed"
+
+[tasks."stack:logs"]
+description = "Follow the dev stack's logs"
+run = "scripts/stack.sh logs"
+
+[tasks."stack:down"]
+description = "Stop the dev stack, keeping its data"
+run = "scripts/stack.sh down"
+
+[tasks."stack:reset"]
+description = "Remove the dev stack and its data (keys in .dev/ are kept)"
+run = "scripts/stack.sh reset"
+
+[tasks.shell]
+description = "Shell in the dev stack with the airlock CLI, logged in as the owner"
+run = "scripts/stack.sh shell"
+raw = true
+
 [tasks.check]
 description = "Build, lint and unit tests"
 depends = ["build", "lint", "test"]

@@ -1,0 +1,10 @@
+[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+PS1='\[\e[36m\]airlock-dev\[\e[0m\]:\w\$ '
+cd /src 2>/dev/null || true
+cat <<'MSG'
+airlock dev shell — logged in to http://gateway:8443 as the owner.
+  airlock status                 airlock connection list
+  airlock script list            airlock tool run uptime --connection web-1
+Fixtures live in /src/dev/fixtures (load them with: mise run stack:seed on the host).
+Dev keys and tokens are in /dev-state. Targets: web-1, web-2 (ssh -i /dev-state/keys/id_ed25519 deploy@web-1).
+MSG
