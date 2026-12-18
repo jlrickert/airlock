@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
 	"golang.org/x/crypto/ssh"
@@ -454,4 +455,41 @@ func TestUpdateNeedsChange(t *testing.T) {
 	h.ok("token create t1 --all-tools", "")
 	h.fails("--json token update t1", "", ExitUsage, "nothing to change")
 	h.fails("group update g1", "", ExitUsage, "nothing to change")
+}
+
+func TestBlockedConnections(t *testing.T) {
+	h := newHarness(t)
+	h.ok("credential add-password db --user app --password-stdin", "pw\n")
+	h.ok("connection create web-1 --host w.example.com --user u --credential db --host-key-fingerprint "+h.fp, "")
+	if out := h.ok("connection list", ""); !strings.Contains(out, "STATE") || !strings.Contains(out, " ok") {
+		t.Fatalf("list before: %s", out)
+	}
+	if _, errs := h.okErr("connection unblock web-1"); !strings.Contains(errs, "not blocked") {
+		t.Fatalf("unblock of an unblocked connection: %s", errs)
+	}
+	h.fails("connection unblock nope", "", ExitNotFound, "")
+
+	if _, _, err := h.st.TripBreaker("web-1", "login rejected", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.ok("connection list", ""); !strings.Contains(out, "blocked until") {
+		t.Fatalf("list blocked: %s", out)
+	}
+	if out := h.ok("connection show web-1", ""); !strings.Contains(out, "login rejected") || !strings.Contains(out, "airlock connection unblock web-1") {
+		t.Fatalf("show blocked: %s", out)
+	}
+	if out := h.ok("status", ""); !strings.Contains(out, "blocked:      web-1") || strings.Contains(out, "breaker") {
+		t.Fatalf("status: %s", out)
+	}
+	var v connectionView
+	if err := json.Unmarshal([]byte(h.ok("--json connection show web-1", "")), &v); err != nil || v.Blocked == nil || v.Name != "web-1" {
+		t.Fatalf("json show: %+v %v", v, err)
+	}
+	if _, errs := h.okErr("connection unblock web-1"); !strings.Contains(errs, "unblocked web-1") {
+		t.Fatalf("unblock: %s", errs)
+	}
+	if out := h.ok("connection list", ""); strings.Contains(out, "blocked") {
+		t.Fatalf("still blocked: %s", out)
+	}
+	h.fails("breaker list", "", ExitUsage, "")
 }

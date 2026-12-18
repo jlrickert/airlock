@@ -12,7 +12,6 @@ import (
 
 	"github.com/jlrickert/airlock/internal/api"
 	"github.com/jlrickert/airlock/internal/client"
-	"github.com/jlrickert/airlock/internal/store"
 )
 
 // NewCommand builds the airlock command tree.
@@ -35,7 +34,7 @@ func NewCommand(a *App) *cobra.Command {
 	root.AddCommand(
 		loginCmd(a), logoutCmd(a), whoamiCmd(a), statusCmd(a), versionCmd(a),
 		scriptCmd(a), builtinCmd(a), groupCmd(a), connectionCmd(a), credentialCmd(a),
-		tokenCmd(a), toolCmd(a), vaultCmd(a), breakerCmd(a),
+		tokenCmd(a), toolCmd(a), vaultCmd(a),
 	)
 	// A noun alone prints help; unknown subcommands are usage errors.
 	var walk func(c *cobra.Command)
@@ -146,7 +145,7 @@ func whoamiCmd(a *App) *cobra.Command {
 func statusCmd(a *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Summary of the vault, catalog, connections and breakers",
+		Short: "Summary of the vault, catalog and blocked connections",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var st api.Status
@@ -164,10 +163,10 @@ func statusCmd(a *App) *cobra.Command {
 				fmt.Fprintf(a.Out, "scripts:      %d\ngroups:       %d\nconnections:  %d\ncredentials:  %d\ntokens:       %d\n",
 					st.Scripts, st.Groups, st.Connections, st.Credentials, st.Tokens)
 				if len(st.Breakers) == 0 {
-					fmt.Fprintln(a.Out, "breakers:     none open")
+					fmt.Fprintln(a.Out, "blocked:      none")
 				}
 				for _, b := range st.Breakers {
-					fmt.Fprintf(a.Out, "breaker open: %s (%s since %s)\n", b.Connection, b.Reason, b.Tripped.Format("2006-01-02 15:04"))
+					fmt.Fprintf(a.Out, "blocked:      %s (%s)\n", b.Connection, blockedText(b))
 				}
 			})
 		},
@@ -219,45 +218,6 @@ func vaultCmd(a *App) *cobra.Command {
 	}
 	unlock.Flags().BoolVar(&secretStdin, "secret-stdin", false, "read the vault secret from stdin")
 	c.AddCommand(unlock)
-	return c
-}
-
-func breakerCmd(a *App) *cobra.Command {
-	c := noun("breaker", "Connections blocked after login failures")
-	c.AddCommand(&cobra.Command{
-		Use:   "list",
-		Short: "List open breakers",
-		Args:  noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			var bs []store.Breaker
-			if err := a.call(cmd.Context(), "GET", "/breakers", nil, &bs); err != nil {
-				return err
-			}
-			return a.show(bs, func() {
-				var rows [][]string
-				for _, b := range bs {
-					until := "reset by hand"
-					if !b.Until.IsZero() {
-						until = b.Until.Format("2006-01-02 15:04")
-					}
-					rows = append(rows, []string{b.Connection, b.Reason, b.Tripped.Format("2006-01-02 15:04"), until})
-				}
-				a.table([]string{"CONNECTION", "REASON", "TRIPPED", "UNTIL"}, rows)
-			})
-		},
-	})
-	c.AddCommand(&cobra.Command{
-		Use:   "reset NAME",
-		Short: "Clear a connection's breaker",
-		Args:  nameArg(resourceNameRe, "connection"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := a.call(cmd.Context(), "DELETE", client.Path("breakers", args[0]), nil, nil); err != nil {
-				return err
-			}
-			fmt.Fprintf(a.Err, "breaker for %s reset\n", args[0])
-			return nil
-		},
-	})
 	return c
 }
 

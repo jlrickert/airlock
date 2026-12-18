@@ -90,13 +90,27 @@ func connectionCmd(a *App) *cobra.Command {
 			if err := a.call(cmd.Context(), "GET", path, nil, &cs); err != nil {
 				return err
 			}
-			return a.show(cs, func() {
-				var rows [][]string
-				for _, c := range cs {
-					rows = append(rows, []string{c.Name, fmt.Sprintf("%s@%s:%d", c.User, c.Host, c.Port), strings.Join(c.Groups, ","), orDash(joinKV(c.Labels)), c.RunnerMode, orDash(c.Arch)})
+			blocked, err := a.blocked(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if a.jsonOut {
+				out := make([]connectionView, len(cs))
+				for i, c := range cs {
+					out[i] = connectionView{Connection: c, Blocked: blocked[c.Name]}
 				}
-				a.table([]string{"NAME", "ADDRESS", "GROUPS", "LABELS", "RUNNER", "ARCH"}, rows)
-			})
+				return a.printJSON(out)
+			}
+			var rows [][]string
+			for _, c := range cs {
+				state := "ok"
+				if b, ok := blocked[c.Name]; ok {
+					state = "blocked " + blockedUntil(*b)
+				}
+				rows = append(rows, []string{c.Name, fmt.Sprintf("%s@%s:%d", c.User, c.Host, c.Port), strings.Join(c.Groups, ","), orDash(joinKV(c.Labels)), c.RunnerMode, orDash(c.Arch), state})
+			}
+			a.table([]string{"NAME", "ADDRESS", "GROUPS", "LABELS", "RUNNER", "ARCH", "STATE"}, rows)
+			return nil
 		},
 	}
 	list.Flags().StringArrayVar(&listLabels, "label", nil, "only connections with this label K=V (repeatable)")
@@ -111,7 +125,39 @@ func connectionCmd(a *App) *cobra.Command {
 			if err := a.call(cmd.Context(), "GET", client.Path("connections", args[0]), nil, &cn); err != nil {
 				return err
 			}
-			return a.show(cn, func() { a.showConnection(cn) })
+			blocked, err := a.blocked(cmd.Context())
+			if err != nil {
+				return err
+			}
+			v := connectionView{Connection: cn, Blocked: blocked[cn.Name]}
+			return a.show(v, func() { a.showConnection(cn, v.Blocked) })
+		},
+	})
+
+	c.AddCommand(&cobra.Command{
+		Use:   "unblock NAME",
+		Short: "Allow logins again after the server rejected airlockd's credential",
+		Long: `When a server rejects airlockd's SSH login, airlockd blocks the connection so
+agents retrying a tool can't pile up failed logins (and trip fail2ban, account
+lockouts or alerts). Calls fail fast until the block expires or you clear it
+here, after fixing the credential.`,
+		Args: nameArg(resourceNameRe, "connection"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			err := a.call(cmd.Context(), "DELETE", client.Path("breakers", args[0]), nil, nil)
+			var ce *client.Error
+			if errors.As(err, &ce) && ce.NotFound() {
+				// No block: say so, unless the connection itself is missing.
+				if err := a.call(cmd.Context(), "GET", client.Path("connections", args[0]), nil, nil); err != nil {
+					return err
+				}
+				fmt.Fprintf(a.Err, "%s is not blocked\n", args[0])
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.Err, "unblocked %s\n", args[0])
+			return nil
 		},
 	})
 
@@ -482,7 +528,7 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 			if err := a.call(cmd.Context(), "PUT", client.Path("connections", args[0]), cn, &cn); err != nil {
 				return err
 			}
-			return a.show(cn, func() { a.showConnection(cn) })
+			return a.show(cn, func() { a.showConnection(cn, nil) })
 		},
 	}
 	f := cmd.Flags()
@@ -519,7 +565,37 @@ func editableConnection(c store.Connection) map[string]any {
 	return m
 }
 
-func (a *App) showConnection(c store.Connection) {
+// connectionView is a connection with its block state, for --json.
+type connectionView struct {
+	store.Connection
+	Blocked *store.Breaker `json:"blocked,omitempty"`
+}
+
+// blocked returns the currently blocked connections by name.
+func (a *App) blocked(ctx context.Context) (map[string]*store.Breaker, error) {
+	var bs []store.Breaker
+	if err := a.call(ctx, "GET", "/breakers", nil, &bs); err != nil {
+		return nil, err
+	}
+	out := make(map[string]*store.Breaker, len(bs))
+	for i := range bs {
+		out[bs[i].Connection] = &bs[i]
+	}
+	return out, nil
+}
+
+func blockedUntil(b store.Breaker) string {
+	if b.Until.IsZero() {
+		return "until unblocked"
+	}
+	return "until " + b.Until.Local().Format("2006-01-02 15:04")
+}
+
+func blockedText(b store.Breaker) string {
+	return b.Reason + ", " + blockedUntil(b) + "; airlock connection unblock " + b.Connection
+}
+
+func (a *App) showConnection(c store.Connection, b *store.Breaker) {
 	p := func(k, v string) { fmt.Fprintf(a.Out, "%-13s %s\n", k+":", v) }
 	p("name", c.Name)
 	if c.Description != "" {
@@ -540,4 +616,7 @@ func (a *App) showConnection(c store.Connection) {
 	}
 	p("tunnel ports", orDash(strings.Join(tp, ", ")))
 	p("host key", orDash(c.HostKey))
+	if b != nil {
+		p("blocked", blockedText(*b))
+	}
 }
