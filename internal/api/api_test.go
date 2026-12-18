@@ -2,7 +2,10 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,12 +13,18 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
+	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/transport"
+	"github.com/jlrickert/airlock/internal/transport/fake"
 	"github.com/jlrickert/airlock/internal/vault"
 )
 
 type env struct {
 	t      *testing.T
+	tr     *fake.Transport
 	srv    *httptest.Server
 	st     *store.Store
 	vs     *vault.State
@@ -49,9 +58,18 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer((&Server{Store: st, Vault: vs}).Handler())
+	hostKey, _ := sshkey.Generate("")
+	pub, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(hostKey.Public))
+	tr := &fake.Transport{}
+	srv := httptest.NewServer((&Server{Store: st, Vault: vs, Transport: tr,
+		FetchHostKey: func(_ context.Context, host string, _ int) (ssh.PublicKey, error) {
+			if host == "down.example.com" {
+				return nil, fmt.Errorf("%w: refused", transport.ErrUnreachable)
+			}
+			return pub, nil
+		}}).Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, st: st, vs: vs, secret: key, owner: owner, agent: agent}
+	return &env{t: t, tr: tr, srv: srv, st: st, vs: vs, secret: key, owner: owner, agent: agent}
 }
 
 // do sends a request as the owner and decodes the response into out.
@@ -243,4 +261,38 @@ func TestVaultSealedAndUnlock(t *testing.T) {
 		t.Fatalf("%+v", vs)
 	}
 	e.do("POST", "/credentials", CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "u", Password: "p"}, http.StatusCreated, nil)
+}
+
+func TestRemoteEndpoints(t *testing.T) {
+	e := setup(t)
+	var hk HostKey
+	e.do("POST", "/hostkeys", HostKeyRequest{Host: "web-1.example.com"}, http.StatusOK, &hk)
+	if !strings.HasPrefix(hk.HostKey, "ssh-ed25519 ") || !strings.HasPrefix(hk.Fingerprint, "SHA256:") {
+		t.Fatalf("%+v", hk)
+	}
+	var er map[string]Error
+	e.do("POST", "/hostkeys", HostKeyRequest{Host: "down.example.com"}, http.StatusBadGateway, &er)
+	if er["error"].Code != CodeUnreachable {
+		t.Fatalf("%+v", er)
+	}
+
+	e.do("POST", "/credentials", CredentialCreate{Name: "k", Kind: store.CredentialSSHKey, Generate: true}, http.StatusCreated, nil)
+	e.do("POST", "/connections", store.Connection{Name: "web-1", Host: "web-1.example.com", User: "u", Credential: "k", HostKey: hk.HostKey}, http.StatusCreated, nil)
+	var rep transport.Report
+	e.do("POST", "/connections/web-1/test", nil, http.StatusOK, &rep)
+	if rep.Connection != "web-1" {
+		t.Fatalf("%+v", rep)
+	}
+	e.tr.TestFunc = func(context.Context, store.Connection) (transport.Report, error) {
+		return transport.Report{}, fmt.Errorf("%w: denied", transport.ErrAuth)
+	}
+	e.do("POST", "/connections/web-1/test", nil, http.StatusBadGateway, &er)
+	if er["error"].Code != CodeAuthFailed {
+		t.Fatalf("%+v", er)
+	}
+	e.tr.UninstallFunc = func(context.Context, store.Connection) error { return errors.New("boom") }
+	e.do("POST", "/connections/web-1/uninstall", nil, http.StatusInternalServerError, nil)
+	e.tr.UninstallFunc = nil
+	e.do("POST", "/connections/web-1/uninstall", nil, http.StatusNoContent, nil)
+	e.do("POST", "/connections/nope/test", nil, http.StatusNotFound, nil)
 }

@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,9 +14,12 @@ import (
 	"net/http"
 	"strings"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/transport"
 	"github.com/jlrickert/airlock/internal/vault"
 )
 
@@ -27,9 +31,12 @@ const MaxBody = 4 << 20
 
 // Server serves the API.
 type Server struct {
-	Store *store.Store
-	Vault *vault.State
-	Log   *slog.Logger
+	Store     *store.Store
+	Vault     *vault.State
+	Transport transport.Transport
+	// FetchHostKey reads a server's host key for pinning.
+	FetchHostKey func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
+	Log          *slog.Logger
 }
 
 // Error is the error body: {"error": {...}}.
@@ -48,6 +55,11 @@ const (
 	CodeConflict     = "conflict"
 	CodeInUse        = "in_use"
 	CodeSealed       = "vault_sealed"
+	CodeUnreachable  = "unreachable"
+	CodeAuthFailed   = "auth_failed"
+	CodeHostKey      = "host_key_mismatch"
+	CodeBreaker      = "breaker_open"
+	CodeRunner       = "runner_failed"
 	CodeInternal     = "internal"
 )
 
@@ -90,6 +102,9 @@ func (s *Server) Handler() http.Handler {
 	route("GET /connections/{name}", s.getConnection)
 	route("PUT /connections/{name}", s.updateConnection)
 	route("DELETE /connections/{name}", s.deleteConnection)
+	route("POST /connections/{name}/test", s.testConnection)
+	route("POST /connections/{name}/uninstall", s.uninstallConnection)
+	route("POST /hostkeys", s.fetchHostKey)
 
 	route("GET /credentials", s.listCredentials)
 	route("POST /credentials", s.createCredential)
@@ -168,6 +183,16 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		status, e.Code = http.StatusConflict, CodeInUse
 	case errors.Is(err, vault.ErrSealed):
 		status, e.Code = http.StatusServiceUnavailable, CodeSealed
+	case errors.Is(err, transport.ErrUnreachable):
+		status, e.Code = http.StatusBadGateway, CodeUnreachable
+	case errors.Is(err, transport.ErrAuth):
+		status, e.Code = http.StatusBadGateway, CodeAuthFailed
+	case errors.Is(err, transport.ErrHostKey):
+		status, e.Code = http.StatusBadGateway, CodeHostKey
+	case errors.Is(err, transport.ErrBreaker):
+		status, e.Code = http.StatusBadGateway, CodeBreaker
+	case errors.Is(err, transport.ErrRunner):
+		status, e.Code = http.StatusBadGateway, CodeRunner
 	default:
 		s.Log.Error("api", "method", r.Method, "path", r.URL.Path, "err", err)
 		e.Code, e.Message = CodeInternal, "internal error"

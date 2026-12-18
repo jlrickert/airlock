@@ -1,0 +1,171 @@
+package sshtransport
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"os/exec"
+	"sync"
+	"syscall"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// testServer is a small SSH server that runs exec requests with /bin/sh in
+// a temporary home folder and records every command.
+type testServer struct {
+	addr     string
+	home     string
+	hostKey  ssh.PublicKey
+	ln       net.Listener
+	mu       sync.Mutex
+	commands []string
+	logins   int
+}
+
+func newTestServer(t *testing.T, userKey ssh.PublicKey, password string) *testServer {
+	t.Helper()
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &testServer{home: t.TempDir(), hostKey: signer.PublicKey()}
+	cfg := &ssh.ServerConfig{
+		PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if userKey != nil && bytes.Equal(k.Marshal(), userKey.Marshal()) {
+				return nil, nil
+			}
+			return nil, errors.New("denied")
+		},
+		PasswordCallback: func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
+			if password != "" && string(p) == password {
+				return nil, nil
+			}
+			return nil, errors.New("denied")
+		},
+	}
+	cfg.AddHostKey(signer)
+	s.ln, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.addr = s.ln.Addr().String()
+	t.Cleanup(func() { s.ln.Close() })
+	go func() {
+		for {
+			nc, err := s.ln.Accept()
+			if err != nil {
+				return
+			}
+			go s.serve(nc, cfg)
+		}
+	}()
+	return s
+}
+
+func (s *testServer) serve(nc net.Conn, cfg *ssh.ServerConfig) {
+	_, chans, reqs, err := ssh.NewServerConn(nc, cfg)
+	if err != nil {
+		nc.Close()
+		return
+	}
+	s.mu.Lock()
+	s.logins++
+	s.mu.Unlock()
+	go ssh.DiscardRequests(reqs)
+	for nch := range chans {
+		if nch.ChannelType() != "session" {
+			_ = nch.Reject(ssh.UnknownChannelType, "no")
+			continue
+		}
+		ch, creqs, err := nch.Accept()
+		if err != nil {
+			continue
+		}
+		go s.session(ch, creqs)
+	}
+}
+
+func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+	defer ch.Close()
+	var cmd *exec.Cmd
+	done := make(chan struct{})
+	for req := range reqs {
+		switch req.Type {
+		case "exec":
+			if cmd != nil || len(req.Payload) < 4 {
+				_ = req.Reply(false, nil)
+				continue
+			}
+			line := string(req.Payload[4:])
+			s.mu.Lock()
+			s.commands = append(s.commands, line)
+			s.mu.Unlock()
+			cmd = exec.Command("/bin/sh", "-c", line)
+			cmd.Dir = s.home
+			cmd.Env = []string{"HOME=" + s.home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+			cmd.Stdout = ch
+			cmd.Stderr = ch.Stderr()
+			stdin, _ := cmd.StdinPipe()
+			if err := cmd.Start(); err != nil {
+				_ = req.Reply(false, nil)
+				return
+			}
+			_ = req.Reply(true, nil)
+			go func() {
+				_, _ = io.Copy(stdin, ch)
+				stdin.Close()
+			}()
+			go func() {
+				_ = cmd.Wait()
+				status := make([]byte, 4)
+				code := cmd.ProcessState.ExitCode()
+				if code < 0 {
+					code = 255
+				}
+				binary.BigEndian.PutUint32(status, uint32(code))
+				_, _ = ch.SendRequest("exit-status", false, status)
+				ch.Close()
+				close(done)
+			}()
+		case "signal":
+			if cmd != nil && cmd.Process != nil {
+				_ = cmd.Process.Signal(syscall.SIGTERM)
+			}
+			if req.WantReply {
+				_ = req.Reply(true, nil)
+			}
+		default:
+			if req.WantReply {
+				_ = req.Reply(false, nil)
+			}
+		}
+	}
+	if cmd != nil {
+		<-done
+	}
+}
+
+func (s *testServer) Commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.commands...)
+}
+
+func (s *testServer) Logins() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.logins
+}
+
+func (s *testServer) ResetCommands() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.commands = nil
+}
