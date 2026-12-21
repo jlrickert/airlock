@@ -1,13 +1,13 @@
 /* airlock web UI. One stylesheet, no build step.
  *
- * Layers, lowest first: reset, tokens (fonts, sizes, colors), base
+ * Layers, lowest first: reset, tokens (fonts, sizes, theme colors), base
  * (bare elements), blocks (one section per building block, in the order of
  * templates/blocks/*.html, with the layout first), pages (what only one
  * page needs). A later layer wins over an earlier one whatever the
  * specificity, so a page's rule always holds over a block's. Each block's
  * narrow-screen and motion rules sit at the end of its own section.
  *
- * Every color, size and space is a token. The two widths at
+ * Every color, size and space below the theme is a token. The two widths at
  * which the page changes shape (45rem for the screen, 34rem for a unit) are
  * written out where they are used, because a query cannot read a token. A
  * block is one class; a variant is a second class on the same element.
@@ -34,7 +34,7 @@
 /* ======================================================================
  * Tokens
  *
- * Fonts, then the sizes, spaces and times, then colors.
+ * Fonts, then the sizes, spaces and times, then each theme's colors.
  */
 
 @layer tokens {
@@ -59,7 +59,8 @@
     font-display: swap;
   }
 
-  /* Tokens. The sizes, spaces and times are here; the colors are below. */
+  /* Tokens. The sizes, spaces and times are here; the colors are a theme's,
+   * below. */
 
   :root {
     color-scheme: light dark;
@@ -105,7 +106,15 @@
     --stay: 8s;
   }
 
-  :root {
+  /* Themes: one block of colors each, and a color is light-dark(light, dark).
+   * The server writes the owner's theme in data-theme and the scheme in
+   * data-scheme (system, light or dark) on <html>, so the first paint is
+   * right. Any element can carry both, as the Settings page's swatches do,
+   * to show another theme inside the page. theme_test.go checks every text color against WCAG AA in both
+   * schemes; change a color here and it says whether it still reads. */
+
+  :root,
+  [data-theme="airlock"] {
     --surface: light-dark(#faf3ee, #160c10);
     --surface-raised: light-dark(#ffffff, #221318);
     --surface-high: light-dark(#f5e5dd, #2e1a22);
@@ -118,6 +127,50 @@
     --ok: light-dark(#467954, #7bc58a);
     --warn: light-dark(#9e6018, #e6b35a);
     --err: light-dark(#b23a4c, #e66878);
+  }
+
+  /* Kanagawa: Lotus in light mode, Wave in dark. Kept from the palette but
+   * for contrast: in Lotus, ink-dim is lotusGray2 darkened, link lotusBlue4
+   * darkened, ok lotusGreen, warn lotusOrange, err lotusRed, each darkened; in Wave, ink-dim is fujiGray, link
+   * crystalBlue, each lightened. */
+  [data-theme="kanagawa"] {
+    --surface: light-dark(#f2ecbc, #1f1f28);
+    --surface-raised: light-dark(#f6f1cc, #2a2a37);
+    --surface-high: light-dark(#e5ddb0, #363646);
+    --line: light-dark(#dcd5ac, #54546d);
+    --ink: light-dark(#545464, #dcd7ba);
+    --ink-dim: light-dark(#67645a, #9a998e);
+    --accent: light-dark(#c84053, #e46876);
+    --link: light-dark(#435d8c, #89a6dd);
+    --action-ink: light-dark(#f2ecbc, #1f1f28);
+    --ok: light-dark(#4f6b37, #98bb6c);
+    --warn: light-dark(#9f5500, #e6c384);
+    --err: light-dark(#b0303f, #ff5d62);
+  }
+
+  /* Kanagawa Dragon: Lotus in light mode, Dragon in dark. In Dragon, link is
+   * dragonBlue2 and err dragonRed, each lightened. */
+  [data-theme="kanagawa-dragon"] {
+    --surface: light-dark(#f2ecbc, #181616);
+    --surface-raised: light-dark(#f6f1cc, #282727);
+    --surface-high: light-dark(#e5ddb0, #393836);
+    --line: light-dark(#dcd5ac, #625e5a);
+    --ink: light-dark(#545464, #c5c9c5);
+    --ink-dim: light-dark(#67645a, #a6a69c);
+    --accent: light-dark(#c84053, #c4746e);
+    --link: light-dark(#435d8c, #94adb9);
+    --action-ink: light-dark(#f2ecbc, #181616);
+    --ok: light-dark(#4f6b37, #87a987);
+    --warn: light-dark(#9f5500, #c4b28a);
+    --err: light-dark(#b0303f, #cc8580);
+  }
+
+  [data-scheme="light"] {
+    color-scheme: light;
+  }
+
+  [data-scheme="dark"] {
+    color-scheme: dark;
   }
 }
 
@@ -1041,6 +1094,43 @@
     font-weight: 600;
   }
 
+  /* A set of choices under one name: radios (choose). In choose each choice is a div: its radio, its
+   * label, and after them a div of the fields that go with it, which shows
+   * while it is chosen. Nothing is shown by a rule here, only hidden, so a
+   * browser that does not know one shows it all. */
+  .choose {
+    display: grid;
+    gap: var(--s1);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  :is(.choose) legend {
+    margin-bottom: var(--s1);
+    padding: 0;
+    font-weight: 600;
+  }
+
+  .choose > div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s1) var(--s2);
+  }
+
+  .choose > div > div {
+    display: grid;
+    grid-column: 2;
+    gap: var(--s3);
+    padding-block: var(--s1) var(--s2);
+  }
+
+  .choose > div > input:not(:checked) ~ div {
+    display: none;
+  }
+
   .button {
     display: inline-block;
     padding: var(--s2) var(--s4);
@@ -1108,7 +1198,7 @@
 /* ======================================================================
  * data (data.html)
  *
- * Tables, facts.
+ * Tables, facts and swatches.
  */
 
 @layer blocks {
@@ -1237,6 +1327,61 @@
   .facts dd {
     margin: 0;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* swatches: a theme's colors, light then dark. Each swatch carries the
+   * theme and scheme it shows, so its colors are that theme's own. */
+  .swatches {
+    display: inline-flex;
+    gap: var(--s1);
+    vertical-align: middle;
+  }
+
+  .swatch {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 6px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-size: var(--t-small);
+    line-height: 1;
+  }
+
+  .swatch i {
+    inline-size: 0.7rem;
+    block-size: 0.7rem;
+    border-radius: 2px;
+  }
+
+  .swatch .sw-link {
+    background: var(--link);
+  }
+
+  .swatch .sw-accent {
+    background: var(--accent);
+  }
+
+  .swatch .sw-ok {
+    background: var(--ok);
+  }
+
+  .swatch .sw-warn {
+    background: var(--warn);
+  }
+
+  .swatch .sw-err {
+    background: var(--err);
+  }
+
+  .theme-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s1) var(--s3);
   }
 }
 

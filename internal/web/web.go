@@ -131,6 +131,8 @@ func (s *Server) routes() {
 	page("POST /reauth/passkey/options", s.passkeyReauthOptions)
 	page("POST /reauth/passkey", s.passkeyReauth)
 	page("POST /security/passkeys/rename", s.renamePasskey)
+	page("GET /settings", s.settingsPage)
+	page("POST /settings/appearance", s.saveAppearance)
 	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
 	fresh("POST /security/sessions/end", s.endSessions)
 	fresh("POST /security/passkeys/options", s.passkeyRegisterOptions)

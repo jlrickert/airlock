@@ -9,10 +9,10 @@ import (
 	"github.com/jlrickert/airlock/internal/store"
 )
 
-// settingsCmd is "airlock settings": what a new
+// settingsCmd is "airlock settings": the GUI's look and what a new
 // connection starts with.
 func settingsCmd(a *App) *cobra.Command {
-	c := noun("settings", "Defaults for new connections")
+	c := noun("settings", "Defaults for new connections, and the GUI's theme and scheme")
 
 	c.AddCommand(&cobra.Command{
 		Use:   "show",
@@ -27,7 +27,7 @@ func settingsCmd(a *App) *cobra.Command {
 		},
 	})
 
-	var mode, user, cred string
+	var theme, scheme, mode, user, cred string
 	var port int
 	set := &cobra.Command{
 		Use:   "set",
@@ -46,6 +46,12 @@ user, port and credential when it leaves them out. An empty value (--user "") cl
 				return err
 			}
 			fl, d := cmd.Flags(), &st.NewConnection
+			if fl.Changed("theme") {
+				st.Theme = theme
+			}
+			if fl.Changed("scheme") {
+				st.Scheme = scheme
+			}
 			if fl.Changed("runner-mode") {
 				d.RunnerMode = mode
 			}
@@ -65,6 +71,8 @@ user, port and credential when it leaves them out. An empty value (--user "") cl
 		},
 	}
 	f := set.Flags()
+	f.StringVar(&theme, "theme", "", "airlock, kanagawa or kanagawa-dragon")
+	f.StringVar(&scheme, "scheme", "", "system, light or dark")
 	f.StringVar(&mode, "runner-mode", "", "new connections' runner mode: kept, ephemeral or none")
 	f.StringVar(&user, "user", "", "new connections' login user")
 	f.IntVar(&port, "port", 0, "new connections' SSH port (0 for 22)")
@@ -76,6 +84,8 @@ user, port and credential when it leaves them out. An empty value (--user "") cl
 func (a *App) showSettings(st store.Settings) {
 	p := func(k, v string) { fmt.Fprintf(a.Out, "%-26s %s\n", k+":", v) }
 	d := st.NewConnection
+	p("theme", st.Theme)
+	p("scheme", st.Scheme)
 	p("new connections: runner", orDash(d.RunnerMode))
 	p("new connections: user", orDash(d.User))
 	port := "-"

@@ -220,6 +220,16 @@ Security is split into tabs, each with its own address: Sign-in
 (`/security`) and
 Sessions (`/security/sessions`).
 
+**Settings** holds what the GUI and new connections start from, saved on the
+gateway so every browser looks the same. Each has its own tab:
+- **Appearance**: the theme (airlock; Kanagawa, which is Lotus when light and
+  Wave when dark; or Kanagawa Dragon, which is Lotus and Dragon) and the
+  scheme (system, light or dark). Every theme keeps text at WCAG AA contrast.
+- **New connections**: A connection created with
+  the CLI or the API takes the runner mode, user, port and credential when it
+  leaves them out. `airlock settings show` and `airlock settings set --runner-mode
+  ephemeral --user deploy …` do the same from the CLI.
+
 `airlockd owner set-password` on the gateway cannot re-encrypt the TOTP key,
 so it turns TOTP off. `airlockd owner reset-factors` is the break-glass: it
 removes TOTP and every passkey, ends all sessions, and turns password sign-in

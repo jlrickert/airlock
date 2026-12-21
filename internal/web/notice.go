@@ -19,6 +19,7 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"passkey-removed": "Passkey removed.",
 	"password-on":     "Password sign-in is on.",
 	"password-off":    "Password sign-in is off. Sign in with a passkey from now on.",
+	"settings-saved":  "Settings saved.",
 }
 
 // noticeURL is path with the notice to show there.

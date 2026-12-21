@@ -9,15 +9,15 @@ import (
 
 func TestSettingsCommands(t *testing.T) {
 	h := newHarness(t)
-	if out := h.ok("settings show", ""); !strings.Contains(out, "new connections: runner") {
+	if out := h.ok("settings show", ""); !strings.Contains(out, "airlock") || !strings.Contains(out, "system") || !strings.Contains(out, "new connections: runner") {
 		t.Fatalf("show: %s", out)
 	}
 	h.fails("settings set", "", ExitUsage, "nothing to change")
 	h.ok("credential create web-key --type ssh_key", "")
-	h.ok("settings set --runner-mode ephemeral --user deploy --credential web-key", "")
+	h.ok("settings set --theme kanagawa --scheme dark --runner-mode ephemeral --user deploy --credential web-key", "")
 	st := h.st.Settings()
 	d := st.NewConnection
-	if d.RunnerMode != store.RunnerEphemeral ||
+	if st.Theme != store.ThemeKanagawa || st.Scheme != store.SchemeDark || d.RunnerMode != store.RunnerEphemeral ||
 		d.User != "deploy" || d.Credential != "web-key" {
 		t.Fatalf("saved %+v", st)
 	}
@@ -28,10 +28,11 @@ func TestSettingsCommands(t *testing.T) {
 	}
 	// Flags not given keep their value; an empty one clears.
 	h.ok("settings set --user=", "")
-	if st = h.st.Settings(); st.NewConnection.User != "" {
+	if st = h.st.Settings(); st.Theme != store.ThemeKanagawa || st.NewConnection.User != "" {
 		t.Fatalf("after partial set %+v", st)
 	}
-	if out := h.ok("settings show --json", ""); !strings.Contains(out, `"runner_mode": "ephemeral"`) {
+	h.fails("settings set --theme neon", "", ExitError, "theme must be")
+	if out := h.ok("settings show --json", ""); !strings.Contains(out, `"theme": "kanagawa"`) || !strings.Contains(out, `"runner_mode": "ephemeral"`) {
 		t.Fatalf("json: %s", out)
 	}
 }

@@ -29,6 +29,14 @@ type PageHead struct {
 	Tabs  TabBar
 }
 
+// option is one choice of a select or a set of radios. A radio may also
+// have Small words after its label, a Help, a Hint under it.
+type option struct {
+	Value, Label string
+	Small, Hint  string
+	Help         Help
+}
+
 // TabBar is the tabs of a page split over several addresses, or of a part
 // of one; Label names it for a screen reader.
 type TabBar struct {
@@ -101,8 +109,10 @@ type Confirm struct {
 
 type hiddenField struct{ Name, Value string }
 
-// Field is one form field: an input (Type text by default).
+// Field is one form field: an input (Type text by default) or a
+// set of radios (Kind radios).
 type Field struct {
+	Kind                             string
 	Name, Label, ID, Type, Value     string
 	Hint                             string
 	Help                             Help
@@ -110,7 +120,14 @@ type Field struct {
 	Placeholder                      string
 	MinLength, MaxLength             int
 	Required, Autofocus, Prose, Off  bool
+	Options                          []option
 }
+
+// Field kinds.
+const (
+	kindInput  = ""
+	kindRadios = "radios"
+)
 
 // FieldID is the id of the field's control.
 func (f Field) FieldID() string {
@@ -118,6 +135,18 @@ func (f Field) FieldID() string {
 		return f.ID
 	}
 	return "f-" + f.Name
+}
+
+// RadioID is the id of the radio for value v of a set of radios.
+func (f Field) RadioID(v string) string {
+	p := f.ID
+	if p == "" {
+		p = f.Name
+	}
+	if v == "" {
+		v = "default"
+	}
+	return p + "-" + v
 }
 
 // Described is the ids the control's aria-describedby names.
@@ -194,11 +223,11 @@ func newTable(row string, rows any, opts ...opt) (Table, error) {
 	return t, err
 }
 
-func newField(name, label string, opts ...opt) (Field, error) {
+func newField(kind, name, label string, opts ...opt) (Field, error) {
 	if name == "" {
 		return Field{}, errors.New("field: needs a name")
 	}
-	f := Field{Name: name, Label: label}
+	f := Field{Kind: kind, Name: name, Label: label}
 	err := apply(&f, "field", opts)
 	if f.Help.Text != "" {
 		f.Help.ID = f.FieldID()
@@ -227,7 +256,12 @@ var uiFuncs = template.FuncMap{
 	"confirm":  newConfirm,
 	"table":    newTable,
 	"field": func(name, label string, opts ...opt) (Field, error) {
-		return newField(name, label, opts...)
+		return newField(kindInput, name, label, opts...)
+	},
+	"radios": func(name, label string, options []option, opts ...opt) (Field, error) {
+		f, err := newField(kindRadios, name, label, opts...)
+		f.Options = options
+		return f, err
 	},
 	// optIf is the option o when cond is true as a template sees it
 	// (not empty), and an option that changes nothing
@@ -238,6 +272,7 @@ var uiFuncs = template.FuncMap{
 		}
 		return opt{o.name, func(any) bool { return true }}
 	},
+	"helpOf": func(id, label, text string) Help { return Help{ID: id, Label: label, Text: text} },
 	// row is an item with what it needs besides, as a table's row define
 	// gets it, for the same define used outside a table.
 	"row": func(it, ctx any) TableRow { return TableRow{it, ctx} },
@@ -369,6 +404,9 @@ var uiFuncs = template.FuncMap{
 	"required":     func() opt { return fieldOpt("required", func(f *Field) { f.Required = true }) },
 	"autofocus":    func() opt { return fieldOpt("autofocus", func(f *Field) { f.Autofocus = true }) },
 	"prose":        func() opt { return fieldOpt("prose", func(f *Field) { f.Prose = true }) },
+	"selected": func(v string) opt {
+		return fieldOpt("selected", func(f *Field) { f.Value = v })
+	},
 }
 
 // set turns a flag on; keep sets a value. Both answer true, so an option

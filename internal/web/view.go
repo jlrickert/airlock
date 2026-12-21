@@ -35,6 +35,9 @@ type navItem struct {
 type view struct {
 	Title   string
 	Version string
+	// Theme and Scheme are the owner's appearance settings, written on
+	// <html> so the first paint is right.
+	Theme, Scheme string
 	// SignedIn adds the rail and the sign-out button. CSRF is the session's
 	// token.
 	SignedIn bool
@@ -50,6 +53,7 @@ type view struct {
 var nav = []navItem{
 	{Title: "Overview", URL: "/"},
 	{Title: "Security", URL: "/security"},
+	{Title: "Settings", URL: "/settings"},
 }
 
 // newView starts the view of a page at path for the request's session.
@@ -69,6 +73,8 @@ func (s *Server) newView(r *http.Request, title, path string) view {
 }
 
 var funcs = template.FuncMap{
+	// list makes a list of strings to range over in a template.
+	"list":     func(items ...string) []string { return items },
 	"join":     strings.Join,
 	"codeText": codeText,
 	"when": func(t time.Time) string {
@@ -109,6 +115,14 @@ func parsePages() (map[string]*template.Template, error) {
 	return pages, nil
 }
 
+// show writes the page called name, titled title, under the rail entry
+// at nav, with data as its content.
+func (s *Server) show(w http.ResponseWriter, r *http.Request, name, title, nav string, data any, code int) {
+	v := s.newView(r, title, nav)
+	v.Data = data
+	s.render(w, name, v, code)
+}
+
 // render writes a whole page. It executes into a buffer first, so a failure
 // is a clean 500 and never half a page.
 func (s *Server) render(w http.ResponseWriter, page string, v view, code int) {
@@ -117,6 +131,10 @@ func (s *Server) render(w http.ResponseWriter, page string, v view, code int) {
 		s.cfg.Log.Error("web: no such page", "page", page)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
+	}
+	if v.Theme == "" {
+		st := s.cfg.Owner.Store.Settings()
+		v.Theme, v.Scheme = st.Theme, st.Scheme
 	}
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "layout", v); err != nil {
