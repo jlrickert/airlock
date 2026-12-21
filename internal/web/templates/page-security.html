@@ -22,6 +22,10 @@
 {{- template "section" (section "ssh-keys" "SSH keys" "security-keys" . wide (count (len $d.SSHKeys))
   (help "Keys that may log in to the SSH endpoint: the user is a connection's name. Only `localhost` ports in its tunnel ports can be forwarded, and there is a shell only where the connection allows shells."))}}
 {{- end}}
+{{- if or $d.SSHEndpoint $d.SSHCerts}}
+{{- template "section" (section "ssh-certs" "SSH certificates" "security-certs" . wide (count (len $d.SSHCerts))
+  (help "Short-lived certificates for the SSH endpoint, issued by `airlock sshcert issue` for a key on your machine. Each names the connections it may reach and expires by itself, so no key has to stay registered."))}}
+{{- end}}
 {{- else if eq $d.Tab "cli"}}
 {{- template "section" (section "cli-approval" "CLI changes" "security-cli" .
   (optIf (and $d.CLIApproval $d.Passkeys) (badge "ok" "need a passkey")) (optIf (not (and $d.CLIApproval $d.Passkeys)) (badge "" "no approval")))}}
@@ -114,6 +118,7 @@
 <dl class="facts">
   <dt>Listens on</dt><dd><code>{{.Listen}}</code></dd>
   <dt>Host key</dt><dd><code>{{.Fingerprint}}</code></dd>
+  {{- with .CAFingerprint}}<dt>Certificate authority</dt><dd><code>{{.}}</code></dd>{{end}}
   <dt>Accepts</dt><dd>{{.Accepts}}</dd>
 </dl>
 <ul class="switches">
@@ -127,8 +132,21 @@
   <li>
     <div>
       <div class="titled"><h3>Registered keys</h3>{{template "help" (helpOf "switch-keys" "About registered keys" "Long-lived keys from the list below.")}}</div>
+      {{- if .CertsOnly}}
+      <p class="hint">Turned off in the gateway's configuration (<code>ssh_endpoint.accept_keys</code>); change it there.</p>
+      {{- end}}
     </div>
+    {{- if .CertsOnly}}
+    <span class="state">off in the configuration</span>
+    {{- else}}
     {{- template "toggle" (toggle $csrf "/security/ssh-endpoint" "keys" "registered keys" (not .KeysOff))}}
+    {{- end}}
+  </li>
+  <li>
+    <div>
+      <div class="titled"><h3>Certificates</h3>{{template "help" (helpOf "switch-certs" "About certificates" "Short-lived certificates from `airlock sshcert issue`.")}}</div>
+    </div>
+    {{- template "toggle" (toggle $csrf "/security/ssh-endpoint" "certs" "certificates" (not .CertsOff))}}
   </li>
 </ul>
 <p class="hint">Turning something on needs a recent full sign-in.</p>
@@ -164,6 +182,37 @@
     <button type="button" class="button quiet danger" commandfor="remove-key-{{.Name}}" command="show-modal">Remove</button>
     {{- template "confirm" (confirm $csrf (print "remove-key-" .Name) (print "Remove " .Name "?") "/security/ssh-keys/delete" "Remove" danger (hidden "name" .Name)
       (text "It will no longer log in to the SSH endpoint, and its open tunnels close."))}}
+  </td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{define "security-certs"}}
+{{- $d := .Data}}
+{{- with $d.SSHCA}}
+<p class="hint">Signed by this gateway's authority, <code>{{.Fingerprint}}</code>.</p>
+{{- else}}
+<p class="hint">The first certificate makes the gateway's signing authority.</p>
+{{- end}}
+{{- template "table" (table "ssh-cert-row" $d.SSHCerts (cols "Serial" "Key" "Connections" "Issued" "Expires" "State" "") (ctx .CSRF) (empty "No certificates have been issued."))}}
+{{end}}
+
+{{define "ssh-cert-row"}}
+{{- $csrf := .Ctx}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Serial">{{.Serial}}</th>
+  <td data-label="Key"><code>{{.Fingerprint}}</code></td>
+  <td data-label="Connections"><span>{{range $i, $c := .Connections}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</span></td>
+  <td data-label="Issued">{{when .Issued}}</td>
+  <td data-label="Expires">{{when .Expires}}</td>
+  <td data-label="State">{{if eq .State "valid"}}<span class="state ok">valid</span>{{else}}<span class="state">{{.State}}</span>{{end}}</td>
+  <td>
+    {{- if eq .State "valid"}}
+    <button type="button" class="button quiet danger" commandfor="revoke-cert-{{.Serial}}" command="show-modal">Revoke</button>
+    {{- template "confirm" (confirm $csrf (print "revoke-cert-" .Serial) (print "Revoke certificate " .Serial "?") "/security/ssh-certs/revoke" "Revoke" danger (hidden "serial" (print .Serial))
+      (text "It will no longer log in to the SSH endpoint, and its open tunnels close within a few seconds, and so do its shells."))}}
+    {{- end}}
   </td>
 </tr>
 {{- end}}

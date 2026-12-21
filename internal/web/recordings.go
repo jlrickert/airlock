@@ -204,7 +204,7 @@ func (s *Server) recordingsPage(w http.ResponseWriter, r *http.Request) {
 func (d recordingsData) Bar() Filters {
 	f := d.Filter
 	who := filterSelect("who", "Who", "Anyone", f.Who, optionsOf(d.WhoOptions))
-	who.Help = Help{ID: "who", Label: "About who", Text: "Who opened the session, as a kind and a name: `sshkey:laptop` through the SSH endpoint, `owner:NAME` from the CLI, `agent:ci` for an agent token."}
+	who.Help = Help{ID: "who", Label: "About who", Text: "Who opened the session, as a kind and a name: `sshkey:laptop` or `sshcert:owner:12` through the SSH endpoint, `owner:NAME` from the CLI, `agent:ci` for an agent token."}
 	return Filters{Base: "/recordings", Swap: "results", Label: "Filter recordings", TagOptions: d.TagOptions, Tags: f.Tags,
 		Fields: []Field{filterSelect("connection", "Connection", "Any", f.Connection, optionsOf(d.ConnOptions)), who,
 			filterSelect("kind", "Kind", "Any", f.Kind, d.Kinds)},

@@ -119,6 +119,10 @@ type securityData struct {
 	// AgentTokens are the tokens a new key can be bound to.
 	AgentTokens []string
 	SSHEndpoint *wire.SSHEndpointInfo
+	// SSHCerts are the certificates issued for the SSH endpoint, and
+	// SSHCA the authority that signs them (nil before the first).
+	SSHCerts []certRow
+	SSHCA    *store.SSHCA
 }
 
 // TokenOptions are the agent tokens a new SSH key can act as.
@@ -130,11 +134,17 @@ func (d securityData) TokenOptions() []option {
 	return out
 }
 
+type certRow struct {
+	store.SSHCert
+	// State is valid, expired or revoked.
+	State string
+}
+
 // securityTabs are the Security page's tabs. A POST belongs on the tab
 // that holds its form.
 var securityTabs = tabSet{Base: "/security", Tabs: []tabDef{
 	{"signin", "Sign-in"}, {"ssh", "SSH access"}, {"cli", "CLI"}, {"sessions", "Sessions"},
-}, Post: map[string]string{"ssh-keys": "ssh", "ssh-endpoint": "ssh", "cli-approval": "cli"}}
+}, Post: map[string]string{"ssh-keys": "ssh", "ssh-certs": "ssh", "ssh-endpoint": "ssh", "cli-approval": "cli"}}
 
 func (s *Server) securityView(r *http.Request) (view, error) {
 	v := s.newView(r, "Security", "/security")
@@ -178,6 +188,23 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 		if t.Kind == store.TokenAgent {
 			d.AgentTokens = append(d.AgentTokens, t.Name)
 		}
+	}
+	certs, err := s.cfg.Owner.Store.ListSSHCerts()
+	if err != nil {
+		return v, err
+	}
+	for _, c := range certs {
+		row := certRow{SSHCert: c, State: "valid"}
+		switch {
+		case !c.Revoked.IsZero():
+			row.State = "revoked"
+		case !now.Before(c.Expires):
+			row.State = "expired"
+		}
+		d.SSHCerts = append(d.SSHCerts, row)
+	}
+	if ca, err := s.cfg.Owner.Store.GetSSHCA(); err == nil {
+		d.SSHCA = &ca
 	}
 	for _, x := range all {
 		if now.Sub(x.LastSeen) > IdleTimeout || now.Sub(x.Created) > MaxAge {

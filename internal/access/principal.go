@@ -1,5 +1,5 @@
 // Package access decides who may do what. It turns a presented
-// credential (an agent token, an owner's grant, a key at
+// credential (an agent token, an owner's grant, a key or certificate at
 // the SSH endpoint) into a Principal, and checks what the principal asks
 // for against the token's scope and the connection. One check does both
 // jobs: it runs when something opens, and again for as long as it stays
@@ -17,9 +17,10 @@ import (
 
 // Kinds of principal.
 const (
-	KindAgent  = "agent"  // an agent token, or an SSH key bound to one
-	KindOwner  = "owner"  // the owner: a grant, the API or the GUI
-	KindSSHKey = "sshkey" // the owner's registered key at the SSH endpoint
+	KindAgent   = "agent"   // an agent token, or an SSH key bound to one
+	KindOwner   = "owner"   // the owner: a grant, the API or the GUI
+	KindSSHKey  = "sshkey"  // the owner's registered key at the SSH endpoint
+	KindSSHCert = "sshcert" // a certificate at the SSH endpoint
 )
 
 // Why a credential is refused. A Refusal wraps one of them.

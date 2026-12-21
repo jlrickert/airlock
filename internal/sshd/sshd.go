@@ -1,5 +1,6 @@
 // Package sshd is airlockd's SSH endpoint for people. They log in with a
-// public key they registered (airlock sshkey create), as
+// public key they registered (airlock sshkey create) or a short-lived
+// certificate airlockd issued for their key (airlock sshcert issue), as
 // the user named after a connection. They may open direct-tcpip channels to localhost
 // ports in that connection's tunnel_ports, which airlockd carries to
 // 127.0.0.1:PORT on the server through its own SSH login; and, when the
@@ -9,6 +10,7 @@
 package sshd
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -19,6 +21,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +54,7 @@ const (
 // Config configures a Server.
 type Config struct {
 	Store *store.Store
-	// Access decides what a key may log in to and open.
+	// Access decides what a key or certificate may log in to and open.
 	Access *access.Authority
 	// Live lists the logins and ends them.
 	Live    *live.Registry
@@ -68,7 +71,10 @@ type Config struct {
 	Audit *audit.Log
 	// Limit slows failed logins per address; nil makes one.
 	Limit *passwd.Limiter
-	// Now is the clock (default time.Now).
+	// CertsOnly refuses registered keys, leaving certificates the
+	// endpoint's authority issued as the only way in.
+	CertsOnly bool
+	// Now is the clock for certificate validity (default time.Now).
 	Now func() time.Time
 }
 
@@ -125,7 +131,8 @@ type admitted struct {
 // admittedKey is where checkKey leaves the admitted login for serveConn.
 type admittedKey struct{}
 
-// checkKey accepts a registered key for a user that names a connection with something
+// checkKey accepts a registered key, or a certificate the endpoint's
+// authority issued, for a user that names a connection with something
 // the key may use: a tunnel port or a service, or a shell. Every refusal
 // looks the same.
 func (s *Server) checkKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
@@ -134,23 +141,72 @@ func (s *Server) checkKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permis
 		return nil, errors.New("no client address")
 	}
 	var adm admitted
-	k, err := s.cfg.Store.FindSSHKey(key)
-	if err != nil {
-		return nil, errors.New("key not registered")
+	var critical map[string]string
+	if cert, ok := key.(*ssh.Certificate); ok {
+		rec, err := s.checkCert(meta, cert)
+		if err != nil {
+			return nil, errors.New("certificate not accepted")
+		}
+		if adm.who, err = s.cfg.Access.SSHCert(rec, ap.Addr()); err != nil {
+			return nil, errors.New("certificate not accepted")
+		}
+		adm.rec = []any{"key", rec.KeyID, "fingerprint", rec.Fingerprint, "serial", rec.Serial, "expires", rec.Expires}
+		// The library enforces source-address from what is returned here.
+		critical = cert.CriticalOptions
+	} else {
+		if s.cfg.CertsOnly {
+			return nil, errors.New("registered keys are turned off")
+		}
+		k, err := s.cfg.Store.FindSSHKey(key)
+		if err != nil {
+			return nil, errors.New("key not registered")
+		}
+		// An agent's key acts as its token: the login itself needs the
+		// token to reach the connection from this address, and each
+		// channel is checked again.
+		if adm.who, err = s.cfg.Access.SSHKey(k, ap.Addr()); err != nil {
+			return nil, errors.New("key not accepted")
+		}
+		adm.rec = []any{"key", k.Name, "fingerprint", k.Fingerprint}
 	}
-	// An agent's key acts as its token: the login itself needs the
-	// token to reach the connection from this address, and each
-	// channel is checked again.
-	if adm.who, err = s.cfg.Access.SSHKey(k, ap.Addr()); err != nil {
-		return nil, errors.New("key not accepted")
-	}
-	adm.rec = []any{"key", k.Name, "fingerprint", k.Fingerprint}
 	// The login stands while the connection has something for it.
 	adm.who, _, err = s.cfg.Access.Allow(adm.who, access.Action{Connection: meta.User(), Reach: true, Shell: s.cfg.Shells != nil})
 	if err != nil {
 		return nil, errors.New("no such connection with tunnel ports or shells for this key")
 	}
-	return &ssh.Permissions{ExtraData: map[any]any{admittedKey{}: &adm}}, nil
+	return &ssh.Permissions{CriticalOptions: critical, ExtraData: map[any]any{admittedKey{}: &adm}}, nil
+}
+
+// checkCert accepts a user certificate that the endpoint's authority
+// signed, that names the connection as a principal, that is within its
+// validity and that is on record and not revoked.
+func (s *Server) checkCert(meta ssh.ConnMetadata, cert *ssh.Certificate) (store.SSHCert, error) {
+	ca, err := s.cfg.Store.GetSSHCA()
+	if err != nil {
+		return store.SSHCert{}, err
+	}
+	caKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(ca.PublicKey))
+	if err != nil {
+		return store.SSHCert{}, err
+	}
+	rec, err := s.cfg.Store.GetSSHCert(cert.Serial)
+	if err != nil {
+		return store.SSHCert{}, err
+	}
+	// An empty principal list would be valid for any user, so the record
+	// decides as well as the certificate.
+	if !rec.Live(s.now()) || rec.Fingerprint != ssh.FingerprintSHA256(cert.Key) ||
+		!slices.Contains(rec.Connections, meta.User()) || !slices.Contains(cert.ValidPrincipals, meta.User()) {
+		return store.SSHCert{}, errors.New("certificate revoked, expired or not for this connection")
+	}
+	checker := &ssh.CertChecker{
+		IsUserAuthority: func(auth ssh.PublicKey) bool { return bytes.Equal(auth.Marshal(), caKey.Marshal()) },
+		Clock:           s.now,
+	}
+	if _, err := checker.Authenticate(meta, cert); err != nil {
+		return store.SSHCert{}, err
+	}
+	return rec, nil
 }
 
 func (s *Server) now() time.Time {
@@ -246,7 +302,7 @@ func (s *Server) serveConn(nc net.Conn) {
 		if refused || errors.As(err, &ae) {
 			s.cfg.Limit.Fail(addr)
 			s.cfg.Audit.Record(audit.Event{Type: audit.SSHLogin, Actor: audit.Actor{Via: audit.ViaSSH, Addr: addr},
-				Err: errors.New("no registered key for that connection")})
+				Err: errors.New("no registered key or valid certificate for that connection")})
 		}
 		_ = nc.Close()
 		return
@@ -278,7 +334,8 @@ func (s *Server) serveConn(nc net.Conn) {
 	who.Login = "ssh_" + randomHex(4)
 	// The login is listed for the owner from here until it ends, whether
 	// or not anything is forwarded through it. The registry ends it, with
-	// what is open on it, when the key is removed, the token behind an agent's key goes or loses
+	// what is open on it, when the key is removed, the certificate runs
+	// out or is revoked, the token behind an agent's key goes or loses
 	// the connection, or the owner turns this way of logging in off.
 	lg, ok := s.cfg.Live.Start(live.Login, who, connName)
 	if !ok {
@@ -416,7 +473,7 @@ func loopbackName(h string) bool {
 func (s *Server) channel(ctx context.Context, connName string, nch ssh.NewChannel, who access.Principal) {
 	if err := who.Check(); err != nil {
 		s.cfg.Tunnels.Refused(who, connName, tunnel.Request{}, err)
-		_ = nch.Reject(ssh.Prohibited, "this key is no longer accepted")
+		_ = nch.Reject(ssh.Prohibited, "this key or certificate is no longer accepted")
 		return
 	}
 	if nch.ChannelType() == "session" && s.cfg.Shells != nil {

@@ -120,6 +120,6 @@
 {{- with .It}}
 <button type="button" class="button quiet danger" commandfor="end-{{.ID}}" command="show-modal">End session</button>
 {{- template "confirm" (confirm $d.CSRF (print "end-" .ID) (print "End " .Name "'s SSH session on " .Connection "?") "/tunnels/ssh/end" "End session" danger
-  (hidden "id" .ID) (hidden "tab" $d.Tab) (text "The login closes with everything open on it. The same key can log in again; to keep it out, remove it under Security → SSH access."))}}
+  (hidden "id" .ID) (hidden "tab" $d.Tab) (text "The login closes with everything open on it. The same key or certificate can log in again; to keep it out, remove it under Security → SSH access."))}}
 {{- end}}
 {{- end}}

@@ -194,7 +194,7 @@ a new secret.
 | `log_level` | `debug`, `info`, `warn` or `error`. |
 | `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
-| `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels, and shells where allowed; see [SSH endpoint](#ssh-endpoint). Off without it. |
+| `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels, and shells where allowed; see [SSH endpoint](#ssh-endpoint). Off without it. Also `max_cert_ttl` (24h; 1m to 30 days), the longest [certificate](#certificates-for-the-ssh-endpoint) it issues, and `accept_keys` (true); set that to false to accept certificates only. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
@@ -1192,16 +1192,19 @@ without that). Its host key is made on first start in `state_dir/ssh_host_ed2551
 `airlock status` and the GUI overview show its fingerprint; check it the first
 time you connect.
 
-**Turning it off and on.** Security → SSH access in the GUI has two
-switches: the endpoint as a whole and logins with registered keys. Off takes effect at once: new logins are refused, and open
+**Turning it off and on.** Security → SSH access in the GUI has three
+switches: the endpoint as a whole, logins with registered keys, and logins
+with certificates. Off takes effect at once: new logins are refused, and open
 SSH sessions and tunnels through the endpoint end within seconds. The port
 stays bound, so turning it back on needs no restart; turning something on
-needs a recent full sign-in, turning it off does not. Both are audited. There
+needs a recent full sign-in, turning it off does not. Both are audited.
+`accept_keys: false` in the configuration wins over the keys switch. There
 is no CLI command for these switches; `airlock status`
 reports what the endpoint accepts when it is not everything. Tunnels and
 shells through the `airlock` CLI go over HTTPS and are not affected.
 
-Register your own public key.
+Register your own public key, or use a
+[short-lived certificate](#certificates-for-the-ssh-endpoint) instead.
 Adding a key is an owner change, so with approval
 on it waits for your passkey; in the GUI it is on the Security page and needs a
 recent sign-in.
@@ -1283,7 +1286,7 @@ A command's words are joined with spaces and run by the account's shell, as
 stdout and stderr stay apart; `-t` forces a terminal, `-T` none.
 
 **Over SSH, with any client.** Through the [SSH endpoint](#ssh-endpoint),
-with a registered key. The user is the connection:
+with a registered key or a certificate. The user is the connection:
 
 ```sh
 ssh -p 2222 web-1@airlock.example.com
@@ -1299,7 +1302,7 @@ Limits come from the `shells` config section: four open sessions per connection
 (yours and agents', however opened), 30 minutes idle, 12 hours at most.
 Open sessions are on the GUI's Recordings page, where **End** stops one. A
 session also ends within seconds when what allowed it goes: `allow_shell` is
-turned off, the SSH key is removed, or
+turned off, the SSH key is removed, the certificate expires or is revoked, or
 the token loses its `shell` switch or the connection.
 
 ### Shells for an agent
@@ -1362,6 +1365,35 @@ and **Watch** on an open session follows it live; what was typed is never
 shown, only downloaded. Each `shell_open` and `shell_close` audit record names its
 recording, and the GUI's audit page links to it. Files older than
 `recordings.retention` (`90d`) are deleted daily.
+
+## Certificates instead of long-lived keys
+
+SSH certificates replace keys that work forever with ones that work for
+minutes or hours.
+
+### Certificates for the SSH endpoint
+
+Instead of registering a key with `airlock sshkey create`, ask airlockd to sign
+the key you already have. airlockd keeps its own certificate authority in the
+vault (made on first use; `airlock sshcert list` and `airlock status` show its
+fingerprint).
+
+```sh
+airlock sshcert issue                                   # signs ~/.ssh/id_ed25519.pub for 8h
+airlock sshcert issue --key ~/.ssh/work.pub --connection web-1 --ttl 1h
+ssh -p 2222 web-1@airlock.example.com                   # ssh finds the certificate itself
+airlock sshcert list
+airlock sshcert revoke 12
+```
+
+Issuing is an owner change: one passkey approval, then no more until it
+expires. The certificate is saved next to the key as `KEY-cert.pub`, which
+`ssh` picks up without configuration. It is good only for the connections it
+names (all the endpoint serves, unless you pass `--connection`), for at most
+`ssh_endpoint.max_cert_ttl`. Revoking one, or its expiry, ends its sessions
+within seconds; the GUI's Security page lists and revokes them too. With
+`"accept_keys": false` the endpoint accepts certificates only, so no
+long-lived key can log in to it.
 
 ## Runner modes
 
@@ -1587,7 +1619,8 @@ PostgreSQL `pg_dump`/`pg_restore` through tunnels, over HTTPS and through the SS
 striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
 shells (OpenSSH with a terminal, a command and `scp` through the SSH endpoint,
 `airlock shell` as the owner and as an agent, `run_command` with both switches
-and without either, a transcript for each),
+and without either, a transcript for each), certificates (issue,
+log in, wrong connection, revoke),
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

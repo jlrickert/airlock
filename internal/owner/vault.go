@@ -33,16 +33,19 @@ func (s *Service) VaultStatus() (wire.VaultStatus, error) {
 }
 
 // SSHEndpointNow describes the SSH endpoint with what can change while
-// airlockd runs: the owner's switches. It
+// airlockd runs: the certificate authority and the owner's switches. It
 // is nil when the endpoint is off.
 func (s *Service) SSHEndpointNow() *wire.SSHEndpointInfo {
 	if s.SSHEndpoint == nil {
 		return nil
 	}
 	e := *s.SSHEndpoint
+	if ca, err := s.Store.GetSSHCA(); err == nil {
+		e.CAFingerprint = ca.Fingerprint
+	}
 	// Switches that cannot be read come back all off.
 	sw, _ := s.Store.Switches()
-	e.Off, e.KeysOff = !sw.SSHEndpoint, !sw.SSHKeys
+	e.Off, e.KeysOff, e.CertsOff = !sw.SSHEndpoint, !sw.SSHKeys, !sw.SSHCerts
 	return &e
 }
 

@@ -62,18 +62,18 @@ func TestSettings(t *testing.T) {
 // owner signs in and from the settings.
 func TestSwitches(t *testing.T) {
 	s := open(t)
-	if sw := must[Switches](t)(s.Switches()); !sw.CLIApproval || !sw.AdmitsSSH() {
+	if sw := must[Switches](t)(s.Switches()); !sw.CLIApproval || !sw.AdmitsSSH(true) || !sw.AdmitsSSH(false) {
 		t.Fatalf("default switches = %+v", sw)
 	}
 	must[Switches](t)(s.SetSwitches(func(sw *Switches) { sw.SSHKeys = false }))
 	must[Settings](t)(s.SaveSettings(Settings{Theme: ThemeKanagawa}))
 	must[Owner](t)(s.UpdateOwner(func(o *Owner) error { o.PasswordHash = "$argon2id$x"; return nil }))
 	sw := must[Switches](t)(s.Switches())
-	if sw.AdmitsSSH() || !sw.CLIApproval {
+	if sw.AdmitsSSH(false) || !sw.AdmitsSSH(true) || !sw.CLIApproval {
 		t.Fatalf("switches = %+v", sw)
 	}
 	must[Switches](t)(s.SetSwitches(func(sw *Switches) { sw.SSHEndpoint = false }))
-	if sw := must[Switches](t)(s.Switches()); sw.AdmitsSSH() {
+	if sw := must[Switches](t)(s.Switches()); sw.AdmitsSSH(true) || sw.AdmitsSSH(false) {
 		t.Fatalf("the endpoint switch did not turn logins off: %+v", sw)
 	}
 	must[Switches](t)(s.SetSwitches(func(sw *Switches) { sw.CLIApproval = false }))

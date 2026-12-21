@@ -49,6 +49,10 @@ func TestEndpointSwitch(t *testing.T) {
 	if _, err := e.login("web-1", e.signer); err == nil {
 		t.Fatal("logged in with the endpoint off")
 	}
+	cs, _ := newIssuer(t, e).issue(e.signer, time.Hour, "web-1")
+	if _, err := e.login("web-1", cs); err == nil {
+		t.Fatal("a certificate logged in with the endpoint off")
+	}
 	if nc, err := c.Dial("tcp", net.JoinHostPort("localhost", strconv.Itoa(e.port))); err == nil {
 		nc.Close()
 		t.Fatal("a live session opened a tunnel with the endpoint off")
@@ -68,18 +72,43 @@ func TestEndpointSwitch(t *testing.T) {
 	c2.Close()
 }
 
-// Keys can be turned off.
+// Keys and certificates can be turned off separately.
 func TestLoginMethodSwitches(t *testing.T) {
 	e := setup(t)
+	cs, _ := newIssuer(t, e).issue(e.signer, time.Hour, "web-1")
 	byKey, err := e.login("web-1", e.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer byKey.Close()
+	byCert, err := e.login("web-1", cs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer byCert.Close()
 
 	e.switches(t, func(sw *store.Switches) { sw.SSHKeys = false })
 	if _, err := e.login("web-1", e.signer); err == nil {
 		t.Fatal("a registered key logged in with keys off")
 	}
 	ended(t, byKey, "a key session outlived keys being turned off")
+	c, err := e.login("web-1", cs)
+	if err != nil {
+		t.Fatalf("certificate with keys off: %v", err)
+	}
+	c.Close()
+	if _, _, err := byCert.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+		t.Fatalf("the certificate session ended with keys off: %v", err)
+	}
+
+	e.switches(t, func(sw *store.Switches) { sw.SSHKeys, sw.SSHCerts = true, false })
+	if _, err := e.login("web-1", cs); err == nil {
+		t.Fatal("a certificate logged in with certificates off")
+	}
+	ended(t, byCert, "a certificate session outlived certificates being turned off")
+	c, err = e.login("web-1", e.signer)
+	if err != nil {
+		t.Fatalf("key with certificates off: %v", err)
+	}
+	c.Close()
 }

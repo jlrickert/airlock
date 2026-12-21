@@ -156,6 +156,7 @@ func (s *Server) routes() {
 	page("POST /security/passkeys/rename", s.renamePasskey)
 	page("POST /security/ssh-keys", s.addSSHKey)
 	page("POST /security/ssh-keys/delete", s.deleteSSHKey)
+	page("POST /security/ssh-certs/revoke", s.revokeSSHCert)
 	page("GET /scripts", s.scriptsPage)
 	page("GET /scripts/new", s.newScript)
 	page("POST /scripts", s.createScript)

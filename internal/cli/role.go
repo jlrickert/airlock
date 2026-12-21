@@ -34,7 +34,7 @@ func (a *App) role() role {
 var ownerOnly = []string{
 	"login", "logout", "status",
 	"script", "builtin", "tag", "connection", "secret", "credential", "vault", "audit",
-	"sshkey", "recording", "settings",
+	"sshkey", "sshcert", "recording", "settings",
 	"token create", "token list", "token show", "token update", "token revoke",
 	"tunnel list", "tunnel end", "tunnel revoke",
 }
