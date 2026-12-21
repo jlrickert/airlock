@@ -317,3 +317,25 @@ func (a *App) pickSaved(flag string) (name, pinned, source string, err error) {
 	}
 	return st.DefaultToken, "", "the default token", nil
 }
+
+// chosenSaved is for commands that normally use the owner session:
+// with no --token-name and nobody logged in, it reads the saved token chosen
+// for this folder or the default one. ok is false when the session should be
+// used. It prints nothing, for commands an agent runs over and over (tool,
+// target).
+func (a *App) chosenSaved(flag string) (p SavedToken, name, source string, ok bool, err error) {
+	if flag == "" && a.loggedIn() {
+		return p, "", "", false, nil
+	}
+	name, _, source, err = a.pickSaved(flag)
+	if err != nil {
+		if errors.Is(err, errNoSaved) {
+			return p, "", "", false, nil
+		}
+		return p, "", "", false, err
+	}
+	if p, err = a.readSaved(name); err != nil {
+		return p, "", "", false, err
+	}
+	return p, name, source, true, nil
+}

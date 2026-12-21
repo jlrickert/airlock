@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/client"
 	"github.com/jlrickert/airlock/internal/wire"
 )
@@ -67,11 +69,18 @@ func toolArgs(cmd *cobra.Command, args []string) error {
 
 func toolCmd(a *App) *cobra.Command {
 	c := noun("tool", "List and run tools, the way an agent calls them")
+	var tokenName string
+
+	var listTarget string
 	var listTags []string
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List the tools you can run",
 		Long: `List the tools you can run.
+
+With an agent token (--token-name, or the saved token this folder uses when nobody
+is logged in) this is what the token offers, the same list an MCP client
+gets. Logged in as the owner it lists every script and built-in.
 
 --tag T keeps the tools with any of the tags given. Besides the tags a
 script's owner sets, every tool has automatic ones: script or builtin, the
@@ -80,34 +89,120 @@ built-ins also have files. So --tag writes lists the tools that write, the
 ones a token made with --deny-tool-tag writes never gets.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return a.ownerToolList(cmd.Context(), listTags)
+			p, _, _, agent, err := a.chosenSaved(tokenName)
+			if err != nil {
+				return err
+			}
+			if !agent {
+				return a.ownerToolList(cmd.Context(), listTarget, listTags)
+			}
+			cs, err := a.agentSession(cmd.Context(), p)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = cs.Close() }()
+			tools, err := agentTools(cmd.Context(), cs)
+			if err != nil {
+				return err
+			}
+			var kept []*mcp.Tool
+			for _, t := range tools {
+				if cliOwnCommand(t.Name) {
+					continue // airlock target list, airlock tool output
+				}
+				if listTarget != "" && !slices.Contains(schemaOf(t).targets(), listTarget) {
+					continue
+				}
+				if !hasAnyTag(toolTags(t), listTags) {
+					continue
+				}
+				kept = append(kept, t)
+			}
+			if a.jsonOut {
+				if kept == nil {
+					kept = []*mcp.Tool{}
+				}
+				return a.printJSON(kept)
+			}
+			var rows [][]string
+			for _, t := range kept {
+				s := schemaOf(t)
+				rows = append(rows, []string{t.Name, yesNo(t.Annotations != nil && !t.Annotations.ReadOnlyHint), yesNo(s.fanout()),
+					strconv.Itoa(len(s.targets())), orDash(strings.Join(ownTags(toolTags(t)), " ")), briefly(t.Description, 70)})
+			}
+			a.table([]string{"NAME", "WRITES", "FAN-OUT", "TARGETS", "TAGS", "DESCRIPTION"}, rows)
+			return nil
 		},
 	}
+	list.Flags().StringVar(&listTarget, "target", "", "only tools available on this target")
 	list.Flags().StringArrayVar(&listTags, "tag", nil, "only tools with this tag (repeatable; any of them)")
+	list.Flags().StringVar(&tokenName, "token-name", "", "use this saved agent token")
 	c.AddCommand(list)
 
+	show := &cobra.Command{
+		Use:   "show NAME",
+		Short: "Show a tool: what it does, its parameters and how to run it",
+		Args:  nameArg(scriptNameRe, "tool"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p, _, _, agent, err := a.chosenSaved(tokenName)
+			if err != nil {
+				return err
+			}
+			if !agent {
+				return usagef("tool show describes a tool as an agent token sees it: give --token-name NAME (as the owner, see: airlock script show, airlock builtin show)")
+			}
+			cs, err := a.agentSession(cmd.Context(), p)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = cs.Close() }()
+			tools, err := agentTools(cmd.Context(), cs)
+			if err != nil {
+				return err
+			}
+			t := findTool(tools, args[0])
+			if t == nil {
+				return errNoTool(args[0])
+			}
+			return a.show(t, func() { a.showTool(t) })
+		},
+	}
+	show.Flags().StringVar(&tokenName, "token-name", "", "use this saved agent token")
+	c.AddCommand(show)
+
 	var conn, paramsFile string
-	var targets, params []string
+	var targets, tags, params []string
 	var dryRun bool
 	run := &cobra.Command{
 		Use:   "run NAME [-- --PARAM VALUE ...]",
-		Short: "Run a tool on one target, through the same path as MCP",
+		Short: "Run a tool on one target or several, through the same path as MCP",
 		Long: `Run a tool and print what it returns: the tool's stdout on stdout, so it
 can be piped or redirected, and everything else on stderr.
 
   airlock tool run uptime --target web-1
   airlock tool run tail_log --target web-1 -- --log errors --lines 50
+  airlock tool run uptime --target web-1 --target web-2
+  airlock tool run uptime --tag prod
 
-After --, options are the tool's own parameters. --param K=V does the same by hand: V is
+After --, options are the tool's own parameters (see: airlock tool show
+NAME). With an agent token their values take the types the tool declares:
+--lines 50 is a number where the tool wants one, a boolean needs no value,
+and an array repeats its option. --param K=V does the same by hand: V is
 decoded as JSON when it parses (lines=50 is a number, force=true a boolean)
 and is a string otherwise; quote it to force a string, e.g.
 --param 'name="50"'. --params-file reads a JSON object; options and --param
 override it.
 
-Logged in as the owner it runs on one connection (--connection or
+Several --target, or --tag, run a fan-out tool on each target at once;
+each target's output follows a "== TARGET" line on stderr.
+
+With an agent token (--token-name, or the saved token this folder uses when nobody
+is logged in) the call is the one an MCP client makes, under the token's
+scope. Logged in as the owner it runs on one connection (--connection or
 --target).
 
-Exits 1 when the tool or a target reports an error.`,
+Exits 1 when the tool or a target reports an error, 4 for a tool or target
+the token does not have.`,
 		Args: toolArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -118,8 +213,11 @@ Exits 1 when the tool or a target reports an error.`,
 			if conn != "" {
 				targets = append([]string{conn}, targets...)
 			}
-			if len(targets) == 0 {
-				return usagef("--target NAME is required (--connection is the same as --target)")
+			if len(targets) > 0 && len(tags) > 0 {
+				return usagef("give --target or --tag, not both")
+			}
+			if len(targets) == 0 && len(tags) == 0 {
+				return usagef("--target NAME is required (or --tag T for a fan-out; --connection is the same as --target)")
 			}
 			merged := map[string]any{}
 			if paramsFile != "" {
@@ -140,36 +238,79 @@ Exits 1 when the tool or a target reports an error.`,
 			}
 			for k := range merged {
 				if slices.Contains(routingParams, k) {
-					return usagef("parameter %q is not the tool's: use --target or --dry-run", k)
+					return usagef("parameter %q is not the tool's: use --target, --tag or --dry-run", k)
 				}
 			}
 
-			var isError bool
-			var result json.RawMessage
-			if len(targets) != 1 {
-				return usagef("a tool runs on one connection: give one --target")
-			}
-			opts, err := toolOptions(rest)
+			p, _, _, agent, err := a.chosenSaved(tokenName)
 			if err != nil {
 				return err
 			}
-			maps.Copy(merged, opts)
-			req := wire.ToolRun{Connection: targets[0], DryRun: dryRun, Params: map[string]json.RawMessage{}}
-			for k, v := range merged {
-				b, err := json.Marshal(v)
+			var isError bool
+			var result json.RawMessage
+			if agent {
+				cs, err := a.agentSession(cmd.Context(), p)
 				if err != nil {
 					return err
 				}
-				req.Params[k] = b
+				defer func() { _ = cs.Close() }()
+				tools, err := agentTools(cmd.Context(), cs)
+				if err != nil {
+					return err
+				}
+				t := findTool(tools, name)
+				if t == nil {
+					return errNoTool(name)
+				}
+				schema := schemaOf(t)
+				opts, err := toolOptions(rest, &schema)
+				if err != nil {
+					return err
+				}
+				maps.Copy(merged, opts)
+				switch {
+				case len(tags) > 0:
+					merged["tags"] = tags
+				case len(targets) == 1:
+					merged["target"] = targets[0]
+				default:
+					merged["targets"] = targets
+				}
+				if dryRun {
+					merged["dry_run"] = true
+				}
+				if isError, result, err = agentCall(cmd.Context(), cs, name, merged); err != nil {
+					return err
+				}
+			} else {
+				if len(tags) > 0 || len(targets) != 1 {
+					return usagef("as the owner a tool runs on one connection: give one --target (fan-out needs an agent token, --token-name NAME)")
+				}
+				opts, err := toolOptions(rest, nil)
+				if err != nil {
+					return err
+				}
+				maps.Copy(merged, opts)
+				req := wire.ToolRun{Connection: targets[0], DryRun: dryRun, Params: map[string]json.RawMessage{}}
+				for k, v := range merged {
+					b, err := json.Marshal(v)
+					if err != nil {
+						return err
+					}
+					req.Params[k] = b
+				}
+				var res wire.ToolRunResult
+				if err := a.call(cmd.Context(), "POST", client.Path("tools", name, "run"), req, &res); err != nil {
+					return err
+				}
+				isError, result = res.IsError, res.Result
 			}
-			var res wire.ToolRunResult
-			if err := a.call(cmd.Context(), "POST", client.Path("tools", name, "run"), req, &res); err != nil {
-				return err
-			}
-			isError, result = res.IsError, res.Result
 
 			if a.jsonOut {
-				if err := a.printJSON(wire.ToolRunResult{IsError: isError, Result: result}); err != nil {
+				if agent {
+					// The gateway's result, unchanged: what an MCP client reads.
+					fmt.Fprintln(a.Out, strings.TrimRight(string(result), "\n"))
+				} else if err := a.printJSON(wire.ToolRunResult{IsError: isError, Result: result}); err != nil {
 					return err
 				}
 			} else {
@@ -184,11 +325,13 @@ Exits 1 when the tool or a target reports an error.`,
 			return nil
 		},
 	}
-	run.Flags().StringArrayVar(&targets, "target", nil, "target to run on")
+	run.Flags().StringArrayVar(&targets, "target", nil, "target to run on (repeat for a fan-out)")
 	run.Flags().StringVar(&conn, "connection", "", "same as --target")
+	run.Flags().StringArrayVar(&tags, "tag", nil, "run on every target with this tag (repeatable; any of them)")
 	run.Flags().StringArrayVar(&params, "param", nil, "parameter K=V (repeatable)")
 	run.Flags().StringVar(&paramsFile, "params-file", "", "JSON object of parameters")
 	run.Flags().BoolVar(&dryRun, "dry-run", false, "ask the tool for a dry run")
+	run.Flags().StringVar(&tokenName, "token-name", "", "use this saved agent token")
 	c.AddCommand(run)
 	c.AddCommand(toolOutputCmd(a))
 	return c
@@ -202,7 +345,7 @@ type outputPage struct {
 }
 
 func toolOutputCmd(a *App) *cobra.Command {
-	var stream string
+	var stream, tokenName string
 	var offset, length int
 	var all bool
 	c := &cobra.Command{
@@ -217,7 +360,8 @@ about an hour, for the token (or owner) that ran the tool, and nobody else.
   airlock tool output out_1a2b... --stream stderr
 
 Without --all one page is printed, and a note on stderr says where the
-next one starts.`,
+next one starts. With an agent token this is the read_output tool, as an
+MCP client calls it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id := args[0]
@@ -235,6 +379,31 @@ next one starts.`,
 				var res json.RawMessage
 				err := a.call(cmd.Context(), "GET", client.Path("outputs", id)+"?"+q.Encode(), nil, &res)
 				return res, err
+			}
+			p, _, _, agent, err := a.chosenSaved(tokenName)
+			if err != nil {
+				return err
+			}
+			if agent {
+				cs, err := a.agentSession(cmd.Context(), p)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = cs.Close() }()
+				read = func(offset int) (json.RawMessage, error) {
+					args := map[string]any{"id": id, "stream": stream, "offset": offset}
+					if length > 0 {
+						args["length"] = length
+					}
+					isErr, res, err := agentCall(cmd.Context(), cs, builtin.ReadOutput, args)
+					if err == nil && isErr {
+						err = fmt.Errorf("%s", toolErrorMessage(res))
+						if toolErrorCode(res) == "not_found" {
+							err = &ExitErr{Code: ExitNotFound, Err: err}
+						}
+					}
+					return res, err
+				}
 			}
 			for {
 				raw, err := read(offset)
@@ -265,7 +434,21 @@ next one starts.`,
 	c.Flags().IntVar(&offset, "offset", 0, "byte offset to start at")
 	c.Flags().IntVar(&length, "length", 0, "most bytes per page (default 64KiB, at most 1MiB)")
 	c.Flags().BoolVar(&all, "all", false, "read every page to the end")
+	c.Flags().StringVar(&tokenName, "token-name", "", "use this saved agent token")
 	return c
+}
+
+// toolErrorMessage is a result's error message, or the raw result.
+func toolErrorMessage(raw json.RawMessage) string {
+	var r struct {
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Error == nil {
+		return string(raw)
+	}
+	return r.Error.Message
 }
 
 func yesNo(b bool) string {
@@ -275,8 +458,24 @@ func yesNo(b bool) string {
 	return "-"
 }
 
+// toolTags are the tags the gateway sends with a tool, in its _meta.
+func toolTags(t *mcp.Tool) []string {
+	var out []string
+	if raw, ok := t.Meta[builtin.TagsMeta].([]any); ok {
+		for _, v := range raw {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
 // ownerToolList lists scripts and built-ins from the owner API.
-func (a *App) ownerToolList(ctx context.Context, tags []string) error {
+func (a *App) ownerToolList(ctx context.Context, target string, tags []string) error {
+	if target != "" {
+		return usagef("--target filters an agent token's tools: give --token-name NAME (as the owner, see: airlock connection show)")
+	}
 	var scripts []wire.ScriptSummary
 	if err := a.call(ctx, "GET", "/scripts", nil, &scripts); err != nil {
 		return err
@@ -321,6 +520,66 @@ func (a *App) ownerToolList(ctx context.Context, tags []string) error {
 	}
 	a.table([]string{"NAME", "KIND", "WRITES", "FAN-OUT", "TAGS", "DESCRIPTION"}, rows)
 	return nil
+}
+
+// showTool prints a tool for a person or an agent about to run it.
+func (a *App) showTool(t *mcp.Tool) {
+	s := schemaOf(t)
+	fmt.Fprintf(a.Out, "%s\n\n%s\n", t.Name, strings.TrimSpace(t.Description))
+	names := s.params()
+	usage := "airlock tool run " + t.Name + " --target TARGET"
+	if len(names) > 0 {
+		fmt.Fprintln(a.Out, "\nParameters:")
+		var rows [][]string
+		var req []string
+		for _, n := range names {
+			p := s.Properties[n]
+			typ := p.Type
+			if typ == "array" && p.Items != nil {
+				typ = p.Items.Type + ", repeatable"
+			}
+			var notes []string
+			if slices.Contains(s.Required, n) {
+				notes = append(notes, "required")
+				if p.Type == "boolean" {
+					req = append(req, "--"+n)
+				} else {
+					req = append(req, "--"+n+" "+strings.ToUpper(n))
+				}
+			}
+			if len(p.Default) > 0 {
+				notes = append(notes, "default "+string(p.Default))
+			}
+			if len(p.Enum) > 0 {
+				vals := make([]string, len(p.Enum))
+				for i, v := range p.Enum {
+					vals[i] = fmt.Sprint(v)
+				}
+				notes = append(notes, "one of "+strings.Join(vals, ", "))
+			}
+			rows = append(rows, []string{"  --" + n, typ, strings.Join(notes, "; "), p.Description})
+		}
+		a.table([]string{"  OPTION", "TYPE", "", ""}, rows)
+		usage += " --"
+		if len(req) > 0 {
+			usage += " " + strings.Join(req, " ")
+		}
+		if len(req) < len(names) {
+			usage += " [options]"
+		}
+	}
+	fmt.Fprintf(a.Out, "\nTargets: %s\n", strings.Join(s.targets(), ", "))
+	var extra []string
+	if s.fanout() {
+		extra = append(extra, "several --target or --tag T run it on each at once")
+	}
+	if s.dryRun() {
+		extra = append(extra, "--dry-run shows what it would do")
+	}
+	if len(extra) > 0 {
+		fmt.Fprintf(a.Out, "Also: %s.\n", strings.Join(extra, "; "))
+	}
+	fmt.Fprintf(a.Out, "\nRun it:\n  %s\n", usage)
 }
 
 // toolErrorCode is the code of a result that is only an error.

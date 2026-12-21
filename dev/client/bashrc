@@ -8,6 +8,11 @@ airlock agent shell: what an agent gets. The agent token dev-agent, saved here
   claude                         Claude Code; /login once, kept for this shell.
                                  It finds the airlock MCP server in .mcp.json.
                                  Its status line reads "airlock AGENT".
+  airlock target list            where tools run      airlock tool list
+  airlock tool show tail_log     a tool's parameters and how to run it
+  airlock tool run uptime --target web-1
+  airlock tool run tail_log --tag web -- --log errors --lines 5
+                                 the same tools and scope as over MCP
   airlock mcp headers            the header Claude Code sends
 MSG
 else

@@ -17,6 +17,12 @@ const mcpFileName = ".mcp.json"
 // helperCommand is what an MCP client runs to get the token.
 const helperCommand = "airlock mcp headers"
 
+// loggedIn reports whether a session is saved, expired or not.
+func (a *App) loggedIn() bool {
+	var sess Session
+	return a.readJSON("session.json", &sess) == nil && sess.Token != ""
+}
+
 // writeFileAtomic replaces path through a temp file beside it.
 func writeFileAtomic(path string, b []byte) error {
 	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp")
