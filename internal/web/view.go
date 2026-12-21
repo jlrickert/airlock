@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/human"
 	"github.com/jlrickert/airlock/internal/store"
 )
 
@@ -89,6 +90,8 @@ var funcs = template.FuncMap{
 	// chomp drops a line's newline, for a cell that shows one line.
 	"chomp":    func(s string) string { return strings.TrimSuffix(s, "\n") },
 	"codeText": codeText,
+	// size is a byte count for people, such as 3.4 MiB.
+	"size": func(n int) string { return human.Bytes(int64(n)) },
 	"when": func(t time.Time) string {
 		if t.IsZero() {
 			return ""

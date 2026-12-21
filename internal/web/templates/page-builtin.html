@@ -1,9 +1,11 @@
 {{define "content"}}
 {{- $d := .Data}}
-{{- template "pagehead" (pagehead . $d.Tool.Name mono (crumbs (crumb "/scripts?kind=builtin" "Built-ins")))}}
+{{- template "pagehead" (pagehead . $d.Tool.Name mono (crumbs (crumb "/scripts?kind=builtin" "Built-ins")) (optIf $d.CanRun (actions "builtin-actions" $d.Tool)))}}
 {{- template "section" (section "about" "About" "builtin-about" $d.Tool (badge "ok" "read-only"))}}
 {{- template "section" (section "params" "Parameters" "params" $d.Params (count (len $d.Params)))}}
 {{end}}
+
+{{define "builtin-actions"}}<a class="button" href="/run/{{.Name}}">Run</a>{{end}}
 
 {{define "builtin-about"}}
 <p>{{.Description}}</p>

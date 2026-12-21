@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -39,6 +40,7 @@ type connData struct {
 	// ToolList is the Tools tab: the tools, filtered.
 	ToolList filterView
 	CanTest  bool
+	CanRun   bool
 	// Report or TestError is the result of a test just run.
 	Report    *wire.TestReport
 	TestError string
@@ -89,7 +91,7 @@ func (s *Server) offers(c store.Connection) ([]toolLink, error) {
 // is saved.
 func (s *Server) connectionData(c store.Connection) (connData, error) {
 	d := connData{Conn: c, Fingerprint: owner.Fingerprint(c.HostKey), Form: formOf(c),
-		CanTest: s.cfg.Owner.Transport != nil, Secrets: secretRows(c), Sealed: s.sealed(),
+		CanTest: s.cfg.Owner.Transport != nil, CanRun: s.cfg.Tools != nil, Secrets: secretRows(c), Sealed: s.sealed(),
 		SecretForm: secretForm{KV: newKV("secrets", "", "rows")}}
 	blocked, err := s.blocks()
 	if err != nil {
@@ -160,6 +162,11 @@ func (s *Server) showConnection(w http.ResponseWriter, r *http.Request, d connDa
 		}
 		all = slices.DeleteFunc(all, func(t toolRow) bool { return !offered[t.Name] })
 		d.ToolList = filterTools(filterView{Base: connTabs.url(d.Conn.Name, "tools"), Swap: "tools", Kinds: toolKinds}, all, r.URL.Query())
+		if d.CanRun {
+			for i, t := range d.ToolList.Rows {
+				d.ToolList.Rows[i].Run = "/run/" + url.PathEscape(t.Name) + "?connection=" + url.QueryEscape(d.Conn.Name)
+			}
+		}
 	}
 	if d.Tab == "activity" && d.Live {
 		recs, _ := s.cfg.Records.Read(0, audit.Filter{Connection: d.Conn.Name}, connActivityRows)

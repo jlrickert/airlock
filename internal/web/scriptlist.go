@@ -30,6 +30,8 @@ type toolRow struct {
 	// tool, and on which connections.
 	Why     string
 	Targets []string
+	// Run is the address that runs it on a connection's Tools tab.
+	Run string
 }
 
 // URL is the tool's own page.

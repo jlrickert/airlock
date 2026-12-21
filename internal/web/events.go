@@ -25,6 +25,8 @@ const (
 	PasskeyAdd    = "web_passkey_add"
 	PasskeyRemove = "web_passkey_remove"
 	PasskeyRename = "web_passkey_rename"
+	// OutputRead is a tool run's full output, downloaded.
+	OutputRead = "output_read"
 )
 
 // Why a sign-in was refused, for the record.

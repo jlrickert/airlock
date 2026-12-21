@@ -100,6 +100,7 @@ type scriptData struct {
 	History    []versionRow
 	// Problem is why a delete was refused.
 	Problem string
+	CanRun  bool
 	// Tab is the open tab: overview, source, history or access.
 	Tab  string
 	Tabs []tabItem
@@ -209,7 +210,7 @@ func (s *Server) scriptView(r *http.Request, name string) (view, error) {
 	}
 	d := scriptData{Name: sc.Name, Current: sc.Current, Latest: sc.Latest, Shown: shown, Old: shown.Version != sc.Current,
 		Definition: indentJSON(shown.Definition), Body: string(shown.Body), Params: paramRows(shown.Definition.Params),
-		Tab: scriptTabs.of(r)}
+		CanRun: s.cfg.Tools != nil, Tab: scriptTabs.of(r)}
 	for i := len(hist) - 1; i >= 0; i-- {
 		h := hist[i]
 		d.History = append(d.History, versionRow{Version: h.Version, Created: h.Created, Note: h.Note,

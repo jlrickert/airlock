@@ -159,7 +159,7 @@
 
 {{define "conn-tools"}}
 {{- $l := .ToolList}}
-{{- template "table" (table "conn-tool-row" $l.Rows (cols "Tool" "Type" "Tags" "Description"))}}
+{{- template "table" (table "conn-tool-row" $l.Rows (cols "Tool" "Type" "Tags" "Description" ""))}}
 {{- if not $l.Rows}}
 {{- if $l.Filtered}}
 {{- template "nomatch" $l.Bar}}
@@ -178,6 +178,7 @@
   <td data-label="Type">{{.Type}}</td>
   <td data-label="Tags">{{template "chiplinks" .Chips}}</td>
   <td data-label="Description">{{.Description}}</td>
+  <td>{{with .Run}}<a class="button quiet" href="{{.}}">Run<span class="visually-hidden"> {{$.Name}} here</span></a>{{end}}</td>
 </tr>
 {{- end}}
 

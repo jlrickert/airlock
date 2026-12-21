@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -314,7 +315,8 @@ func TestConnectionPages(t *testing.T) {
 		`href="/connections?tag=dev"`, `href="/connections/web-1/tools" id="tab-tools">Tools <span class="count">`)
 	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/settings?notice=connection-saved"}), 200, "Connection saved.",
 		`aria-current="page">Settings`, `name="tags" value="ops" checked`)
-	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/tools"}), 200)
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/tools"}), 200,
+		`href="/run/uptime?connection=web-1"`, `href="/run/read_file?connection=web-1"`)
 	// What the owner did to it here is on its Activity tab.
 	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/activity"}), 200, "Recent activity",
 		"connection_create")
@@ -333,7 +335,7 @@ func TestConnectionPages(t *testing.T) {
 	}
 	page := rm.do(req{method: "GET", path: "/connections/web-1/tools"})
 	expect(t, page, 200, "Built-ins are not offered")
-	if strings.Contains(page.Body.String(), "read_file") {
+	if strings.Contains(page.Body.String(), "/run/read_file") {
 		t.Fatal("a runner-less connection offers a built-in")
 	}
 	upd.Set("runner_mode", "sometimes")
@@ -627,8 +629,72 @@ func TestTokenPages(t *testing.T) {
 	expect(t, rm.post("/tokens/agent/revoke", nil), 404)
 }
 
+func TestRunPage(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	rm.connection("web-1", newHostKey(t))
+	var def spec.Definition
+	if err := json.Unmarshal([]byte(`{"name":"tail_log","type":"shell","description":"Tail a log.",
+	  "params":{"type":"object","additionalProperties":false,"required":["log"],"properties":{
+	    "log":{"type":"string","enum":["app","errors"]},
+	    "lines":{"type":"integer","minimum":1,"maximum":500,"default":50},
+	    "follow":{"type":"boolean"},
+	    "grep":{"type":"array","items":{"type":"string","pattern":"^[a-z ]{1,20}$","maxLength":20},"maxItems":3},
+	    "note":{"type":"string","pattern":"^(?s:.*)$","maxLength":40}}},
+	  "args":["{log}"],"dry_run":{"args":["--dry"]}}`), &def); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rm.st.SaveScript(def, []byte("tail\n"), store.ScriptEdit{}); err != nil {
+		t.Fatal(err)
+	}
+	rm.login(testPassword)
+	expect(t, rm.do(req{method: "GET", path: "/scripts/tail_log"}), 200, `href="/run/tail_log"`)
+	expect(t, rm.do(req{method: "GET", path: "/run/tail_log?connection=web-1"}), 200, `<option value="web-1" selected>`,
+		`<option value="errors">`, `type="number" id="p-lines" name="p_lines" inputmode="numeric" min="1" max="500"`, `name="dry_run"`,
+		"Default 50.", "One item per line.")
+	expect(t, rm.do(req{method: "GET", path: "/run/nope"}), 404)
+
+	rm.tools.result = `{"target":"web-1","ok":true,"stdout":"hello <world>"}`
+	form := url.Values{"connection": {"web-1"}, "p_log": {"errors"}, "p_lines": {"20"}, "p_follow": {"false"},
+		"p_grep": {"a b\r\n\r\n c "}, "p_note": {""}, "dry_run": {"1"}}
+	expect(t, rm.ran("/run/tail_log", form), 200, "Result", "dry run", "hello &lt;world&gt;", `<h3>stdout</h3>`,
+		"What the agent saw", `<span class="state">exit 0</span>`, `<option value="errors" selected>`, `value="20"`, `id="f-dry_run" name="dry_run" value="1" checked`)
+	call := rm.tools.calls[len(rm.tools.calls)-1]
+	got, _ := json.Marshal(call.Params)
+	if call.Tool != "tail_log" || call.Connection != "web-1" || !call.DryRun ||
+		string(got) != `{"follow":false,"grep":["a b","c"],"lines":20,"log":"errors"}` {
+		t.Fatalf("ran %+v %s", call, got)
+	}
+	form.Set("p_lines", "many")
+	expect(t, rm.ran("/run/tail_log", form), 200, "lines is a whole number", `value="many"`)
+	form.Set("p_lines", "")
+	form.Set("connection", "elsewhere")
+	expect(t, rm.ran("/run/tail_log", form), 200, "Choose a connection")
+	if len(rm.tools.calls) != 1 {
+		t.Fatalf("refused forms ran: %d calls", len(rm.tools.calls))
+	}
+
+	// A built-in's root is a choice of its connections' roots.
+	expect(t, rm.do(req{method: "GET", path: "/run/read_file"}), 200, `<option value="logs">`)
+	expect(t, rm.do(req{method: "GET", path: "/builtins/read_file"}), 200, `href="/run/read_file"`)
+	rm.tools.isErr, rm.tools.result = true, `{"error":{"code":"not_found"}}`
+	expect(t, rm.ran("/run/read_file", url.Values{"connection": {"web-1"}, "p_root": {"logs"}, "p_path": {"syslog"}}), 200, "state err", "not_found")
+}
+
+// ran posts a run, checks it answers 303 to a result page, and gets that
+// page.
+func (h *harness) ran(path string, form url.Values) *httptest.ResponseRecorder {
+	h.t.Helper()
+	w := h.post(path, form)
+	loc := w.Header().Get("Location")
+	if w.Code != http.StatusSeeOther || !regexp.MustCompile(`^`+regexp.QuoteMeta(path)+`\?ran=run_[0-9a-f]{32}$`).MatchString(loc) {
+		h.t.Fatalf("POST %s: %d %q", path, w.Code, loc)
+	}
+	return h.do(req{method: "GET", path: loc})
+}
+
 // TestRemotePagesHaveNoInlineScript renders the connection, credential,
-// token pages, refusals included, through the inline-script
+// token, run pages, refusals included, through the inline-script
 // check.
 func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	rm := setupRemote(t, true)
@@ -648,13 +714,15 @@ func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	rm.login(testPassword)
 	pages := map[string]string{}
 	for _, p := range []string{"/vault", "/connections", "/connections/new", "/connections/import", "/connections/web-1", "/connections/web-1/settings", "/connections/web-1/tools", "/connections/web-1/activity",
-		"/credentials", "/credentials/new", "/credentials/import", "/credentials/key", "/tokens", "/tokens/new", "/tokens/agent"} {
+		"/credentials", "/credentials/new", "/credentials/import", "/credentials/key", "/tokens", "/tokens/new", "/tokens/agent",
+		"/run/uptime", "/run/read_file"} {
 		pages[p] = rm.do(req{method: "GET", path: p}).Body.String()
 	}
 	pages["host key step"] = rm.post("/connections", url.Values{"name": {"web-2"}, "host": {"web-1.example.com"}, "user": {"deploy"}, "credential": {"key"}}).Body.String()
 	pages["test report"] = rm.post("/connections/web-1/test", nil).Body.String()
 	pages["rekey"] = rm.post("/connections/web-1/rekey", nil).Body.String()
 	pages["token created"] = rm.post("/tokens", url.Values{"name": {"new"}, "conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}).Body.String()
+	pages["run result"] = rm.ran("/run/uptime", url.Values{"connection": {"web-1"}}).Body.String()
 	pages["export refused"] = rm.post("/credentials/export", url.Values{"passphrase": {"a"}, "confirm": {"b"}}).Body.String()
 	pages["import refused"] = rm.upload("/credentials/import", nil, "", "").Body.String()
 	rm.srv.cfg.Owner.Vault.Set(nil)

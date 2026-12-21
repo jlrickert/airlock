@@ -91,6 +91,7 @@
     --form-wide: 44rem;
     --unit: 28rem;
     --dialog: 28rem;
+    --schema: 22rem;
     --label: 7rem;
     --column: 16rem;
     --mark: 1.5rem;
@@ -581,7 +582,7 @@
 /* ======================================================================
  * pagehead and tabs (page.html)
  *
- * The head of every page: crumbs, title, actions, then tabs.
+ * The head of every page: crumbs, title, intro, actions, then tabs.
  */
 
 @layer blocks {
@@ -592,6 +593,15 @@
     justify-content: space-between;
     gap: var(--s3);
     padding: var(--s5) var(--s5) var(--s4);
+  }
+
+  /* intro: what a reader must see beside the title (a warning, or the
+   * tool's own description); other explanations sit behind a "?". */
+  .page-head > .intro {
+    margin: 0;
+    flex: 0 1 var(--prose);
+    align-self: center;
+    margin-inline-end: auto;
   }
 
   .crumbs {
@@ -2016,6 +2026,58 @@
     max-width: 100%;
     height: auto;
     border-radius: var(--radius);
+  }
+
+  /* Run: the schema of a tool's parameters. */
+
+  .schema {
+    margin-block-start: var(--s3);
+  }
+
+  .schema + .hint {
+    margin-block-start: var(--s2);
+  }
+
+  .schema summary {
+    width: fit-content;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .schema .code {
+    max-height: var(--schema);
+    margin-block-start: var(--s2);
+    overflow: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+    font-size: var(--t-small);
+  }
+
+  /* The Run page's result: output blocks scroll inside a bounded height. */
+  .result h3 {
+    margin: 0;
+    font-size: var(--t-small);
+    font-weight: 600;
+    color: var(--ink-dim);
+  }
+
+  .result .states {
+    margin: 0;
+  }
+
+  .result .code.out {
+    max-height: 70vh;
+    overflow: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+
+  .full-output > * {
+    margin: 0;
+  }
+
+  .full-output > * + * {
+    margin-block-start: var(--s2);
   }
 
   /* script-editor: the page that edits a script. The form takes the wide

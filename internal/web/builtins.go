@@ -9,6 +9,7 @@ import (
 type builtinData struct {
 	Tool   *builtin.Tool
 	Params []paramRow
+	CanRun bool
 }
 
 func (s *Server) builtinPage(w http.ResponseWriter, r *http.Request) {
@@ -17,5 +18,5 @@ func (s *Server) builtinPage(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	s.show(w, r, "builtin", t.Name, "/scripts", builtinData{Tool: t, Params: paramRows(t.Params)}, http.StatusOK)
+	s.show(w, r, "builtin", t.Name, "/scripts", builtinData{Tool: t, Params: paramRows(t.Params), CanRun: s.cfg.Tools != nil}, http.StatusOK)
 }

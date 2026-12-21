@@ -3,10 +3,10 @@
      block needs are arguments, the rest are options. */}}
 
 {{/* pagehead: a PageHead (pagehead . TITLE opts…). The top of every page,
-     in this order: crumbs, the title and its "?", the page's
+     in this order: crumbs, the title and its "?", the intro, the page's
      actions, its tabs, then the view's flashes. A `quoted` part of the
-     title shows as code. Options: mono (the title is a
-     name), crumbs, help, actions DEFINE DATA, tabs LABEL ITEMS. */}}
+     title or the intro shows as code. Options: mono (the title is a
+     name), crumbs, help, intro, actions DEFINE DATA, tabs LABEL ITEMS. */}}
 {{define "pagehead"}}
 <header class="page-head">
   <div>
@@ -19,6 +19,9 @@
     <h1>{{if .Mono}}<code>{{.Title}}</code>{{else}}{{codeText .Title}}{{end}}</h1>
     {{- end}}
   </div>
+  {{- with .Intro}}
+  <p class="intro">{{codeText .}}</p>
+  {{- end}}
   {{- if .Actions}}
   <div class="actions">{{part .Actions .ActionsData}}</div>
   {{- end}}

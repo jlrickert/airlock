@@ -92,6 +92,8 @@
     {{- if .Capitalize}} autocapitalize="{{.Capitalize}}"{{end}}
     {{- if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}
     {{- if .Accept}} accept="{{.Accept}}"{{end}}
+    {{- if .Min}} min="{{.Min}}"{{end}}
+    {{- if .Max}} max="{{.Max}}"{{end}}
     {{- if not (or .Prose (eq .Type "file" "number"))}} spellcheck="false"{{end}}
     {{- with .Described}} aria-describedby="{{.}}"{{end}}
     {{- if .Error}} aria-invalid="true"{{end}}
@@ -104,10 +106,11 @@
 {{- end}}
 
 {{/* field-label: a Field's label: its words (as code when Mono), its
-     small words. */}}
+     small words and its badge. */}}
 {{define "field-label"}}
 {{- if .Mono}}<code>{{.Label}}</code>{{else}}{{.Label}}{{end}}
 {{- with .Small}} <small>{{.}}</small>{{end}}
+{{- with .Badge}} <span class="state{{with .Class}} {{.}}{{end}}">{{.Text}}</span>{{end}}
 {{- end}}
 
 {{/* field-notes: a Field's hint and error, under it. */}}

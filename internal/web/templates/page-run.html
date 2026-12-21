@@ -1,0 +1,80 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . (print "Run `" $d.Tool "`") (crumbs (crumbcode (print (or (and $d.Builtin "/builtins/") "/scripts/") $d.Tool) $d.Tool)) (intro $d.Description))}}
+{{- range $d.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- if $d.Gone}}
+<p class="flash warn" role="status">That run's result is gone; results are kept for an hour.</p>
+{{- end}}
+{{- if $d.Ran}}
+{{- template "section" (section "result" "Result" "run-result" $d (class "result") stack status
+  (help (print "What the agent would have seen, on `" $d.Connection "`. The audit log has the call. Back and Reload show this result again without running the tool.")))}}
+{{- end}}
+{{- if $d.Connections}}
+<form method="post" action="/run/{{$d.Tool}}" autocomplete="off" data-nav-reset>
+  {{- template "csrf" .CSRF}}
+  {{- template "section" (section "where" "Where" "run-where" $d stack)}}
+  {{- template "section" (section "params" "Parameters" "run-params" $d stack (count (len $d.Fields)))}}
+  <p class="actions page-actions">
+    <button type="submit" class="button">Run</button>
+  </p>
+</form>
+{{- else}}
+<p class="flash warn" role="status">No connection offers this tool{{if $d.Builtin}}: built-ins need a connection with roots and a runner{{else}} yet: add a connection{{end}}.</p>
+{{- end}}
+{{end}}
+
+{{define "run-result"}}
+{{- $d := .}}
+{{- $r := .Res}}
+<p class="states">{{if $d.IsError}}<span class="state err">error</span>{{else}}<span class="state ok">ok</span>{{end}}{{if or $r.ExitCode (not $r.Error)}} <span class="state">exit {{$r.ExitCode}}</span>{{end}}{{if $r.TimedOut}} <span class="state err">timed out</span>{{end}}{{if $d.DryRun}} <span class="state warn">dry run</span>{{end}}{{if and $r.Truncated (not $d.FullShown)}} <span class="state warn">truncated</span>{{end}}</p>
+{{- with $r.Error}}
+<p class="flash err" role="alert"><code>{{.Code}}</code>{{with .Message}}: {{.}}{{end}}</p>
+{{- end}}
+{{- with $r.Full}}
+<div class="full-output">
+  <p class="hint">{{if $d.FullShown}}Shown in full; the agent got the first {{size $d.InlineBytes}} of stdout inline and can read the rest.{{else if $d.FullGone}}The full output has expired; this is the part the agent got inline.{{else}}The output was {{size .StdoutBytes}} of stdout{{if .StderrBytes}} and {{size .StderrBytes}} of stderr{{end}}; this is the part the agent got inline. The whole of it is kept until {{when .Expires}}.{{end}}</p>
+  {{- if not $d.FullGone}}
+  <p class="actions"><a class="button quiet" href="/run/output/{{.ID}}?stream=stdout" download>Download stdout</a>{{if .StderrBytes}} <a class="button quiet" href="/run/output/{{.ID}}?stream=stderr" download>Download stderr</a>{{end}}</p>
+  {{- end}}
+</div>
+{{- end}}
+{{- if $d.Stdout}}
+<h3>stdout</h3>
+<pre class="code out" tabindex="0" aria-label="stdout">{{$d.Stdout}}</pre>
+{{- end}}
+{{- if $d.Stderr}}
+<h3>stderr</h3>
+<pre class="code out" tabindex="0" aria-label="stderr">{{$d.Stderr}}</pre>
+{{- end}}
+{{- if $d.Data}}
+<h3>Data</h3>
+<pre class="code out" tabindex="0" aria-label="Data">{{$d.Data}}</pre>
+{{- end}}
+{{- if not (or $d.Stdout $d.Stderr $d.Data $r.Error)}}
+{{- template "empty" "No output."}}
+{{- end}}
+{{- with $r.NextOffset}}
+<p class="hint">More results: run again with <code>offset</code> {{.}}.</p>
+{{- end}}
+<details class="schema">
+  <summary>What the agent saw</summary>
+  <pre class="code" tabindex="0" aria-label="Result as JSON">{{$d.Result}}</pre>
+</details>
+{{end}}
+
+{{define "run-where"}}
+{{- template "field" (selectbox "connection" "Connection" (optionsOf .Connections) (selected .Connection) required)}}
+{{- if .HasDryRun}}
+{{- template "field" (checkbox "dry_run" "Dry run" (checked .DryRun) (small "with the arguments the script's dry_run adds"))}}
+{{- end}}
+{{end}}
+
+{{define "run-params"}}
+{{- range .Fields}}
+{{- template "field" .Field}}
+{{- else}}
+{{- template "empty" "No parameters."}}
+{{- end}}
+{{end}}
