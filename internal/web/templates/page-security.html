@@ -14,6 +14,9 @@
   (help "If you lose the authenticator app" "Lost the app? `airlockd owner reset-factors` on the gateway turns TOTP off.")
   (optIf $d.TOTP (badge "ok" "on")) (optIf (not $d.TOTP) (badge "" "off")))}}
 {{- end}}
+{{- else if eq $d.Tab "cli"}}
+{{- template "section" (section "cli-approval" "CLI changes" "security-cli" .
+  (optIf (and $d.CLIApproval $d.Passkeys) (badge "ok" "need a passkey")) (optIf (not (and $d.CLIApproval $d.Passkeys)) (badge "" "no approval")))}}
 {{- else}}
 {{- template "section" (section "sessions" "Sessions" "security-sessions" . wide (count (len $d.Sessions)))}}
 {{- end}}
@@ -95,6 +98,21 @@
 <p>Add a code from an authenticator app to sign-in, after the password.</p>
 <p class="actions"><a class="button" href="/security/totp">Set up TOTP</a></p>
 {{- end}}
+{{end}}
+
+{{define "security-cli"}}
+{{- $d := .Data}}
+<form method="post" action="/security/cli-approval" class="stack">
+  {{- template "csrf" .CSRF}}
+  {{- if $d.CLIApproval}}
+  <p>Every change sent with an owner token or a CLI session, and every tool run from the CLI, waits on the Approvals page until you approve it with your passkey.{{if not $d.Passkeys}} This starts once you add a passkey.{{end}} Reads never wait.</p>
+  <p class="actions"><button type="submit" class="button quiet danger">Stop asking for approval</button></p>
+  {{- else}}
+  <input type="hidden" name="enabled" value="on">
+  <p>Changes from the CLI and owner tokens apply at once. Anything that can use your CLI session or an owner token, such as an AI agent on the same machine, can change the gateway.</p>
+  <p class="actions"><button type="submit" class="button">Require passkey approval</button></p>
+  {{- end}}
+</form>
 {{end}}
 
 {{define "security-sessions"}}

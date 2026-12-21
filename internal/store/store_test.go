@@ -593,6 +593,10 @@ func TestWatchScope(t *testing.T) {
 			_, _, err := s.CreateToken(Token{Name: "a", Kind: TokenAgent, Tools: Scope{All: true}})
 			return err
 		},
+		"switch": func() error {
+			_, err := s.SetSwitches(func(sw *Switches) { sw.CLIApproval = false })
+			return err
+		},
 	} {
 		if err := change(); err != nil {
 			t.Fatal(name, err)

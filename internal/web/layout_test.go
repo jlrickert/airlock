@@ -29,6 +29,11 @@ func TestSecurityTabs(t *testing.T) {
 			t.Fatalf("the sign-in tab shows %s", id)
 		}
 	}
+	// Without approvals there is no CLI tab, and its address shows sign-in.
+	if strings.Contains(body, `href="/security/cli"`) {
+		t.Fatal("a CLI tab without approvals")
+	}
+	expect(t, h.do(req{method: "GET", path: "/security/cli"}), 200, `id="passkeys"`)
 }
 
 func TestConnectionFilters(t *testing.T) {

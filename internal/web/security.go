@@ -96,7 +96,7 @@ type sessionRow struct {
 }
 
 type securityData struct {
-	// Tab is the open tab: signin or sessions.
+	// Tab is the open tab: signin, cli or sessions.
 	Tab           string
 	Tabs          []tabItem
 	TOTP          bool
@@ -108,13 +108,16 @@ type securityData struct {
 	UserID        string
 	CredentialIDs string
 	Sessions      []sessionRow
+	// Approvals says the approval setting applies; CLIApproval is whether
+	// it is on (it takes effect only while a passkey exists).
+	Approvals, CLIApproval bool
 }
 
 // securityTabs are the Security page's tabs. A POST belongs on the tab
 // that holds its form.
 var securityTabs = tabSet{Base: "/security", Tabs: []tabDef{
-	{"signin", "Sign-in"}, {"sessions", "Sessions"},
-}}
+	{"signin", "Sign-in"}, {"cli", "CLI"}, {"sessions", "Sessions"},
+}, Post: map[string]string{"cli-approval": "cli"}}
 
 func (s *Server) securityView(r *http.Request) (view, error) {
 	v := s.newView(r, "Security", "/security")
@@ -132,8 +135,13 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 	if err != nil {
 		return v, err
 	}
+	sw, err := s.cfg.Owner.Store.Switches()
+	if err != nil {
+		return v, err
+	}
 	d := securityData{
 		TOTP: o.TOTP != nil, PasswordLogin: o.PasswordLogin, Passkeys: keys,
+		Approvals: s.cfg.Approvals != nil, CLIApproval: sw.CLIApproval,
 		RPID: s.wa.Config.RPID, UserID: b64.EncodeToString(o.PasskeyUserID),
 	}
 	ids := make([]string, len(keys))
@@ -148,10 +156,15 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 		d.Sessions = append(d.Sessions, sessionRow{x, x.ID == ws.ID})
 	}
 	d.Tab = securityTabs.of(r)
+	if !d.Approvals && d.Tab == "cli" {
+		d.Tab = "signin"
+	}
 	d.Tabs = securityTabs.items("", d.Tab, func(key string, t *tabItem) bool {
 		switch key {
 		case "signin":
 			t.Count = len(d.Passkeys)
+		case "cli":
+			return d.Approvals
 		case "sessions":
 			t.Count = len(d.Sessions)
 		}

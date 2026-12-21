@@ -77,6 +77,11 @@ func (s *Server) newView(r *http.Request, title, path string) view {
 		for _, n := range nav {
 			n.Current = n.URL == path
 			v.Nav = append(v.Nav, n)
+			if n.URL == "/" && s.cfg.Approvals != nil {
+				a := navItem{Title: "Approvals", URL: "/approvals", Count: len(s.cfg.Approvals.Pending())}
+				a.Current = path == a.URL
+				v.Nav = append(v.Nav, a)
+			}
 		}
 	}
 	return v

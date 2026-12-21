@@ -63,6 +63,9 @@ type Config struct {
 	// Devices holds CLI logins waiting for approval on /device; nil
 	// leaves the page out.
 	Devices *approval.Devices
+	// Approvals holds CLI changes waiting for the owner's passkey; nil
+	// leaves the approval pages out.
+	Approvals *approval.Queue
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 }
@@ -140,6 +143,7 @@ func (s *Server) routes() {
 	page("GET /reauth", s.reauthPage)
 	page("POST /reauth", s.reauth)
 	page("GET /security", s.securityPage)
+	page("GET /security/cli", s.securityPage)
 	page("GET /security/sessions", s.securityPage)
 	page("POST /security/password", s.changePassword)
 	page("GET /security/totp", s.totpPage)
@@ -207,6 +211,14 @@ func (s *Server) routes() {
 		page("GET /device", s.devicePage)
 		page("POST /device/approve", s.approveDevice)
 		page("POST /device/deny", s.denyDevice)
+	}
+	if s.cfg.Approvals != nil {
+		page("GET /approvals", s.approvalsPage)
+		page("GET /approvals/{id}", s.approvalPage)
+		page("POST /approvals/{id}/options", s.approvalOptions)
+		page("POST /approvals/{id}/approve", s.approveChange)
+		page("POST /approvals/{id}/deny", s.denyChange)
+		page("POST /security/cli-approval", s.setCLIApproval)
 	}
 	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
 	fresh("POST /security/sessions/end", s.endSessions)

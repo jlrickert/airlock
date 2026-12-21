@@ -57,3 +57,25 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("defaults replaced given values: %+v", c)
 	}
 }
+
+// Switches are on until turned off, and are stored apart from how the
+// owner signs in and from the settings.
+func TestSwitches(t *testing.T) {
+	s := open(t)
+	if sw := must[Switches](t)(s.Switches()); !sw.CLIApproval {
+		t.Fatalf("default switches = %+v", sw)
+	}
+	must[Settings](t)(s.SaveSettings(Settings{Theme: ThemeKanagawa}))
+	must[Owner](t)(s.UpdateOwner(func(o *Owner) error { o.PasswordHash = "$argon2id$x"; return nil }))
+	sw := must[Switches](t)(s.Switches())
+	if !sw.CLIApproval {
+		t.Fatalf("switches = %+v", sw)
+	}
+	must[Switches](t)(s.SetSwitches(func(sw *Switches) { sw.CLIApproval = false }))
+	if sw := must[Switches](t)(s.Switches()); sw.CLIApproval {
+		t.Fatalf("the approval switch did not turn off: %+v", sw)
+	}
+	if s.Settings().Theme != ThemeKanagawa || must[Owner](t)(s.GetOwner()).PasswordHash == "" {
+		t.Fatal("a switch changed the settings or the owner")
+	}
+}

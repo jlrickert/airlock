@@ -84,7 +84,12 @@ There are two kinds of credentials, and they must never mix:
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
 Anything running as the same OS user as an agent can read what that user can.
-So only agent tokens go near an agent.
+So only agent tokens go near an agent. Once you
+have a passkey, owner power also needs you in person: every change made with
+an owner token or a CLI session waits for your passkey in the browser (see
+[Approving CLI changes](#approving-cli-changes)). That covers every tool run
+from the CLI too. A stolen session or owner token can then read, but not
+change anything.
 
 ## Install
 
@@ -217,7 +222,7 @@ also tells the browser's password manager to forget it, where the browser
 supports that.
 
 Security is split into tabs, each with its own address: Sign-in
-(`/security`) and
+(`/security`), CLI (`/security/cli`) and
 Sessions (`/security/sessions`).
 
 The other pages do what the CLI does:
@@ -285,6 +290,8 @@ The other pages do what the CLI does:
 - **Vault**: its state, and unlocking it while sealed.
 - **CLI login** (`/device`, reached from the link `airlock login` prints):
   approve or deny a waiting login. The overview says when one is waiting.
+- **Approvals**: CLI changes waiting for your passkey (see
+  [Approving CLI changes](#approving-cli-changes)).
 
 **Settings** holds what the GUI and new connections start from, saved on the
 gateway so every browser looks the same. Each has its own tab:
@@ -376,6 +383,45 @@ airlock login --server https://airlock.example.com:8443 --token-stdin < owner.to
 
 Never log in on a machine where an AI agent runs unattended: anything running
 as your user can use the session. Give agents agent tokens instead.
+
+### Approving CLI changes
+
+Once you have a passkey, changes from the CLI wait for you. This covers every
+create, update, delete, import and `tool run`, whether it comes from a CLI
+session or an owner token. The CLI prints a link and waits:
+
+```text
+$ airlock script update tail_log --body tail_log.sh
+This change needs your approval. Approve it with your passkey at:
+
+  https://airlock.example.com:8444/approvals/5f0c…
+
+Waiting until 14:32...
+```
+
+The GUI's Approvals page (the rail shows how many are waiting) shows:
+- the request: method, path, the credential that sent it, and its address;
+- its body, with passwords, private keys, passphrases and bundles hidden;
+- for a script, a diff against the live version.
+
+**Approve with passkey** asks your passkey to verify you (PIN or biometrics).
+The change then runs exactly as sent, and the CLI prints its usual output.
+**Deny**, or ten minutes without a decision, changes nothing, and the CLI
+exits with code 3.
+
+Some requests never wait, because they give an agent nothing:
+- reads;
+- `script validate`;
+- fetching a host key to show its fingerprint;
+- `vault unlock`;
+- `logout`.
+
+Approvals are held in memory, so a restart of airlockd drops any that are
+waiting. You can turn approval off under Security → CLI changes; turning it
+off needs a recent full sign-in. With a passkey registered but the GUI
+switched off in the config, changes can't be approved and are refused with
+`approval_unavailable`. `airlockd owner reset-factors` on the gateway removes
+the passkeys, and with them the approval.
 
 Every command is `airlock <noun> <verb> [NAME] [flags]`; `--json` gives
 machine-readable output, and `--help` works everywhere. Secrets are only read
@@ -668,7 +714,7 @@ When a server rejects airlock's login, the connection is blocked for
 ### Audit
 
 Everything airlockd does for someone writes one JSON record to `audit_log`:
-tool calls, sign-ins, and
+tool calls, sign-ins, approvals, and
 every owner change, whether it came from the API, the web GUI or the admin
 socket. A record's `msg` is its type (`tool_call`,
 `connection_update`, `token_revoke`, `web_signin`, …), and every record uses

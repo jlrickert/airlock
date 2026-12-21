@@ -76,6 +76,7 @@ type airlockd struct {
 	st        *store.Store
 	vs        *vault.State
 	devices   *approval.Devices
+	changes   *approval.Queue
 	authority *access.Authority
 	gw        *gateway.Gateway
 	own       *owner.Service
@@ -190,8 +191,9 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			return sshtransport.FetchHostKey(ctx, host, port, dialTimeout)
 		}
 	}
-	// Pending CLI logins, approved in the GUI (without a GUI there is none).
-	d.devices = &approval.Devices{}
+	// Pending CLI logins, approved in the GUI (without a GUI there is none),
+	// and CLI changes held for the owner's passkey.
+	d.devices, d.changes = &approval.Devices{}, &approval.Queue{}
 	d.authority = access.New(st, events)
 	d.gw = gateway.New(gateway.Config{
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
@@ -203,7 +205,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	d.onClose(d.gw.Close)
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Audit: events}
 
-	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log, Devices: d.devices}
+	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log, Devices: d.devices, Approvals: d.changes}
 	if cfg.Web != nil {
 		apiSrv.WebURL = strings.TrimRight(cfg.Web.BaseURL, "/")
 	}
@@ -221,7 +223,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			Owner: d.own, Log: log, BaseURL: cfg.Web.BaseURL,
 			PublicURL:    strings.TrimRight(cfg.API.PublicURL, "/"),
 			AllowedCIDRs: prefixes(cfg.Web.AllowedCIDRs), TrustedProxies: prefixes(cfg.Web.TrustedProxies),
-			Version: opts.Version, Tools: d.gw, Records: d.ring, Devices: d.devices,
+			Version: opts.Version, Tools: d.gw, Records: d.ring, Devices: d.devices, Approvals: d.changes,
 		}); err != nil {
 			return d, fmt.Errorf("web: %w", err)
 		}
@@ -360,6 +362,7 @@ func (d *airlockd) run(ctx context.Context) error {
 	notifySystemd("STOPPING=1")
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	_ = d.changes.Close(sctx)
 	for _, s := range []*http.Server{srv, admSrv, webSrv} {
 		if s != nil {
 			_ = s.Shutdown(sctx)
