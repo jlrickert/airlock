@@ -22,6 +22,7 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/live"
+	"github.com/jlrickert/airlock/internal/metrics"
 	"github.com/jlrickert/airlock/internal/owner"
 	"github.com/jlrickert/airlock/internal/recording"
 	"github.com/jlrickert/airlock/internal/shell"
@@ -46,6 +47,8 @@ type Options struct {
 	WebReady func(addr string)
 	// SSHReady, if set, receives the SSH endpoint's bound address.
 	SSHReady func(addr string)
+	// MetricsReady, if set, receives the metrics listener's bound address.
+	MetricsReady func(addr string)
 	// Transport reaches servers; nil is SSH. FetchHostKey reads a
 	// server's host key for pinning; nil reads it over SSH.
 	Transport    transport.Transport
@@ -71,14 +74,16 @@ func Serve(ctx context.Context, cfg *Config, opts Options) error {
 // airlockd is the gateway built from its configuration: the state file
 // and vault open, every part wired, nothing listening yet.
 type airlockd struct {
-	cfg  *Config
-	opts Options
-	log  *slog.Logger
+	cfg     *Config
+	opts    Options
+	log     *slog.Logger
+	started time.Time
 
 	auditF           *auditFile
 	certs            []*certFiles
 	apiCert, webCert *certFiles
 	ring             *audit.Ring
+	met              *metrics.Metrics
 
 	st         *store.Store
 	vs         *vault.State
@@ -106,7 +111,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	if opts.Stderr == nil {
 		opts.Stderr = os.Stderr
 	}
-	d = &airlockd{cfg: cfg, opts: opts, log: newLogger(opts.Stderr, cfg.LogLevel)}
+	d = &airlockd{cfg: cfg, opts: opts, log: newLogger(opts.Stderr, cfg.LogLevel), started: time.Now()}
 	defer func() {
 		if err != nil {
 			d.close()
@@ -142,9 +147,14 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		}
 		d.webCert, d.certs = c, append(d.certs, c)
 	}
-	// The ring keeps recent records for airlock audit tail.
+	// The ring keeps recent records for airlock audit tail; metrics count
+	// tool calls, tunnels and logins from the same records.
 	d.ring = audit.NewRing(2000)
 	var auditH slog.Handler = slog.NewJSONHandler(auditOut, nil)
+	if cfg.Metrics != nil {
+		d.met = metrics.New(opts.Version)
+		auditH = d.met.Handler(auditH)
+	}
 	auditH = d.ring.Handler(auditH).WithAttrs([]slog.Attr{slog.String("log", "audit")})
 	events := audit.NewLog(auditH)
 
@@ -280,6 +290,9 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			return d, fmt.Errorf("web: %w", err)
 		}
 	}
+	if d.met != nil {
+		addMetricGauges(d.met, st, vs, d.sessions, d.changes)
+	}
 	return d, nil
 }
 
@@ -295,11 +308,11 @@ func (d *airlockd) close() {
 
 // listeners is what run listens on; each is nil when its part is off.
 type listeners struct {
-	api, admin, ssh, web net.Listener
+	api, admin, ssh, web, metrics net.Listener
 }
 
 func (l *listeners) close() {
-	for _, ln := range []net.Listener{l.api, l.admin, l.ssh, l.web} {
+	for _, ln := range []net.Listener{l.api, l.admin, l.ssh, l.web, l.metrics} {
 		if ln != nil {
 			_ = ln.Close()
 		}
@@ -333,6 +346,11 @@ func (d *airlockd) listen(ctx context.Context) (*listeners, error) {
 	if d.gui != nil {
 		if l.web, err = lc.Listen(ctx, "tcp", cfg.Web.Listen); err != nil {
 			return fail("web", err)
+		}
+	}
+	if m := cfg.Metrics; m != nil {
+		if l.metrics, err = lc.Listen(ctx, "tcp", m.Listen); err != nil {
+			return fail("metrics", err)
 		}
 	}
 	return &l, nil
@@ -377,17 +395,30 @@ func (d *airlockd) run(ctx context.Context) error {
 	if d.apiCert != nil {
 		srv.TLSConfig = d.apiCert.tlsConfig()
 	}
-	admSrv := &http.Server{Handler: adminHandler(admin{st: d.st, vs: d.vs, own: d.own, log: log}), ReadHeaderTimeout: 10 * time.Second}
-	var webSrv *http.Server
+	info := &daemonInfo{version: opts.Version, started: d.started, live: d.sessions, grants: d.authority.Grants, approvals: d.changes,
+		listeners: []Listener{{Name: "api", Addr: l.api.Addr().String(), Detail: map[bool]string{true: "tls", false: "plain http"}[cfg.API.TLS != nil]}}}
+	if d.ssh != nil {
+		info.listeners = append(info.listeners, Listener{Name: "ssh endpoint", Addr: l.ssh.Addr().String(), Detail: "host key " + d.ssh.Fingerprint()})
+	}
+	admSrv := &http.Server{Handler: adminHandler(admin{st: d.st, vs: d.vs, own: d.own, log: log, info: info}), ReadHeaderTimeout: 10 * time.Second}
+	var webSrv, metSrv *http.Server
 	if d.gui != nil {
 		webSrv = httpServer(d.gui.Handler(), 30*time.Second, 64<<10)
 		if d.webCert != nil {
 			webSrv.TLSConfig = d.webCert.tlsConfig()
 		}
 	}
+	if l.metrics != nil {
+		metSrv = httpServer(d.met.HTTPHandler(prefixes(cfg.Metrics.AllowedCIDRs)), 30*time.Second, 16<<10)
+		metSrv.WriteTimeout, metSrv.IdleTimeout = 30*time.Second, 0
+		info.listeners = append(info.listeners, Listener{Name: "metrics", Addr: l.metrics.Addr().String()})
+	}
+	if l.web != nil {
+		info.listeners = append(info.listeners, Listener{Name: "web", Addr: l.web.Addr().String(), Detail: cfg.Web.BaseURL})
+	}
 
 	// One slot per server that can fail, so none blocks after the first.
-	errc := make(chan error, 4)
+	errc := make(chan error, 5)
 	serve := func(s *http.Server, ln net.Listener, tls bool) {
 		if tls {
 			errc <- s.ServeTLS(ln, "", "")
@@ -419,6 +450,13 @@ func (d *airlockd) run(ctx context.Context) error {
 			opts.WebReady(l.web.Addr().String())
 		}
 	}
+	if metSrv != nil {
+		go serve(metSrv, l.metrics, false)
+		log.Info("metrics listening", "addr", l.metrics.Addr().String())
+		if opts.MetricsReady != nil {
+			opts.MetricsReady(l.metrics.Addr().String())
+		}
+	}
 	notifySystemd("READY=1")
 
 	select {
@@ -437,7 +475,7 @@ func (d *airlockd) run(ctx context.Context) error {
 		_ = l.ssh.Close()
 		d.ssh.Close()
 	}
-	for _, s := range []*http.Server{srv, admSrv, webSrv} {
+	for _, s := range []*http.Server{srv, admSrv, webSrv, metSrv} {
 		if s != nil {
 			_ = s.Shutdown(sctx)
 		}
@@ -482,4 +520,52 @@ func sweepRecordings(ctx context.Context, rs *recording.Store, log *slog.Logger)
 		case <-t.C:
 		}
 	}
+}
+
+// addMetricGauges adds the gauges read on each scrape.
+func addMetricGauges(m *metrics.Metrics, st *store.Store, vs *vault.State, sessions *live.Registry, changes *approval.Queue) {
+	one := func(v float64) []metrics.Sample { return []metrics.Sample{{Value: v}} }
+	b2f := map[bool]float64{true: 1, false: 0}
+	m.AddGauge(metrics.Gauge{Name: "airlock_vault_sealed", Help: "1 while the vault is sealed and no tool can run.",
+		Read: func() []metrics.Sample { return one(b2f[vs.Sealed()]) }})
+	m.AddGauge(metrics.Gauge{Name: "airlock_connections", Help: "Connections configured.",
+		Read: func() []metrics.Sample {
+			conns, _ := st.ListConnections()
+			return one(float64(len(conns)))
+		}})
+	m.AddGauge(metrics.Gauge{Name: "airlock_connection_blocked", Help: "1 for each connection blocked after a rejected login.",
+		Read: func() []metrics.Sample {
+			var out []metrics.Sample
+			breakers, _ := st.ListBreakers()
+			now := time.Now()
+			for _, b := range breakers {
+				if b.Open(now) {
+					out = append(out, metrics.Sample{Labels: []string{"connection", b.Connection}, Value: 1})
+				}
+			}
+			return out
+		}})
+	m.AddGauge(metrics.Gauge{Name: "airlock_tunnels_open", Help: "Open tunnels by connection.",
+		Read: func() []metrics.Sample {
+			var out []metrics.Sample
+			for c, n := range sessions.Active(live.Tunnel) {
+				out = append(out, metrics.Sample{Labels: []string{"connection", c}, Value: float64(n)})
+			}
+			return out
+		}})
+	m.AddGauge(metrics.Gauge{Name: "airlock_shells_open", Help: "Open shell sessions and commands by connection.",
+		Read: func() []metrics.Sample {
+			var out []metrics.Sample
+			for c, n := range sessions.Active(live.Shell) {
+				out = append(out, metrics.Sample{Labels: []string{"connection", c}, Value: float64(n)})
+			}
+			return out
+		}})
+	m.AddGauge(metrics.Gauge{Name: "airlock_approvals_pending", Help: "CLI changes waiting for the owner's passkey.",
+		Read: func() []metrics.Sample { return one(float64(len(changes.Pending()))) }})
+	m.AddGauge(metrics.Gauge{Name: "airlock_web_sessions", Help: "Signed-in web GUI sessions.",
+		Read: func() []metrics.Sample {
+			ss, _ := st.ListWebSessions()
+			return one(float64(liveSessions(ss, time.Now())))
+		}})
 }

@@ -14,6 +14,30 @@ import (
 	"time"
 )
 
+// Stream sends a GET and copies the response body to w, with no time
+// limit beyond ctx.
+func (c *AdminClient) Stream(ctx context.Context, path string, w io.Writer) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://airlockd"+path, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.stream.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		var e map[string]string
+		if json.Unmarshal(data, &e) == nil && e["error"] != "" {
+			return errors.New(e["error"])
+		}
+		return fmt.Errorf("admin socket: %s", resp.Status)
+	}
+	_, err = io.Copy(w, resp.Body)
+	return err
+}
+
 func dialUnix(path string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -26,6 +50,8 @@ var ErrNotRunning = errors.New("airlockd is not running")
 // AdminClient talks to a running daemon over its admin socket.
 type AdminClient struct {
 	http *http.Client
+	// stream has no overall timeout, for backups of any size.
+	stream *http.Client
 }
 
 // DialAdmin connects to the admin socket, or returns ErrNotRunning.
@@ -43,7 +69,7 @@ func DialAdmin(path string) (*AdminClient, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		},
 	}
-	return &AdminClient{http: &http.Client{Timeout: 30 * time.Second, Transport: tr}}, nil
+	return &AdminClient{http: &http.Client{Timeout: 30 * time.Second, Transport: tr}, stream: &http.Client{Transport: tr}}, nil
 }
 
 // Do sends one admin request.

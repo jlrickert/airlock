@@ -21,6 +21,7 @@ func TestClientDependencies(t *testing.T) {
 		"daemon",
 		"gateway",
 		"live",
+		"metrics",
 		"owner",
 		"runner",
 		"shell",

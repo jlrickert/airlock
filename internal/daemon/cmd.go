@@ -312,6 +312,7 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 	rekeyCmd.Flags().BoolVar(&newGen, "generate-key", false, "generate a new raw key and print it")
 	vaultCmd.AddCommand(rekeyCmd)
 	root.AddCommand(vaultCmd)
+	root.AddCommand(backupCmd(loadCfg, stdio), statusCmd(loadCfg, stdio))
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -350,7 +351,7 @@ func withAdmin(cfg *Config, viaSocket func(*AdminClient) error, direct func(admi
 		defer func() { _ = f.Close() }()
 		events = audit.NewLog(slog.NewJSONHandler(f, nil).WithAttrs([]slog.Attr{slog.String("log", "audit")}))
 	}
-	return direct(newAdmin(st, vs, events, newLogger(io.Discard, "error")))
+	return direct(newAdmin(st, vs, events, newLogger(io.Discard, "error"), nil))
 }
 
 // unlockDirect unlocks the vault from the configured source, or by prompt.

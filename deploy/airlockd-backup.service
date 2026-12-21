@@ -1,0 +1,31 @@
+# A dated backup of airlock's state file, taken from the running daemon
+# over its admin socket. Started daily by airlockd-backup.timer; keeps two
+# weeks. Secrets in a backup stay encrypted under the vault key: keep the
+# key apart from the backups. See "Backups" in the README.
+[Unit]
+Description=airlock state backup
+After=airlockd.service
+
+[Service]
+Type=oneshot
+User=airlock
+Group=airlock
+StateDirectory=airlock airlock-backups
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/bin/sh -c 'exec /usr/local/bin/airlockd backup create --config /etc/airlock/airlockd.json --out /var/lib/airlock-backups/airlock-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).db'
+ExecStartPost=/usr/bin/find /var/lib/airlock-backups -name 'airlock-*.db' -mtime +14 -delete
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
