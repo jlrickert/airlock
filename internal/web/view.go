@@ -61,6 +61,7 @@ var nav = []navItem{
 	{Title: "Credentials", URL: "/credentials"},
 	{Title: "Tokens", URL: "/tokens"},
 	{Title: "Tunnels", URL: "/tunnels"},
+	{Title: "Recordings", URL: "/recordings"},
 	{Title: "Audit", URL: "/audit"},
 	{Title: "Vault", URL: "/vault"},
 	{Title: "Security", URL: "/security"},
@@ -76,7 +77,7 @@ func (s *Server) newView(r *http.Request, title, path string) view {
 		v.SignedIn, v.CSRF = true, ws.CSRF
 		v.Nav = make([]navItem, 0, len(nav)+1)
 		for _, n := range nav {
-			if n.URL == "/tunnels" && s.cfg.Owner.Tunnels == nil {
+			if n.URL == "/tunnels" && s.cfg.Owner.Tunnels == nil || n.URL == "/recordings" && s.cfg.Owner.Recordings == nil {
 				continue
 			}
 			n.Current = n.URL == path
@@ -101,7 +102,8 @@ var funcs = template.FuncMap{
 	"chomp":    func(s string) string { return strings.TrimSuffix(s, "\n") },
 	"codeText": codeText,
 	// size is a byte count for people, such as 3.4 MiB.
-	"size": func(n int) string { return human.Bytes(int64(n)) },
+	"size":     func(n int) string { return human.Bytes(int64(n)) },
+	"kindText": kindText,
 	"when": func(t time.Time) string {
 		if t.IsZero() {
 			return ""

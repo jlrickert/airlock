@@ -33,7 +33,7 @@ func TestVendoredHashes(t *testing.T) {
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if !strings.HasSuffix(name, ".js") && !strings.HasSuffix(name, ".css") && !strings.HasSuffix(name, ".woff2") {
+			if !strings.HasSuffix(name, ".js") && !strings.HasSuffix(name, ".mjs") && !strings.HasSuffix(name, ".css") && !strings.HasSuffix(name, ".woff2") {
 				continue
 			}
 			data, err := fs.ReadFile(staticFS, dir+"/"+name)

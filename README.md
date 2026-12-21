@@ -1297,7 +1297,7 @@ that to `ssh web-1`.
 
 Limits come from the `shells` config section: four open sessions per connection
 (yours and agents', however opened), 30 minutes idle, 12 hours at most.
-A
+Open sessions are on the GUI's Recordings page, where **End** stops one. A
 session also ends within seconds when what allowed it goes: `allow_shell` is
 turned off, the SSH key is removed, or
 the token loses its `shell` switch or the connection.
@@ -1354,8 +1354,13 @@ airlock recording show rec_20261218T101502_4f1c2a9e --file s.cast   # save; play
 ```
 
 Reading one is treated like a change: from the CLI it waits for your passkey
-(when approval is on). Each `shell_open` and `shell_close` audit record names its
-recording. Files older than
+(when approval is on), and the GUI's Recordings page needs a recent sign-in to
+view or download one. The page filters by connection, connection tag (every
+tag chosen must match), who and kind, each picked from the values in use.
+**View** draws what a session printed with [xterm.js](https://xtermjs.org/),
+and **Watch** on an open session follows it live; what was typed is never
+shown, only downloaded. Each `shell_open` and `shell_close` audit record names its
+recording, and the GUI's audit page links to it. Files older than
 `recordings.retention` (`90d`) are deleted daily.
 
 ## Runner modes

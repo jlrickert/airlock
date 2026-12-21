@@ -167,7 +167,8 @@ func (s *Service) RecordingPass(who audit.Actor, tok store.Token, id string) (wi
 }
 
 // ReadRecording opens a recording for who to read. With a pass (from the
-// API) it must be tok's pass for this recording. how says what the read is for: api.
+// API) it must be tok's pass for this recording; the web GUI's reads
+// need none. how says what the read is for: download, view, api.
 func (s *Service) ReadRecording(who audit.Actor, id, how string, tok *store.Token, pass string) (*os.File, recording.Info, error) {
 	if tok != nil {
 		if p, ok := s.recPasses.Take(pass); !ok || p.Subject != id || p.Token != tok.Name {

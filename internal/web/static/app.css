@@ -2232,4 +2232,23 @@
   .session > .empty {
     margin-block-start: var(--s3);
   }
+
+  /* term: a recording's screen, drawn by xterm.js. A terminal wider than the
+   * page scrolls sideways rather than wrapping its lines. */
+  .term {
+    overflow-x: auto;
+    padding: var(--s2);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+
+  .term:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .term .xterm {
+    inline-size: max-content;
+  }
 }
