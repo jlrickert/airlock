@@ -250,8 +250,9 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			return d, fmt.Errorf("ssh endpoint host key: %w", err)
 		}
 		d.ssh = sshd.New(sshd.Config{Store: st, Access: d.authority, Live: d.sessions, Tunnels: d.tunnels, Shells: d.shells, HostKey: signer,
-			AllowedCIDRs: prefixes(e.AllowedCIDRs), Log: log, Audit: events})
-		d.own.SSHEndpoint = &wire.SSHEndpointInfo{Listen: e.Listen, Fingerprint: d.ssh.Fingerprint()}
+			AllowedCIDRs: prefixes(e.AllowedCIDRs), Log: log, Audit: events, CertsOnly: !e.KeysAccepted()})
+		d.own.SSHEndpoint = &wire.SSHEndpointInfo{Listen: e.Listen, Fingerprint: d.ssh.Fingerprint(), CertsOnly: !e.KeysAccepted()}
+		d.own.SSHCertMaxTTL = time.Duration(e.MaxCertTTL)
 	}
 
 	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log, Devices: d.devices, Approvals: d.changes}

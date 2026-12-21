@@ -29,6 +29,7 @@ const (
 	SwitchCLIApproval = "cli_approval"
 	SwitchSSHEndpoint = "ssh_endpoint"
 	SwitchSSHKeys     = "ssh_keys"
+	SwitchSSHCerts    = "ssh_certs"
 )
 
 // SetSwitch turns one of the owner's switches on or off.
@@ -37,6 +38,7 @@ func (s *Service) SetSwitch(who audit.Actor, name string, on bool) error {
 		SwitchCLIApproval: func(w *store.Switches) { w.CLIApproval = on },
 		SwitchSSHEndpoint: func(w *store.Switches) { w.SSHEndpoint = on },
 		SwitchSSHKeys:     func(w *store.Switches) { w.SSHKeys = on },
+		SwitchSSHCerts:    func(w *store.Switches) { w.SSHCerts = on },
 	}[name]
 	if set == nil {
 		return badRequest("there is no switch %q", name)

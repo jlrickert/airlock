@@ -49,7 +49,10 @@ type Service struct {
 	// Recordings holds shell recordings; nil has none.
 	Recordings *recording.Store
 	// SSHEndpoint describes the SSH endpoint; nil when it is off.
-	SSHEndpoint *wire.SSHEndpointInfo
+	// SSHCertMaxTTL is the longest certificate it issues; zero means
+	// wire.MaxSSHCertTTL.
+	SSHEndpoint   *wire.SSHEndpointInfo
+	SSHCertMaxTTL time.Duration
 	// Audit receives one record per change; nil drops them.
 	Audit *audit.Log
 	// Limit slows wrong vault secrets; nil makes one.
@@ -104,9 +107,10 @@ func badRequest(format string, args ...any) error {
 
 // Refusals the front-ends name.
 var (
-	errNoTransport = badRequest("this gateway cannot reach servers")
-	errNoTunnels   = refuse(wire.CodeNotFound, "tunnels are not enabled on this gateway")
-	errNoShells    = refuse(wire.CodeNotFound, "shells are not enabled on this gateway")
+	errNoTransport   = badRequest("this gateway cannot reach servers")
+	errNoTunnels     = refuse(wire.CodeNotFound, "tunnels are not enabled on this gateway")
+	errNoShells      = refuse(wire.CodeNotFound, "shells are not enabled on this gateway")
+	errNoSSHEndpoint = refuse(wire.CodeNotFound, "the SSH endpoint is not enabled on this gateway (ssh_endpoint in airlockd.json)")
 )
 
 // Code classifies an error from a change: the wire code a front-end

@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/vault"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
@@ -65,4 +68,62 @@ func TestSSHKeysSection(t *testing.T) {
 		t.Fatalf("keys = %+v", keys)
 	}
 	expect(t, h.post("/security/ssh-keys/delete", url.Values{"name": {"laptop"}}), http.StatusNotFound, "no longer registered")
+}
+
+func TestSSHCertsSection(t *testing.T) {
+	h := setup(t, nil)
+	h.login(testPassword)
+	if w := h.do(req{method: "GET", path: "/security/ssh"}); strings.Contains(w.Body.String(), `id="ssh-certs"`) {
+		t.Fatal("ssh certificates shown with the endpoint off")
+	}
+
+	h = setup(t, func(c *Config) {
+		c.Owner.SSHEndpoint = &wire.SSHEndpointInfo{Listen: "0.0.0.0:2222", Fingerprint: "SHA256:hostkeyfp", CertsOnly: true}
+	})
+	h.login(testPassword)
+	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, `id="ssh-certs"`, "No certificates have been issued",
+		"The first certificate makes", "off in the configuration", "certificates only")
+
+	_, k, err := vault.Init(vault.ParseSecret([]byte(vault.GenerateKey())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ca, err := h.st.SSHCASigner(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := func(ttl time.Duration) store.SSHCert {
+		c, err := h.st.IssueSSHCert(store.SSHCert{Fingerprint: "SHA256:mykeyfp", Connections: []string{"web-1", "web-2"},
+			Expires: time.Now().Add(ttl)}, func(uint64) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	live, short := issue(48*time.Hour), issue(time.Second)
+	_ = short
+	// The page's clock is fixed in December 2026; both are valid by it.
+	page := h.do(req{method: "GET", path: "/security/ssh"})
+	expect(t, page, 200, esc(ca.Fingerprint), "SHA256:mykeyfp", "<code>web-1</code>, <code>web-2</code>",
+		`commandfor="revoke-cert-`+strconv.FormatUint(live.Serial, 10)+`"`)
+	checkNoInline(t, "security with certificates", page.Body.String())
+
+	// Revoking only takes access away: no fresh sign-in.
+	h.stale()
+	serial := strconv.FormatUint(live.Serial, 10)
+	expect(t, h.do(req{method: "POST", path: "/security/ssh-certs/revoke", form: url.Values{"serial": {serial}, "csrf": {"nope"}}}), http.StatusForbidden)
+	seeOther(t, h.post("/security/ssh-certs/revoke", url.Values{"serial": {serial}}), "/security/ssh?notice=ssh-cert-revoked#ssh-certs")
+	if c, _ := h.st.GetSSHCert(live.Serial); c.Revoked.IsZero() {
+		t.Fatal("not revoked")
+	}
+	page = h.do(req{method: "GET", path: "/security/ssh?notice=ssh-cert-revoked"})
+	expect(t, page, 200, "Certificate revoked.", `<span class="state">revoked</span>`)
+	if strings.Contains(page.Body.String(), `commandfor="revoke-cert-`+serial+`"`) {
+		t.Fatal("a revoked certificate still offers Revoke")
+	}
+	expect(t, h.post("/security/ssh-certs/revoke", url.Values{"serial": {"999"}}), http.StatusNotFound, "no such certificate")
+	expect(t, h.post("/security/ssh-certs/revoke", url.Values{"serial": {"x"}}), http.StatusNotFound, "no such certificate")
+	if !h.audited("msg=sshcert_revoke") {
+		t.Error("not audited")
+	}
 }

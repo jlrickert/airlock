@@ -62,7 +62,7 @@ func (l Limits) Or(d Limits) Limits {
 }
 
 // DefaultEvery is how often open sessions are checked when nothing in the
-// store changed: it catches what only time ends, a grant
+// store changed: it catches what only time ends, a certificate or grant
 // running out.
 const DefaultEvery = 15 * time.Second
 

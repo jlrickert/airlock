@@ -54,6 +54,8 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "recordings": {"retention": "-1d"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "recordings": {"dir": "rec"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": "2222"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "max_cert_ttl": "10s"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "max_cert_ttl": "9000h"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "allowed_cidrs": ["x"]}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 33}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": -1}}`,
@@ -77,6 +79,13 @@ func TestParseConfig(t *testing.T) {
 	}
 	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 1}}`)); err != nil || c.TunnelLanes() != 1 {
 		t.Errorf("tunnels.lanes 1 (off): %v", err)
+	}
+	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222"}}`)); err != nil || !c.SSHEndpoint.KeysAccepted() {
+		t.Errorf("ssh_endpoint defaults: %v", err)
+	}
+	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "max_cert_ttl": "12h", "accept_keys": false}}`)); err != nil ||
+		c.SSHEndpoint.KeysAccepted() || time.Duration(c.SSHEndpoint.MaxCertTTL) != 12*time.Hour {
+		t.Errorf("ssh_endpoint certificates: %+v %v", c.SSHEndpoint, err)
 	}
 	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "shells": {"per_connection": 2, "max_duration": "1h"}, "recordings": {"max_size": "10MiB", "retention": "30d"}}`)); err != nil ||
 		c.Shells.PerConnection != 2 || int64(c.Recordings.MaxSize) != 10<<20 || time.Duration(c.Recordings.Retention) != 30*24*time.Hour || c.RecordingsPath() != "/s/recordings" {

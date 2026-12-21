@@ -140,7 +140,7 @@ airlock status
 		if !strings.Contains(out, "login refused") {
 			t.Fatalf("%s off, yet a key logged in:\n%s", sw, out)
 		}
-		want := map[string]string{"endpoint": ", off", "keys": "nothing"}[sw]
+		want := map[string]string{"endpoint": ", off", "keys": "certificates only"}[sw]
 		if !strings.Contains(out, want) {
 			t.Errorf("%s off: status lacks %q:\n%s", sw, want, out)
 		}

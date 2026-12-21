@@ -45,7 +45,7 @@ func TestSecuritySSHTab(t *testing.T) {
 	})
 	h.login(testPassword)
 	w := h.do(req{method: "GET", path: "/security/ssh"})
-	expect(t, w, 200, `href="/security/ssh" id="tab-ssh" aria-current="page">SSH access`, `id="ssh-endpoint"`, `id="ssh-keys"`)
+	expect(t, w, 200, `href="/security/ssh" id="tab-ssh" aria-current="page">SSH access`, `id="ssh-endpoint"`, `id="ssh-keys"`, `id="ssh-certs"`)
 	checkNoInline(t, "/security/ssh", w.Body.String())
 	if n := strings.Count(w.Body.String(), `aria-current="page"`); n != 2 { // the rail and one tab
 		t.Fatalf("/security/ssh: %d current links", n)
@@ -70,8 +70,8 @@ func TestSSHEndpointSwitches(t *testing.T) {
 		c.Owner.SSHEndpoint = &wire.SSHEndpointInfo{Listen: "0.0.0.0:2222", Fingerprint: "SHA256:hostkeyfp"}
 	})
 	h.login(testPassword)
-	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, "keys", "Turn off")
-	if sw, _ := h.st.Switches(); !sw.SSHEndpoint || !sw.SSHKeys {
+	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, "keys and certificates", "Turn off")
+	if sw, _ := h.st.Switches(); !sw.SSHEndpoint || !sw.SSHKeys || !sw.SSHCerts {
 		t.Fatalf("default switches = %+v", sw)
 	}
 
@@ -98,11 +98,26 @@ func TestSSHEndpointSwitches(t *testing.T) {
 	seeOther(t, h.post("/security/ssh-endpoint", on), "/security/ssh?notice=ssh-endpoint-on")
 
 	seeOther(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"keys"}}), "/security/ssh?notice=ssh-keys-off")
-	if sw, _ := h.st.Switches(); !sw.SSHEndpoint || sw.SSHKeys {
+	seeOther(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"certs"}}), "/security/ssh?notice=ssh-certs-off")
+	if sw, _ := h.st.Switches(); !sw.SSHEndpoint || sw.SSHKeys || sw.SSHCerts {
 		t.Fatalf("switches = %+v", sw)
 	}
 	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, "<dd>nothing</dd>")
+	seeOther(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"certs"}, "enabled": {"on"}}), "/security/ssh?notice=ssh-certs-on")
+	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, "<dd>certificates only</dd>")
 	expect(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"door"}}), 422, "no such switch")
+
+	// accept_keys false in the configuration wins over the switch.
+	h = setup(t, func(c *Config) {
+		c.Owner.SSHEndpoint = &wire.SSHEndpointInfo{Listen: "0.0.0.0:2222", Fingerprint: "SHA256:hostkeyfp", CertsOnly: true}
+	})
+	h.login(testPassword)
+	w = h.do(req{method: "GET", path: "/security/ssh"})
+	expect(t, w, 200, "off in the configuration")
+	if strings.Contains(w.Body.String(), `name="switch" value="keys"`) {
+		t.Fatal("a keys switch the configuration overrides")
+	}
+	expect(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"keys"}, "enabled": {"on"}}), 409, "accept_keys")
 }
 
 func TestConnectionFilters(t *testing.T) {

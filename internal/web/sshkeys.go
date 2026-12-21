@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/jlrickert/airlock/internal/owner"
@@ -47,6 +48,25 @@ func (s *Server) deleteSSHKey(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// revokeSSHCert revokes a certificate for the SSH endpoint. It only takes
+// access away, so it needs no fresh sign-in.
+func (s *Server) revokeSSHCert(w http.ResponseWriter, r *http.Request) {
+	serial, err := strconv.ParseUint(r.PostFormValue("serial"), 10, 64)
+	if err != nil {
+		s.refuseSecurity(w, r, http.StatusNotFound, "There is no such certificate.")
+		return
+	}
+	_, err = s.cfg.Owner.RevokeSSHCert(who(r), serial)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		s.refuseSecurity(w, r, http.StatusNotFound, "There is no such certificate.")
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		redirectNotice(w, r, securityTabs.url("", "ssh")+"#ssh-certs", "ssh-cert-revoked")
+	}
+}
+
 // setSSHEndpoint turns the SSH endpoint, or one way of logging in to it,
 // on or off. Turning something on adds access, so it needs a fresh
 // sign-in; turning it off does not.
@@ -56,22 +76,27 @@ func (s *Server) setSSHEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	which, on := r.PostFormValue("switch"), r.PostFormValue("enabled") == "on"
-	if which != "endpoint" && which != "keys" {
+	if which == "keys" && on && s.cfg.Owner.SSHEndpoint.CertsOnly {
+		s.refuseSecurity(w, r, http.StatusConflict, "Registered keys are turned off in the gateway's configuration (ssh_endpoint.accept_keys).")
+		return
+	}
+	if which != "endpoint" && which != "keys" && which != "certs" {
 		s.refuseSecurity(w, r, http.StatusUnprocessableEntity, "There is no such switch.")
 		return
 	}
 	if on && !s.freshFor(w, r) {
 		return
 	}
-	switches := map[string]string{"endpoint": owner.SwitchSSHEndpoint, "keys": owner.SwitchSSHKeys}
+	switches := map[string]string{"endpoint": owner.SwitchSSHEndpoint, "keys": owner.SwitchSSHKeys, "certs": owner.SwitchSSHCerts}
 	if err := s.cfg.Owner.SetSwitch(who(r), switches[which], on); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	// The notice is one of four fixed names, not text from the request.
+	// The notice is one of six fixed names, not text from the request.
 	notices := map[string][2]string{
 		"endpoint": {"ssh-endpoint-off", "ssh-endpoint-on"},
 		"keys":     {"ssh-keys-off", "ssh-keys-on"},
+		"certs":    {"ssh-certs-off", "ssh-certs-on"},
 	}
 	notice := notices[which][0]
 	if on {

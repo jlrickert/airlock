@@ -169,6 +169,9 @@ func (s *Server) Handler() http.Handler {
 	route("GET /sshkeys", s.listSSHKeys)
 	route("POST /sshkeys", s.addSSHKey)
 	route("DELETE /sshkeys/{name}", s.deleteSSHKey)
+	route("GET /sshcerts", s.listSSHCerts)
+	route("POST /sshcerts", s.issueSSHCert)
+	route("DELETE /sshcerts/{serial}", s.revokeSSHCert)
 
 	route("GET /settings", s.getSettings)
 	route("PUT /settings", s.putSettings)

@@ -59,6 +59,7 @@ Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell
   airlock shell web-1 -- uname -a
   ssh -i /dev-state/keys/id_ed25519 -p 2222 web-1@gateway
   airlock recording list
+  airlock sshcert issue --key /dev-state/keys/id_ed25519.pub --ttl 1h
 
 Every script is a tool on every connection; a token picks which it may call.
 dev-agent has all tools; dev-db only the ones tagged db (db_size), on

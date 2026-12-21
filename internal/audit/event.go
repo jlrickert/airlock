@@ -50,10 +50,11 @@ const (
 
 // Actor is who did something and how they reached airlockd.
 type Actor struct {
-	// Name is a token's name, an SSH key's when it stands
+	// Name is a token's name, an SSH key's or certificate's when it stands
 	// for no token, or Owner.
 	Name string
-	// Kind says what Name is: an agent, the owner, an SSH key.
+	// Kind says what Name is: an agent, the owner, an SSH key, an SSH
+	// certificate.
 	Kind string
 	// Via is the way in.
 	Via string

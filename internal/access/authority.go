@@ -32,7 +32,7 @@ type Authority struct {
 	// What a known principal is refused is recorded by whoever asked, on
 	// the record of what was tried.
 	Audit *audit.Log
-	// Now is the clock (default time.Now).
+	// Now is the clock for certificates (default time.Now).
 	Now func() time.Time
 
 	mu     sync.Mutex
@@ -164,10 +164,10 @@ func (a *Authority) Bearer(secret, addr, endpoint string) (Principal, error) {
 	return p, nil
 }
 
-// admits is the check that the owner still lets keys
+// admits is the check that the owner still lets keys, or certificates,
 // log in to the SSH endpoint.
-func (a *Authority) admits() error {
-	if sw, _ := a.Store.Switches(); !sw.AdmitsSSH() {
+func (a *Authority) admits(cert bool) error {
+	if sw, _ := a.Store.Switches(); !sw.AdmitsSSH(cert) {
 		return refuse(ErrGone, "ssh endpoint or this way of logging in turned off")
 	}
 	return nil
@@ -180,7 +180,7 @@ func (a *Authority) admits() error {
 func (a *Authority) SSHKey(k store.SSHKey, addr netip.Addr) (Principal, error) {
 	p := Principal{Actor: audit.Actor{Name: k.Name, Kind: KindSSHKey, Via: audit.ViaSSH, Addr: addr.Unmap().String()}, auth: a}
 	p.cred = func() error {
-		if err := a.admits(); err != nil {
+		if err := a.admits(false); err != nil {
 			return err
 		}
 		keys, err := a.Store.ListSSHKeys()
@@ -195,6 +195,25 @@ func (a *Authority) SSHKey(k store.SSHKey, addr netip.Addr) (Principal, error) {
 			return p, refuse(ErrGone, "the key's token is gone")
 		}
 		p.Name, p.Kind, p.Until, p.agent, p.addr = tok.Name, KindAgent, tok.Expires, &tok, addr
+	}
+	return p, p.Check()
+}
+
+// SSHCert is the principal for a certificate on record logging in to the
+// SSH endpoint from addr. It stands until the certificate expires or is
+// revoked, while certificates are admitted. Verifying the certificate
+// itself is the endpoint's job.
+func (a *Authority) SSHCert(rec store.SSHCert, addr netip.Addr) (Principal, error) {
+	p := Principal{Actor: audit.Actor{Name: rec.KeyID, Kind: KindSSHCert, Via: audit.ViaSSH, Addr: addr.Unmap().String()},
+		Until: rec.Expires, auth: a}
+	p.cred = func() error {
+		if err := a.admits(true); err != nil {
+			return err
+		}
+		if cur, err := a.Store.GetSSHCert(rec.Serial); err != nil || !cur.Live(a.now()) {
+			return refuse(ErrGone, "certificate expired or revoked")
+		}
+		return nil
 	}
 	return p, p.Check()
 }

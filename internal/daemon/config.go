@@ -77,7 +77,16 @@ type SSHEndpoint struct {
 	Listen string `json:"listen"`
 	// AllowedCIDRs limits client addresses; empty allows any.
 	AllowedCIDRs []string `json:"allowed_cidrs,omitempty"`
+	// MaxCertTTL is the longest certificate airlock sshcert issue may
+	// ask for; zero means 24h.
+	MaxCertTTL spec.Duration `json:"max_cert_ttl,omitempty"`
+	// AcceptKeys is whether registered keys (airlock sshkey create) may log
+	// in; nil means true. False leaves certificates as the only way in.
+	AcceptKeys *bool `json:"accept_keys,omitempty"`
 }
+
+// KeysAccepted reports whether registered keys may log in.
+func (e *SSHEndpoint) KeysAccepted() bool { return e.AcceptKeys == nil || *e.AcceptKeys }
 
 // SSHHostKeyPath is the SSH endpoint's host key, made on first start.
 func (c *Config) SSHHostKeyPath() string { return filepath.Join(c.StateDir, "ssh_host_ed25519_key") }
@@ -282,6 +291,9 @@ func (c *Config) check() error {
 			if _, err := netip.ParsePrefix(c); err != nil {
 				p = append(p, fmt.Sprintf("ssh_endpoint: %q is not a CIDR", c))
 			}
+		}
+		if d := time.Duration(e.MaxCertTTL); d != 0 && (d < time.Minute || d > 30*24*time.Hour) {
+			p = append(p, "ssh_endpoint.max_cert_ttl must be between 1m and 30 days")
 		}
 	}
 	if len(p) > 0 {

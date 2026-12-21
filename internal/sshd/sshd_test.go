@@ -153,7 +153,7 @@ func setup(t *testing.T, cidrs ...netip.Prefix) *env {
 	}}
 	events := audit.NewLog(slog.NewJSONHandler(e.audit, nil))
 	// The authority tells the time as the endpoint does, and the registry
-	// checks often.
+	// checks often, so a test can run a certificate out.
 	e.auth = access.New(st, events)
 	e.auth.Now = func() time.Time { return e.srv.now() }
 	e.live = live.New(live.Config{Store: st, Every: 50 * time.Millisecond})

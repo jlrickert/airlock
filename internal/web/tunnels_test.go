@@ -118,7 +118,7 @@ func TestTunnelsPage(t *testing.T) {
 	})
 	h.login(testPassword)
 	expect(t, h.do(req{method: "GET", path: "/tunnels/ssh"}), 200, "<code>airlock.example.com</code> port <code>2222</code>", "SHA256:endpointkey",
-		`ssh -N -L 15432:localhost:5432 -p 2222 CONNECTION@airlock.example.com`, `<span class="state ok">on</span>, accepts keys`,
+		`ssh -N -L 15432:localhost:5432 -p 2222 CONNECTION@airlock.example.com`, `<span class="state ok">on</span>, accepts keys and certificates`,
 		"<code>laptop</code>", "OpenSSH_9.9", "<code>mover</code>", "libssh2_1.11", `href="/recordings?connection=web-2">1</a>`,
 		`SSH endpoint <span class="count">2</span>`, `commandfor="end-ssh_aaaaaaaa"`)
 	expect(t, h.do(req{method: "GET", path: "/"}), 200, "Open tunnels</a></dt><dd>0")

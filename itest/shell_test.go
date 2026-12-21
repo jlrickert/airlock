@@ -199,3 +199,56 @@ echo done
 		}
 	}
 }
+
+// testCertificates covers short-lived certificates. Toward the
+// gateway: airlock sshcert issue gives a certificate that alone logs in to
+// the SSH endpoint, only for the connections it names, and not once it is
+// revoked.
+func testCertificates(t *testing.T) {
+	script := `set -eu
+ssh-keygen -q -t ed25519 -N '' -C itest-cert -f /tmp/ck
+ssh-keyscan -p 2222 -t ed25519 gateway 2>/dev/null > /tmp/kh
+o="-p 2222 -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 -i /tmp/ck"
+fp() { ssh-keygen -lf "/dev-state/hostkeys/$1/ssh_host_ed25519_key.pub" | awk '{print $2}'; }
+airlock connection create itest-sh2 --host web-2 --user deploy --credential deploy-key --allow-shell \
+  --host-key-fingerprint "$(fp web-2)" >/dev/null
+
+echo "== before any certificate"
+if ssh $o web-1@gateway true 2>&1; then echo "REFUSAL FAILED: unregistered key"; fi
+
+echo "== issue"
+airlock sshcert issue --key /tmp/ck.pub --connection web-1 --ttl 10m
+ssh-keygen -Lf /tmp/ck-cert.pub | grep -A1 Principals
+ssh $o web-1@gateway 'echo cert-$(id -un)'
+printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | ssh $o -W localhost:8080 web-1@gateway | grep 'hello from web-1'
+
+echo "== another connection"
+if ssh $o itest-sh2@gateway true 2>&1; then echo "REFUSAL FAILED: connection not in the certificate"; fi
+
+echo "== revoke"
+serial=$(airlock sshcert list --json | jq -r '.certificates[0].serial')
+airlock sshcert revoke "$serial"
+if ssh $o web-1@gateway true 2>&1; then echo "REFUSAL FAILED: revoked certificate"; fi
+airlock sshcert list
+
+echo "== too long"
+if airlock sshcert issue --key /tmp/ck.pub --ttl 90d 2>&1; then echo "REFUSAL FAILED: 90 day certificate"; fi
+airlock connection delete itest-sh2 >/dev/null
+echo done
+`
+	out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", script)
+	for _, w := range []string{"web-1", "cert-deploy", "hello from web-1", "revoked", "done"} {
+		if !strings.Contains(out, w) {
+			t.Fatalf("missing %q in:\n%s", w, out)
+		}
+	}
+	if strings.Contains(out, "REFUSAL FAILED") {
+		t.Fatalf("a refusal failed:\n%s", out)
+	}
+	if n := strings.Count(out, "Permission denied"); n != 3 {
+		t.Fatalf("%d refused logins, want 3 (no certificate, other connection, revoked):\n%s", n, out)
+	}
+	if recs := recordings(t, "--who", "sshcert:owner:1"); len(recs) == 0 {
+		t.Error("no recording for the certificate's command")
+	}
+}

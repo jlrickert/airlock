@@ -269,6 +269,7 @@ var nounNames = map[string]namer{
 	"credential": credentialNames,
 	"token":      tokenNames,
 	"sshkey":     sshkeyNames,
+	"sshcert":    liveCertSerials,
 }
 
 // verbNames covers commands whose NAME is not the noun's own resource.
