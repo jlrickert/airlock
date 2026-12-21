@@ -1,5 +1,6 @@
 // Package access decides who may do what. It turns a presented
-// credential (an agent token, an owner's grant) into a Principal, and checks what the principal asks
+// credential (an agent token, an owner's grant, a key at
+// the SSH endpoint) into a Principal, and checks what the principal asks
 // for against the token's scope and the connection. One check does both
 // jobs: it runs when something opens, and again for as long as it stays
 // open.
@@ -16,8 +17,9 @@ import (
 
 // Kinds of principal.
 const (
-	KindAgent = "agent" // an agent token
-	KindOwner = "owner" // the owner: a grant, the API or the GUI
+	KindAgent  = "agent"  // an agent token, or an SSH key bound to one
+	KindOwner  = "owner"  // the owner: a grant, the API or the GUI
+	KindSSHKey = "sshkey" // the owner's registered key at the SSH endpoint
 )
 
 // Why a credential is refused. A Refusal wraps one of them.
@@ -51,6 +53,9 @@ type Action struct {
 	Connection string
 	Port       int
 	Service    string
+	// Reach asks only to log in to the connection, which needs something
+	// on offer there: a port or a service.
+	Reach bool
 }
 
 // Principal is who is acting, as the audit log names them, and the
@@ -126,9 +131,11 @@ func (p Principal) Entry() string {
 }
 
 // Parent names what the principal's tunnels belong to: the
-// owner's grant, or the agent's command.
+// SSH login, the owner's grant, or the agent's command.
 func (p Principal) Parent() string {
 	switch {
+	case p.Login != "":
+		return p.Login
 	case p.Grant != "":
 		return p.Grant
 	default:

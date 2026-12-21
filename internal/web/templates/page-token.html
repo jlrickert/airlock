@@ -165,7 +165,7 @@ airlock use {{$t.Name}}   # in the project folder</pre>
 
 {{define "token-limits"}}
 {{- template "field" (field "cidrs" "Addresses (optional)" (value .CIDRs) (rows 2) (hint "One address or CIDR per line, such as 10.0.0.5 or 10.0.0.0/24. The token is refused from anywhere else."))}}
-{{- template "field" (field "services" "Tunnel services (optional)" (value .Services) (help "Services the token may open with `airlock tunnel open --service`, only on its connections that have a service of that name. The agent sees the names, never where a service ends.") (hint "Service names, separated by spaces."))}}
+{{- template "field" (field "services" "Tunnel services (optional)" (value .Services) (help "Services the token may open with `airlock tunnel open --service` or through the SSH endpoint, only on its connections that have a service of that name. The agent sees the names, never where a service ends.") (hint "Service names, separated by spaces."))}}
 {{- template "field" (field "tunnel_ports" "Tunnel ports (optional)" (value .TunnelPorts) (inputmode "numeric") (help "Ports the token may open tunnels to with `airlock tunnel open --token-name`, only on its connections that list the port too.") (hint "Ports, separated by spaces. Empty: no tunnels."))}}
 {{- template "field" (field "rate" "Calls per minute (optional)" (type "number") (value .Rate) (inputmode "numeric") (hint "Empty uses the gateway's default."))}}
 {{- template "field" (selectbox "expires" "Expires" .Lifetimes)}}

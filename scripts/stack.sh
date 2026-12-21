@@ -3,7 +3,7 @@
 # Keys, the vault key and tokens live in .dev/ (gitignored).
 #
 # AIRLOCK_STACK_PROJECT (default airlock-dev), AIRLOCK_STACK_PORT (8443),
-# AIRLOCK_STACK_WEB_PORT (8445)
+# AIRLOCK_STACK_WEB_PORT (8445), AIRLOCK_STACK_SSH_PORT (2222)
 # and AIRLOCK_STACK_DIR (.dev) select another stack; the integration tests use
 # them to run beside the dev stack.
 set -eu
@@ -12,6 +12,7 @@ cd "$(dirname "$0")/.."
 project="${AIRLOCK_STACK_PROJECT:-airlock-dev}"
 export AIRLOCK_STACK_PORT="${AIRLOCK_STACK_PORT:-8443}"
 export AIRLOCK_STACK_WEB_PORT="${AIRLOCK_STACK_WEB_PORT:-8445}"
+export AIRLOCK_STACK_SSH_PORT="${AIRLOCK_STACK_SSH_PORT:-2222}"
 export AIRLOCK_STACK_DIR="${AIRLOCK_STACK_DIR:-./.dev}"
 dir="$AIRLOCK_STACK_DIR"
 compose() { scripts/engine.sh compose -p "$project" "$@"; }
@@ -96,6 +97,7 @@ case "${1:-}" in
 airlock dev stack is up.
   gateway   $url   (MCP: $url/mcp)
   web GUI   http://localhost:$AIRLOCK_STACK_WEB_PORT   (password in $dir/owner.password)
+  ssh       127.0.0.1:$AIRLOCK_STACK_SSH_PORT   (tunnels)
   targets   web-1, web-2 (only reachable inside the stack)
 
 Next:

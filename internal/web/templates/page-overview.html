@@ -6,6 +6,9 @@
 {{- end}}
 {{- template "section" (section "vault" "Vault" "overview-vault" $d.Vault)}}
 {{- template "section" (section "counts" "Catalog" "overview-counts" $d)}}
+{{- with $d.SSHEndpoint}}
+{{- template "section" (section "ssh-endpoint" "SSH endpoint" "overview-ssh" .)}}
+{{- end}}
 {{- template "section" (section "blocked" "Blocked connections" "overview-blocked" $d.Breakers (count (len $d.Breakers)))}}
 {{end}}
 
@@ -26,6 +29,14 @@
   <dt><a href="/credentials">Credentials</a></dt><dd>{{.Credentials}}</dd>
   <dt><a href="/tokens">Tokens</a></dt><dd>{{.Tokens}}</dd>
 </dl>
+{{end}}
+
+{{define "overview-ssh"}}
+<dl class="facts">
+  <dt>Listens on</dt><dd><code>{{.Listen}}</code></dd>
+  <dt>Host key</dt><dd><code>{{.Fingerprint}}</code></dd>
+</dl>
+<p class="hint">Check this fingerprint the first time your SSH client connects. <a href="/security/ssh">Keys and switches</a></p>
 {{end}}
 
 {{define "overview-blocked"}}

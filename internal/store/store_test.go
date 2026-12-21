@@ -2,6 +2,9 @@ package store
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/spec"
@@ -533,6 +538,84 @@ func TestTokenTunnelPorts(t *testing.T) {
 		if _, _, err := s.CreateToken(bad); err == nil {
 			t.Fatalf("%s accepted", bad.Name)
 		}
+	}
+}
+
+func TestSSHKeys(t *testing.T) {
+	s := open(t)
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	pk, _ := ssh.NewPublicKey(pub)
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk))) + " me@laptop"
+	k, err := s.AddSSHKey("laptop", line+"\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Fingerprint != ssh.FingerprintSHA256(pk) || k.Comment != "me@laptop" || strings.Contains(k.PublicKey, "me@laptop") {
+		t.Fatalf("key = %+v", k)
+	}
+	if _, err := s.AddSSHKey("laptop", line, ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("same name: %v", err)
+	}
+	if _, err := s.AddSSHKey("again", line, ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("same key under another name: %v", err)
+	}
+	got, err := s.FindSSHKey(pk)
+	if err != nil || got.Name != "laptop" {
+		t.Fatalf("find = %+v %v", got, err)
+	}
+	// A key can be bound to an agent token, and to nothing else.
+	apub, _, _ := ed25519.GenerateKey(rand.Reader)
+	apk, _ := ssh.NewPublicKey(apub)
+	aline := string(ssh.MarshalAuthorizedKey(apk))
+	if _, err := s.AddSSHKey("bot", aline, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing token: %v", err)
+	}
+	if _, _, err := s.CreateToken(Token{Name: "own", Kind: TokenOwner}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddSSHKey("bot", aline, "own"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("owner token: %v", err)
+	}
+	if _, _, err := s.CreateToken(Token{Name: "agent", Kind: TokenAgent, Tools: Scope{All: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := s.AddSSHKey("bot", aline, "agent"); err != nil || k.Token != "agent" {
+		t.Fatalf("bound key = %+v %v", k, err)
+	}
+	if err := s.RevokeToken("agent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FindSSHKey(apk); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a bound key outlived its token: %v", err)
+	}
+	if _, err := s.FindSSHKey(pk); err != nil {
+		t.Fatalf("revoking a token removed the owner's key: %v", err)
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	opk, _ := ssh.NewPublicKey(other)
+	if _, err := s.FindSSHKey(opk); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown key: %v", err)
+	}
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	rpk, _ := ssh.NewPublicKey(&rsaKey.PublicKey)
+	for _, bad := range []string{
+		"not a key",
+		`command="ls" ` + line,
+		line + "\n" + line,
+		string(ssh.MarshalAuthorizedKey(rpk)),
+	} {
+		if _, err := s.AddSSHKey("bad", bad, ""); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%.40q accepted: %v", bad, err)
+		}
+	}
+	if keys, _ := s.ListSSHKeys(); len(keys) != 1 {
+		t.Fatalf("keys = %+v", keys)
+	}
+	if err := s.DeleteSSHKey("laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSSHKey("laptop"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete twice: %v", err)
 	}
 }
 

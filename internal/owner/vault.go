@@ -32,8 +32,22 @@ func (s *Service) VaultStatus() (wire.VaultStatus, error) {
 	return vs, nil
 }
 
+// SSHEndpointNow describes the SSH endpoint with what can change while
+// airlockd runs: the owner's switches. It
+// is nil when the endpoint is off.
+func (s *Service) SSHEndpointNow() *wire.SSHEndpointInfo {
+	if s.SSHEndpoint == nil {
+		return nil
+	}
+	e := *s.SSHEndpoint
+	// Switches that cannot be read come back all off.
+	sw, _ := s.Store.Switches()
+	e.Off, e.KeysOff = !sw.SSHEndpoint, !sw.SSHKeys
+	return &e
+}
+
 // Status summarizes the vault, the counts of each kind, the blocked
-// connections.
+// connections and the SSH endpoint.
 func (s *Service) Status() (wire.Status, error) {
 	var st wire.Status
 	var err error
@@ -63,6 +77,7 @@ func (s *Service) Status() (wire.Status, error) {
 		st.Breakers = []store.Breaker{}
 	}
 	st.Scripts, st.Connections, st.Credentials, st.Tokens = len(scripts), len(conns), len(creds), len(toks)
+	st.SSHEndpoint = s.SSHEndpointNow()
 	return st, nil
 }
 

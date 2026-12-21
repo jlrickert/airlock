@@ -74,6 +74,7 @@ func TestGrantCovers(t *testing.T) {
 		{"its service", svc, Action{Connection: "web-1", Service: "db"}, true},
 		{"another service", svc, Action{Connection: "web-1", Service: "cache"}, false},
 		{"its service's port, bare", svc, Action{Connection: "web-1", Port: 5432}, false},
+		{"a login", port, Action{Connection: "web-1", Reach: true}, false},
 	} {
 		if got := tc.g.covers(tc.act); got != tc.want {
 			t.Errorf("%s: covers = %v, want %v", tc.name, got, tc.want)

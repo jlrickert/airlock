@@ -13,6 +13,8 @@ const (
 	ToolCall    = "tool_call"
 	TunnelOpen  = "tunnel_open"
 	TunnelClose = "tunnel_close"
+	SSHLogin    = "ssh_login"
+	SSHLogout   = "ssh_logout"
 	// AuthFailed is an unknown credential presented at an endpoint.
 	AuthFailed = "auth_failed"
 )
@@ -22,6 +24,7 @@ const (
 	ViaMCP   = "mcp"   // an agent on /mcp
 	ViaAPI   = "api"   // the owner API, and the tunnels opened beside it
 	ViaWeb   = "web"   // the web GUI
+	ViaSSH   = "ssh"   // the SSH endpoint
 	ViaAdmin = "admin" // the admin socket on the gateway's own machine
 )
 
@@ -35,6 +38,7 @@ const (
 	KeyActorKind = "actor_kind" // what they are: Actor.Kind
 	KeyVia       = "via"        // how they came in
 	KeyAddr      = "addr"       // where they came from
+	KeyLogin     = "login"      // the SSH login it happened in
 	KeyTarget    = "target"     // the connection it happened on
 	KeySubject   = "subject"    // what was acted on, when not the connection
 	KeyTool      = "tool"       // the tool called
@@ -44,14 +48,17 @@ const (
 
 // Actor is who did something and how they reached airlockd.
 type Actor struct {
-	// Name is a token's name, or Owner.
+	// Name is a token's name, an SSH key's when it stands
+	// for no token, or Owner.
 	Name string
-	// Kind says what Name is: an agent, the owner.
+	// Kind says what Name is: an agent, the owner, an SSH key.
 	Kind string
 	// Via is the way in.
 	Via string
 	// Addr is the caller's address.
 	Addr string
+	// Login is the SSH login's ID, for what happens inside one.
+	Login string
 }
 
 // Event is one thing that happened, or was refused.
@@ -93,6 +100,7 @@ func (l *Log) Record(e Event) {
 	add(KeyActorKind, e.Actor.Kind)
 	add(KeyVia, e.Actor.Via)
 	add(KeyAddr, e.Actor.Addr)
+	add(KeyLogin, e.Actor.Login)
 	add(KeyTarget, e.Target)
 	add(KeySubject, e.Subject)
 	add(KeyTool, e.Tool)

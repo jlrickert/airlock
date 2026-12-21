@@ -76,6 +76,10 @@ func (s Service) Exit() string {
 	return ""
 }
 
+// reservedService reports names a client could mean as the server's own
+// loopback, which the SSH endpoint reads as a port forward.
+func reservedService(name string) bool { return name == "localhost" }
+
 func checkServices(tx *bolt.Tx, c *Connection) error {
 	if len(c.Services) == 0 {
 		c.Services = nil
@@ -86,8 +90,8 @@ func checkServices(tx *bolt.Tx, c *Connection) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Services)) {
 		svc := c.Services[name]
-		if !ServiceNameRe.MatchString(name) {
-			return invalid("service name %q must match %s", name, ServiceNameRe)
+		if !ServiceNameRe.MatchString(name) || reservedService(name) {
+			return invalid("service name %q must match %s and not be localhost", name, ServiceNameRe)
 		}
 		if len(svc.Description) > 200 || strings.ContainsAny(svc.Description, "\r\n\x00") {
 			return invalid("service %s: description must be one line of at most 200 characters", name)

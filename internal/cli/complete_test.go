@@ -81,7 +81,7 @@ func TestCompleteTunnels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tun, err := svc.Open(context.Background(), access.Principal{Actor: audit.Actor{Name: "laptop"}}, conn, tunnel.Request{Port: port})
+	tun, err := svc.Open(context.Background(), access.Principal{Actor: audit.Actor{Kind: access.KindSSHKey, Name: "laptop"}}, conn, tunnel.Request{Port: port})
 	if err != nil {
 		t.Fatal(err)
 	}

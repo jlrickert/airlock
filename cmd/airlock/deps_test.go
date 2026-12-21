@@ -23,6 +23,7 @@ func TestClientDependencies(t *testing.T) {
 		"live",
 		"owner",
 		"runner",
+		"sshd",
 		"transport",
 		"tunnel",
 		"web",

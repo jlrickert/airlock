@@ -2,10 +2,12 @@ package web
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 func TestSecurityTabs(t *testing.T) {
@@ -24,7 +26,7 @@ func TestSecurityTabs(t *testing.T) {
 	}
 	// Each tab shows only its own units.
 	body := h.do(req{method: "GET", path: "/security"}).Body.String()
-	for _, id := range []string{`id="sessions"`} {
+	for _, id := range []string{`id="ssh-keys"`, `id="sessions"`, `id="ssh-endpoint"`} {
 		if strings.Contains(body, id) {
 			t.Fatalf("the sign-in tab shows %s", id)
 		}
@@ -34,6 +36,73 @@ func TestSecurityTabs(t *testing.T) {
 		t.Fatal("a CLI tab without approvals")
 	}
 	expect(t, h.do(req{method: "GET", path: "/security/cli"}), 200, `id="passkeys"`)
+}
+
+// The SSH access tab of a gateway with an SSH endpoint.
+func TestSecuritySSHTab(t *testing.T) {
+	h := setup(t, func(c *Config) {
+		c.Owner.SSHEndpoint = &wire.SSHEndpointInfo{Listen: "0.0.0.0:2222", Fingerprint: "SHA256:hostkeyfp"}
+	})
+	h.login(testPassword)
+	w := h.do(req{method: "GET", path: "/security/ssh"})
+	expect(t, w, 200, `href="/security/ssh" id="tab-ssh" aria-current="page">SSH access`, `id="ssh-endpoint"`, `id="ssh-keys"`)
+	checkNoInline(t, "/security/ssh", w.Body.String())
+	if n := strings.Count(w.Body.String(), `aria-current="page"`); n != 2 { // the rail and one tab
+		t.Fatalf("/security/ssh: %d current links", n)
+	}
+	// A refused form shows its own tab again.
+	expect(t, h.post("/security/ssh-keys", url.Values{"name": {"laptop"}, "public_key": {"nope"}}), 422,
+		`aria-current="page">SSH access`, `id="ssh-keys"`)
+}
+
+func TestSSHEndpointSwitches(t *testing.T) {
+	// Not configured: no switches, and the handler refuses.
+	h := setup(t, nil)
+	h.login(testPassword)
+	w := h.do(req{method: "GET", path: "/security/ssh"})
+	expect(t, w, 200, "not configured", "ssh_endpoint")
+	if strings.Contains(w.Body.String(), `action="/security/ssh-endpoint"`) {
+		t.Fatal("switches shown without an endpoint")
+	}
+	expect(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"endpoint"}}), 409, "not configured")
+
+	h = setup(t, func(c *Config) {
+		c.Owner.SSHEndpoint = &wire.SSHEndpointInfo{Listen: "0.0.0.0:2222", Fingerprint: "SHA256:hostkeyfp"}
+	})
+	h.login(testPassword)
+	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, "keys", "Turn off")
+	if sw, _ := h.st.Switches(); !sw.SSHEndpoint || !sw.SSHKeys {
+		t.Fatalf("default switches = %+v", sw)
+	}
+
+	// Turning off needs no fresh sign-in.
+	h.stale()
+	seeOther(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"endpoint"}}), "/security/ssh?notice=ssh-endpoint-off")
+	if sw, _ := h.st.Switches(); sw.SSHEndpoint {
+		t.Fatal("still on")
+	}
+	expect(t, h.do(req{method: "GET", path: "/security/ssh?notice=ssh-endpoint-off"}), 200, "The SSH endpoint is off",
+		`SSH access <span class="state">off</span>`, "Turn on")
+	expect(t, h.do(req{method: "GET", path: "/"}), 200, `id="ssh-endpoint"`, "off")
+	if !h.audited("msg=switch_set", "subject=ssh_endpoint", "on=false") {
+		t.Fatalf("audit: %s", h.audit)
+	}
+
+	// Turning on does.
+	on := url.Values{"switch": {"endpoint"}, "enabled": {"on"}}
+	reauthRedirect(t, h.post("/security/ssh-endpoint", on))
+	if sw, _ := h.st.Switches(); sw.SSHEndpoint {
+		t.Fatal("turned on by a stale session")
+	}
+	h.refresh()
+	seeOther(t, h.post("/security/ssh-endpoint", on), "/security/ssh?notice=ssh-endpoint-on")
+
+	seeOther(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"keys"}}), "/security/ssh?notice=ssh-keys-off")
+	if sw, _ := h.st.Switches(); !sw.SSHEndpoint || sw.SSHKeys {
+		t.Fatalf("switches = %+v", sw)
+	}
+	expect(t, h.do(req{method: "GET", path: "/security/ssh"}), 200, "<dd>nothing</dd>")
+	expect(t, h.post("/security/ssh-endpoint", url.Values{"switch": {"door"}}), 422, "no such switch")
 }
 
 func TestConnectionFilters(t *testing.T) {

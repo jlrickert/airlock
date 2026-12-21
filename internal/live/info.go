@@ -40,3 +40,24 @@ func listed[T any](r *Registry, c Class) []T {
 
 // Tunnels lists the open tunnels, oldest first.
 func (r *Registry) Tunnels() []wire.TunnelInfo { return listed[wire.TunnelInfo](r, Tunnel) }
+
+// Logins lists the logins to the SSH endpoint, oldest first, each with
+// how much is open on it.
+func (r *Registry) Logins() []wire.LoginInfo {
+	out := listed[wire.LoginInfo](r, Login)
+	n := map[string]*wire.LoginInfo{}
+	for i := range out {
+		n[out[i].ID] = &out[i]
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for s := range r.sessions {
+		l := n[s.who.Login]
+		switch {
+		case l == nil || s.id == "":
+		case s.class == Tunnel:
+			l.Tunnels++
+		}
+	}
+	return out
+}

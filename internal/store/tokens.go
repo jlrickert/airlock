@@ -338,7 +338,8 @@ func (s *Store) ListTokens() ([]Token, error) {
 	return out, err
 }
 
-// RevokeToken deletes a token; its secret stops working at once.
+// RevokeToken deletes a token; its secret stops working at once, and SSH
+// keys bound to it are removed with it.
 func (s *Store) RevokeToken(name string) error {
 	defer s.forgetTokenUse(name)
 	return s.update(func(tx *bolt.Tx) error {
@@ -352,6 +353,18 @@ func (s *Store) RevokeToken(name string) error {
 		}
 		if err := tx.Bucket(bTokenHashes).Delete([]byte(t.hash)); err != nil {
 			return err
+		}
+		keys := tx.Bucket(bSSHKeys)
+		bound, err := listJSON[SSHKey](keys)
+		if err != nil {
+			return err
+		}
+		for _, k := range bound {
+			if k.Token == name {
+				if err := keys.Delete([]byte(k.Name)); err != nil {
+					return err
+				}
+			}
 		}
 		return tokens.Delete([]byte(name))
 	})

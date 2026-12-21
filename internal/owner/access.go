@@ -75,7 +75,8 @@ func (s *Service) RevokeGrant(who audit.Actor, id string) error {
 	return nil
 }
 
-// End ends an open tunnel.
+// End ends an open tunnel or SSH login (a login with what is open
+// in it).
 func (s *Service) End(who audit.Actor, class live.Class, id string) error {
 	if s.Live == nil {
 		return refuse(wire.CodeNotFound, "no such open %s", class)

@@ -23,6 +23,10 @@ airlock connection import --file "$tmp/connections.json" --replace
 echo "== secret PGPASSWORD on web-1 (scripts get AIRLOCK_SECRET_PGPASSWORD)"
 printf 'airlock-dev-db\n' | airlock secret set PGPASSWORD --connection web-1 --stdin
 
+echo "== ssh key dev (.dev/keys/id_ed25519) for the SSH endpoint"
+airlock sshkey delete dev >/dev/null 2>&1 || true
+airlock sshkey create dev --file /dev-state/keys/id_ed25519.pub >/dev/null
+
 echo "== agent token dev-agent (tag dev, all tools, ports 8080 and 5432, services sql and dump_app)"
 airlock token revoke dev-agent >/dev/null 2>&1 || true
 umask 077
@@ -50,6 +54,7 @@ Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell
   PGPASSWORD=airlock-dev-db psql -h 127.0.0.1 -p 15432 -U app app
   airlock tunnel open web-1 --service dump_app --stdio > app.dump    # a script service: bytes only, no password
   airlock tunnel open web-1 --service restore_copy --stdio < app.dump
+  ssh -i /dev-state/keys/id_ed25519 -p 2222 -W dump_app:1 web-1@gateway > app.dump
 
 Every script is a tool on every connection; a token picks which it may call.
 dev-agent has all tools; dev-db only the ones tagged db (db_size), on

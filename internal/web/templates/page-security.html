@@ -14,6 +14,14 @@
   (help "If you lose the authenticator app" "Lost the app? `airlockd owner reset-factors` on the gateway turns TOTP off.")
   (optIf $d.TOTP (badge "ok" "on")) (optIf (not $d.TOTP) (badge "" "off")))}}
 {{- end}}
+{{- else if eq $d.Tab "ssh"}}
+{{- template "section" (section "ssh-endpoint" "SSH endpoint" "security-endpoint" . wide
+  (help "About the SSH endpoint" "airlock's own SSH server, for `ssh -L` tunnels with plain SSH clients. The user is a connection's name. Tunnels through the `airlock` CLI do not use it and are not affected by these switches. The address and allowed networks are set in `airlockd.json` (`ssh_endpoint`).")
+  (optIf (not $d.SSHEndpoint) (badge "" "not configured")) (optIf (and $d.SSHEndpoint (not $d.SSHEndpoint.Off)) (badge "ok" "on")) (optIf (and $d.SSHEndpoint $d.SSHEndpoint.Off) (badge "" "off")))}}
+{{- if or $d.SSHEndpoint $d.SSHKeys}}
+{{- template "section" (section "ssh-keys" "SSH keys" "security-keys" . wide (count (len $d.SSHKeys))
+  (help "Keys that may log in to the SSH endpoint: the user is a connection's name. Only `localhost` ports in its tunnel ports can be forwarded."))}}
+{{- end}}
 {{- else if eq $d.Tab "cli"}}
 {{- template "section" (section "cli-approval" "CLI changes" "security-cli" .
   (optIf (and $d.CLIApproval $d.Passkeys) (badge "ok" "need a passkey")) (optIf (not (and $d.CLIApproval $d.Passkeys)) (badge "" "no approval")))}}
@@ -99,6 +107,67 @@
 <p class="actions"><a class="button" href="/security/totp">Set up TOTP</a></p>
 {{- end}}
 {{end}}
+
+{{define "security-endpoint"}}
+{{- $csrf := .CSRF}}
+{{- with .Data.SSHEndpoint}}
+<dl class="facts">
+  <dt>Listens on</dt><dd><code>{{.Listen}}</code></dd>
+  <dt>Host key</dt><dd><code>{{.Fingerprint}}</code></dd>
+  <dt>Accepts</dt><dd>{{.Accepts}}</dd>
+</dl>
+<ul class="switches">
+  <li>
+    <div>
+      <div class="titled"><h3>Endpoint</h3>{{template "help" (helpOf "switch-endpoint" "About the endpoint switch" "The port stays bound, so turning it back on needs no restart.")}}</div>
+      <p class="hint">Off refuses every SSH login and ends open SSH sessions within a few seconds.</p>
+    </div>
+    {{- template "toggle" (toggle $csrf "/security/ssh-endpoint" "endpoint" "the SSH endpoint" (not .Off))}}
+  </li>
+  <li>
+    <div>
+      <div class="titled"><h3>Registered keys</h3>{{template "help" (helpOf "switch-keys" "About registered keys" "Long-lived keys from the list below.")}}</div>
+    </div>
+    {{- template "toggle" (toggle $csrf "/security/ssh-endpoint" "keys" "registered keys" (not .KeysOff))}}
+  </li>
+</ul>
+<p class="hint">Turning something on needs a recent full sign-in.</p>
+{{- else}}
+<p>This gateway has no SSH endpoint. To get one, add <code>"ssh_endpoint": {"listen": "0.0.0.0:2222"}</code> to <code>airlockd.json</code> and restart airlockd. Tunnels through the <code>airlock</code> CLI work without it.</p>
+{{- end}}
+{{end}}
+
+{{define "security-keys"}}
+{{- $d := .Data}}
+<p class="hint">Example: <code>ssh -N -L 5432:localhost:5432 -p PORT web-1@airlock-host</code>.</p>
+{{- template "table" (table "ssh-key-row" $d.SSHKeys (cols "Name" "Acts as" "Fingerprint" "Added" "") (ctx .CSRF))}}
+<form method="post" action="/security/ssh-keys" class="stack">
+  {{- template "csrf" .CSRF}}
+  {{- template "field" (field "name" "Name" (id "ssh-key-name") (maxlength 63) (capitalize "none") (autocomplete "off") required (hint "Lower-case letters, digits, - and _, such as laptop."))}}
+  {{- template "field" (field "public_key" "Public key" (id "ssh-key-public") (rows 3) required (hint "One line from your .pub file, such as ssh-ed25519 AAAA… you@laptop. Adding a key needs a recent sign-in."))}}
+  {{- template "field" (selectbox "token" "Acts as" $d.TokenOptions (id "ssh-key-token") (blank "You: everything the endpoint serves")
+    (help "About acting as a token" "A key that acts as an agent token is held to that token's connections and tunnel ports, and goes when the token is revoked.")
+    (hint "A key an AI agent can read must act as an agent token."))}}
+  <p class="actions"><button type="submit" class="button">Add key</button></p>
+</form>
+{{end}}
+
+{{define "ssh-key-row"}}
+{{- $csrf := .Ctx}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Name">{{.Name}}{{with .Comment}} <span class="hint">{{.}}</span>{{end}}</th>
+  <td data-label="Acts as">{{if .Token}}token <a href="/tokens/{{.Token}}"><code>{{.Token}}</code></a>{{else}}<span class="state ok">you</span>{{end}}</td>
+  <td data-label="Fingerprint"><code>{{.Fingerprint}}</code></td>
+  <td data-label="Added">{{when .Created}}</td>
+  <td>
+    <button type="button" class="button quiet danger" commandfor="remove-key-{{.Name}}" command="show-modal">Remove</button>
+    {{- template "confirm" (confirm $csrf (print "remove-key-" .Name) (print "Remove " .Name "?") "/security/ssh-keys/delete" "Remove" danger (hidden "name" .Name)
+      (text "It will no longer log in to the SSH endpoint, and its open tunnels close."))}}
+  </td>
+</tr>
+{{- end}}
+{{- end}}
 
 {{define "security-cli"}}
 {{- $d := .Data}}

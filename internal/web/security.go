@@ -12,6 +12,7 @@ import (
 	"github.com/jlrickert/airlock/internal/qr"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/totp"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // enrolTimeout is how long a new TOTP secret waits to be confirmed.
@@ -96,7 +97,7 @@ type sessionRow struct {
 }
 
 type securityData struct {
-	// Tab is the open tab: signin, cli or sessions.
+	// Tab is the open tab: signin, ssh, cli or sessions.
 	Tab           string
 	Tabs          []tabItem
 	TOTP          bool
@@ -111,13 +112,28 @@ type securityData struct {
 	// Approvals says the approval setting applies; CLIApproval is whether
 	// it is on (it takes effect only while a passkey exists).
 	Approvals, CLIApproval bool
+	// SSHKeys are the owner's keys for the SSH endpoint, shown when it is
+	// on or keys exist.
+	SSHKeys []store.SSHKey
+	// AgentTokens are the tokens a new key can be bound to.
+	AgentTokens []string
+	SSHEndpoint *wire.SSHEndpointInfo
+}
+
+// TokenOptions are the agent tokens a new SSH key can act as.
+func (d securityData) TokenOptions() []option {
+	out := make([]option, len(d.AgentTokens))
+	for i, t := range d.AgentTokens {
+		out[i] = option{Value: t, Label: "Agent token " + t}
+	}
+	return out
 }
 
 // securityTabs are the Security page's tabs. A POST belongs on the tab
 // that holds its form.
 var securityTabs = tabSet{Base: "/security", Tabs: []tabDef{
-	{"signin", "Sign-in"}, {"cli", "CLI"}, {"sessions", "Sessions"},
-}, Post: map[string]string{"cli-approval": "cli"}}
+	{"signin", "Sign-in"}, {"ssh", "SSH access"}, {"cli", "CLI"}, {"sessions", "Sessions"},
+}, Post: map[string]string{"ssh-keys": "ssh", "ssh-endpoint": "ssh", "cli-approval": "cli"}}
 
 func (s *Server) securityView(r *http.Request) (view, error) {
 	v := s.newView(r, "Security", "/security")
@@ -149,6 +165,19 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 		ids[i] = k.ID
 	}
 	d.CredentialIDs = strings.Join(ids, " ")
+	if d.SSHKeys, err = s.cfg.Owner.Store.ListSSHKeys(); err != nil {
+		return v, err
+	}
+	d.SSHEndpoint = s.cfg.Owner.SSHEndpointNow()
+	toks, err := s.cfg.Owner.Store.ListTokens()
+	if err != nil {
+		return v, err
+	}
+	for _, t := range toks {
+		if t.Kind == store.TokenAgent {
+			d.AgentTokens = append(d.AgentTokens, t.Name)
+		}
+	}
 	for _, x := range all {
 		if now.Sub(x.LastSeen) > IdleTimeout || now.Sub(x.Created) > MaxAge {
 			continue
@@ -163,6 +192,11 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 		switch key {
 		case "signin":
 			t.Count = len(d.Passkeys)
+		case "ssh":
+			t.Count = len(d.SSHKeys)
+			if d.SSHEndpoint != nil && d.SSHEndpoint.Off {
+				t.State = "off"
+			}
 		case "cli":
 			return d.Approvals
 		case "sessions":

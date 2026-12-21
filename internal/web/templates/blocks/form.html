@@ -196,6 +196,23 @@
 </div>
 {{- end}}
 
+{{/* toggle: a Toggle (toggle CSRF ACTION NAME WHAT ON). A switch's state,
+     and the one button that turns it the other way. */}}
+{{define "toggle"}}
+<form method="post" action="{{.Action}}">
+  {{- template "csrf" .CSRF}}
+  <input type="hidden" name="switch" value="{{.Name}}">
+  {{- if .On}}
+  <span class="state ok">on</span>
+  <button type="submit" class="button quiet danger">Turn off<span class="visually-hidden"> {{.What}}</span></button>
+  {{- else}}
+  <input type="hidden" name="enabled" value="on">
+  <span class="state">off</span>
+  <button type="submit" class="button">Turn on<span class="visually-hidden"> {{.What}}</span></button>
+  {{- end}}
+</form>
+{{- end}}
+
 {{/* check: a list of problems, as a live check of what is typed shows
      them, or that it is valid. */}}
 {{define "check"}}

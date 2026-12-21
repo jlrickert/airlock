@@ -10,5 +10,8 @@
     "listen": "0.0.0.0:8444",
     "base_url": "http://localhost:8445",
     "allow_plain_http": true
+  },
+  "ssh_endpoint": {
+    "listen": "0.0.0.0:2222"
   }
 }

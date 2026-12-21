@@ -52,6 +52,7 @@ func TestConnectionServices(t *testing.T) {
 		"two exits":      {"x": {Port: 1, Socket: "/a"}},
 		"no exit":        {"x": {}},
 		"bad name":       {"Sql": {Port: 1}},
+		"localhost":      {"localhost": {Port: 1}},
 		"port range":     {"x": {Port: 70000}},
 		"relative":       {"x": {Socket: "run/x.sock"}},
 		"unclean":        {"x": {Socket: "/run/../x.sock"}},

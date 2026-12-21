@@ -1,6 +1,7 @@
 // Package live is the registry of what is open through airlockd right
-// now: tunnels. It holds the
-// per-connection limits, and ends whatever stops being allowed: one watcher checks every
+// now: tunnels and logins to the SSH endpoint. It holds the
+// per-connection limits, knows which tunnels belong to which
+// login, and ends whatever stops being allowed: one watcher checks every
 // open session's principal when the store changes.
 package live
 
@@ -20,6 +21,7 @@ type Class string
 // Classes.
 const (
 	Tunnel Class = "tunnel"
+	Login  Class = "login"
 )
 
 // Why a session ended, in its close record.
@@ -136,18 +138,35 @@ func (r *Registry) Check() {
 	}
 }
 
-// check ends the sessions whose principal no longer passes.
+// check ends the sessions whose principal no longer passes. Logins come
+// last, and take what is open on them along, so that a tunnel
+// records that it was revoked and not that its client went away.
 func (r *Registry) check() {
 	r.mu.Lock()
-	var open []*Session
+	var open, logins []*Session
 	for s := range r.sessions {
-		open = append(open, s)
+		if s.class == Login {
+			logins = append(logins, s)
+		} else {
+			open = append(open, s)
+		}
 	}
 	r.mu.Unlock()
 	for _, s := range open {
 		if s.ctx.Err() == nil && !s.who.Valid() {
 			s.End(ReasonRevoked)
 		}
+	}
+	for _, l := range logins {
+		if l.ctx.Err() != nil || l.who.Valid() {
+			continue
+		}
+		for _, s := range open {
+			if s.who.Login == l.who.Login {
+				s.End(ReasonRevoked)
+			}
+		}
+		l.End(ReasonRevoked)
 	}
 }
 
@@ -183,23 +202,31 @@ func (r *Registry) Active(c Class) map[string]int {
 	return out
 }
 
-// End ends the listed session of class c with this ID. It returns the session's
+// End ends the listed session of class c with this ID, and with it what
+// belongs to it: a login's tunnels. It returns the session's
 // connection, and false if there is no such session.
 func (r *Registry) End(c Class, id, reason string) (connection string, ok bool) {
 	if id == "" {
 		return "", false
 	}
 	var self *Session
+	var theirs []*Session
 	r.mu.Lock()
 	for s := range r.sessions {
 		switch {
 		case s.id == id && s.class == c:
 			self = s
+		case s.who.Parent() == id:
+			theirs = append(theirs, s)
 		}
 	}
 	r.mu.Unlock()
 	if self == nil {
 		return "", false
+	}
+	// What belongs to it first, so each records why it ended.
+	for _, s := range theirs {
+		s.End(reason)
 	}
 	self.End(reason)
 	return self.conn, true
@@ -235,7 +262,7 @@ func (r *Registry) Close(ctx context.Context) error {
 	}
 }
 
-// Session is one live tunnel.
+// Session is one live tunnel or login.
 type Session struct {
 	r      *Registry
 	class  Class
@@ -257,7 +284,7 @@ type ended string
 func (e ended) Error() string { return string(e) }
 
 // Open lists the session under id from now on. info returns its entry in
-// the owner's lists: a TunnelInfo.
+// the owner's lists: a TunnelInfo or a LoginInfo.
 func (s *Session) Open(id string, info func() any) {
 	s.r.mu.Lock()
 	s.id, s.opened, s.info = id, time.Now(), info

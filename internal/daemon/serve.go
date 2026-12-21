@@ -23,6 +23,7 @@ import (
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/sshd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
 	"github.com/jlrickert/airlock/internal/transport/sshtransport"
@@ -41,6 +42,8 @@ type Options struct {
 	Ready func(addr string)
 	// WebReady, if set, receives the GUI's bound address once listening.
 	WebReady func(addr string)
+	// SSHReady, if set, receives the SSH endpoint's bound address.
+	SSHReady func(addr string)
 	// Transport reaches servers; nil is SSH. FetchHostKey reads a
 	// server's host key for pinning; nil reads it over SSH.
 	Transport    transport.Transport
@@ -84,9 +87,10 @@ type airlockd struct {
 	tunnels   *tunnel.Service
 	gw        *gateway.Gateway
 	own       *owner.Service
-	// api serves /api/v1 and /mcp, and tunnels; gui is nil
-	// when the web GUI is off.
+	// api serves /api/v1 and /mcp, and tunnels; ssh and gui are nil
+	// when the SSH endpoint or the web GUI is off.
 	api http.Handler
+	ssh *sshd.Server
 	gui *web.Server
 
 	// closers run in reverse when airlockd stops.
@@ -226,6 +230,17 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Access: d.authority, Live: d.sessions,
 		Tunnels: d.tunnels, Audit: events}
 
+	// The SSH endpoint: forwarding-only, for people with registered keys.
+	if e := cfg.SSHEndpoint; e != nil {
+		signer, err := sshd.HostKey(cfg.SSHHostKeyPath())
+		if err != nil {
+			return d, fmt.Errorf("ssh endpoint host key: %w", err)
+		}
+		d.ssh = sshd.New(sshd.Config{Store: st, Access: d.authority, Live: d.sessions, Tunnels: d.tunnels, HostKey: signer,
+			AllowedCIDRs: prefixes(e.AllowedCIDRs), Log: log, Audit: events})
+		d.own.SSHEndpoint = &wire.SSHEndpointInfo{Listen: e.Listen, Fingerprint: d.ssh.Fingerprint()}
+	}
+
 	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log, Devices: d.devices, Approvals: d.changes}
 	if cfg.Web != nil {
 		apiSrv.WebURL = strings.TrimRight(cfg.Web.BaseURL, "/")
@@ -265,11 +280,11 @@ func (d *airlockd) close() {
 
 // listeners is what run listens on; each is nil when its part is off.
 type listeners struct {
-	api, admin, web net.Listener
+	api, admin, ssh, web net.Listener
 }
 
 func (l *listeners) close() {
-	for _, ln := range []net.Listener{l.api, l.admin, l.web} {
+	for _, ln := range []net.Listener{l.api, l.admin, l.ssh, l.web} {
 		if ln != nil {
 			_ = ln.Close()
 		}
@@ -289,6 +304,11 @@ func (d *airlockd) listen(ctx context.Context) (*listeners, error) {
 		return nil, err
 	}
 	var err error
+	if d.ssh != nil {
+		if l.ssh, err = lc.Listen(ctx, "tcp", cfg.SSHEndpoint.Listen); err != nil {
+			return fail("ssh endpoint", err)
+		}
+	}
 	if l.api, err = lc.Listen(ctx, "tcp", cfg.API.Listen); err != nil {
 		return fail("", err)
 	}
@@ -361,6 +381,17 @@ func (d *airlockd) run(ctx context.Context) error {
 	}
 	go serve(srv, l.api, cfg.API.TLS != nil)
 	go serve(admSrv, l.admin, false)
+	if d.ssh != nil {
+		go func() {
+			if err := d.ssh.Serve(l.ssh); err != nil {
+				errc <- fmt.Errorf("ssh endpoint: %w", err)
+			}
+		}()
+		log.Info("ssh endpoint listening", "addr", l.ssh.Addr().String(), "fingerprint", d.ssh.Fingerprint())
+		if opts.SSHReady != nil {
+			opts.SSHReady(l.ssh.Addr().String())
+		}
+	}
 	log.Info("airlockd listening", "addr", l.api.Addr().String(), "tls", cfg.API.TLS != nil, "version", opts.Version)
 	if opts.Ready != nil {
 		opts.Ready(l.api.Addr().String())
@@ -386,6 +417,10 @@ func (d *airlockd) run(ctx context.Context) error {
 	defer cancel()
 	_ = d.sessions.Close(sctx)
 	_ = d.changes.Close(sctx)
+	if d.ssh != nil {
+		_ = l.ssh.Close()
+		d.ssh.Close()
+	}
 	for _, s := range []*http.Server{srv, admSrv, webSrv} {
 		if s != nil {
 			_ = s.Shutdown(sctx)

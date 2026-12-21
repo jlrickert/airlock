@@ -43,6 +43,8 @@ type Service struct {
 	// Tunnels hold their limits; nil turns tunnels
 	// off.
 	Tunnels *tunnel.Service
+	// SSHEndpoint describes the SSH endpoint; nil when it is off.
+	SSHEndpoint *wire.SSHEndpointInfo
 	// Audit receives one record per change; nil drops them.
 	Audit *audit.Log
 	// Limit slows wrong vault secrets; nil makes one.

@@ -62,3 +62,24 @@ func (s *Server) endTunnel(w http.ResponseWriter, r *http.Request) error {
 	}
 	return noContent(w)
 }
+
+var errNoLogins = &httpError{status: http.StatusNotFound, body: wire.Error{Code: wire.CodeNotFound,
+	Message: "the SSH endpoint is not enabled on this gateway"}}
+
+func (s *Server) listSSHLogins(w http.ResponseWriter, _ *http.Request) error {
+	if s.Owner.Live == nil {
+		return errNoLogins
+	}
+	return ok(w, wire.SSHLoginStatus{Logins: s.Owner.Live.Logins()})
+}
+
+// endSSHLogin closes a login to the SSH endpoint with the tunnels open on it. It only takes access away, so it needs no approval.
+func (s *Server) endSSHLogin(w http.ResponseWriter, r *http.Request) error {
+	if s.Owner.Live == nil {
+		return errNoLogins
+	}
+	if err := s.Owner.End(who(r), live.Login, r.PathValue("id")); err != nil {
+		return err
+	}
+	return noContent(w)
+}

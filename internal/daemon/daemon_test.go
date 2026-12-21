@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/jlrickert/airlock/internal/vault"
 	"github.com/jlrickert/airlock/internal/wire"
@@ -47,6 +50,8 @@ func TestParseConfig(t *testing.T) {
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com", "allowed_cidrs": ["nope"]`),
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"per_connection": -1}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"idle_timeout": "-1s"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": "2222"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "allowed_cidrs": ["x"]}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 33}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": -1}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "25h"}}`,
@@ -106,7 +111,8 @@ func TestEndToEnd(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	cfgPath := filepath.Join(dir, "c.json")
 	cfg := fmt.Sprintf(`{"state_dir": %q, "api": {"listen": "127.0.0.1:0"}, "audit_log": %q,
-		"web": {"listen": "127.0.0.1:0", "base_url": "http://localhost:8444"}}`, filepath.Join(dir, "s"), filepath.Join(dir, "audit.jsonl"))
+		"web": {"listen": "127.0.0.1:0", "base_url": "http://localhost:8444"},
+		"ssh_endpoint": {"listen": "127.0.0.1:0"}}`, filepath.Join(dir, "s"), filepath.Join(dir, "audit.jsonl"))
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -165,11 +171,13 @@ func TestEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan string, 1)
 	webc := make(chan string, 1)
+	sshc := make(chan string, 1)
 	done := make(chan error, 1)
 	var logs bytes.Buffer
 	go func() {
 		done <- Serve(ctx, c, Options{Version: "test", Stderr: &lockedWriter{w: &logs},
-			Ready: func(a string) { addrc <- a }, WebReady: func(a string) { webc <- a }})
+			Ready: func(a string) { addrc <- a }, WebReady: func(a string) { webc <- a },
+			SSHReady: func(a string) { sshc <- a }})
 	}()
 	var addr string
 	select {
@@ -209,6 +217,33 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if code, _ := get("/tunnel/web-1?port=5432", owner); code != http.StatusUpgradeRequired {
 		t.Fatalf("tunnel endpoint without upgrade: %d", code)
+	}
+	// The SSH endpoint is up with a host key made on first start, and
+	// status shows its fingerprint.
+	sshAddr := <-sshc
+	hk, err := os.ReadFile(c.SSHHostKeyPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(c.SSHHostKeyPath()); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("host key mode %v", fi.Mode().Perm())
+	}
+	signer, err := ssh.ParsePrivateKey(hk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, body := get("/api/v1/status", owner); !strings.Contains(string(body), ssh.FingerprintSHA256(signer.PublicKey())) {
+		t.Fatalf("status lacks the ssh endpoint: %s", body)
+	}
+	if nc, err := net.Dial("tcp", sshAddr); err != nil {
+		t.Fatalf("ssh endpoint: %v", err)
+	} else {
+		banner := make([]byte, 15)
+		_, _ = io.ReadFull(nc, banner)
+		nc.Close()
+		if string(banner) != "SSH-2.0-airlock" {
+			t.Fatalf("ssh banner %q", banner)
+		}
 	}
 	code, body := get("/api/v1/status", owner)
 	var st wire.Status

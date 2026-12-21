@@ -83,6 +83,73 @@ func testWebSignIn(t *testing.T) {
 	}
 }
 
+// testGUISwitches turns airlockd's SSH endpoint off and on from the GUI and
+// checks that plain ssh is refused in between.
+func testGUISwitches(t *testing.T) {
+	web := signInWeb(t)
+	status, page := web.send("GET", "/security/ssh", nil)
+	if status != 200 || !strings.Contains(page, "SSH endpoint") {
+		t.Fatalf("ssh tab: %d\n%.2000s", status, page)
+	}
+	m := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page)
+	if m == nil {
+		t.Fatal("no CSRF token on the SSH tab")
+	}
+	flip := func(sw string, on bool) {
+		t.Helper()
+		form := url.Values{"csrf": {m[1]}, "switch": {sw}}
+		want := "/security/ssh?notice=ssh-" + sw + "-off"
+		if on {
+			form.Set("enabled", "on")
+			want = "/security/ssh?notice=ssh-" + sw + "-on"
+		}
+		req, _ := http.NewRequest("POST", webURL+"/security/ssh-endpoint", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", webOrigin)
+		req.AddCookie(web.cookie)
+		resp, err := web.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != want {
+			t.Fatalf("switch %s on=%v: %d to %q, want %q", sw, on, resp.StatusCode, resp.Header.Get("Location"), want)
+		}
+	}
+	// One login attempt with a key registered for it; prints "login ok" or
+	// "login refused".
+	try := func() string {
+		t.Helper()
+		return compose(t, "run", "--rm", "-T", "client", "sh", "-c", `set -eu
+ssh-keygen -q -t ed25519 -N '' -C switch -f /tmp/k
+airlock sshkey create switch --file /tmp/k.pub >/dev/null
+trap 'airlock sshkey delete switch >/dev/null' EXIT
+ssh-keyscan -p 2222 -t ed25519 gateway 2>/dev/null > /tmp/kh || true
+opts="-p 2222 -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=no -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10"
+if printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | ssh $opts -i /tmp/k -W localhost:8080 web-1@gateway 2>&1 | grep -q 'hello from web-1'; then echo "login ok"; else echo "login refused"; fi
+airlock status
+`)
+	}
+	if out := try(); !strings.Contains(out, "login ok") {
+		t.Fatalf("endpoint on:\n%s", out)
+	}
+	for _, sw := range []string{"endpoint", "keys"} {
+		flip(sw, false)
+		out := try()
+		flip(sw, true)
+		if !strings.Contains(out, "login refused") {
+			t.Fatalf("%s off, yet a key logged in:\n%s", sw, out)
+		}
+		want := map[string]string{"endpoint": ", off", "keys": "nothing"}[sw]
+		if !strings.Contains(out, want) {
+			t.Errorf("%s off: status lacks %q:\n%s", sw, want, out)
+		}
+	}
+	if out := try(); !strings.Contains(out, "login ok") {
+		t.Fatalf("endpoint back on without a restart:\n%s", out)
+	}
+}
+
 // testConnectionFilters checks that the GUI's connection list filters by
 // tag and words.
 func testConnectionFilters(t *testing.T) {

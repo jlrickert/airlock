@@ -91,7 +91,7 @@ There are two kinds of credentials, and they must never mix:
 | | Agent token (`alk_…`) | Owner credentials |
 |---|---|---|
 | What it is | `airlock token create` or the GUI's Tokens page | GUI sign-in, `airlock login` CLI session (`alc_…`), `airlockd owner token` (`alo_…`) |
-| What it reaches | `/mcp`, limited to the token's connections and tools; `/tunnel` only for the token's tunnel ports | `/api` and the GUI: scripts, connections, credentials, tokens, vault; tunnels through an approved grant |
+| What it reaches | `/mcp`, limited to the token's connections and tools; `/tunnel` only for the token's tunnel ports and services; the SSH endpoint with a key bound to the token, under the same limits | `/api` and the GUI: scripts, connections, credentials, tokens, vault; tunnels through an approved grant |
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
 Anything running as the same OS user as an agent can read what that user can.
@@ -170,6 +170,7 @@ a new secret.
 | `log_level` | `debug`, `info`, `warn` or `error`. |
 | `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
+| `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels; see [SSH endpoint](#ssh-endpoint). Off without it. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
@@ -235,7 +236,7 @@ also tells the browser's password manager to forget it, where the browser
 supports that.
 
 Security is split into tabs, each with its own address: Sign-in
-(`/security`), CLI (`/security/cli`) and
+(`/security`), SSH access (`/security/ssh`), CLI (`/security/cli`) and
 Sessions (`/security/sessions`).
 
 The other pages do what the CLI does:
@@ -293,7 +294,8 @@ The other pages do what the CLI does:
   every row is listed and the switch and buttons are not offered. A live
   "Reaches now" summary says what the choice reaches, why, and what deny
   removed, naming the first 10 of each list with the rest folded under
-  "and N more". Last use (time, address and way in: MCP, tunnel) is kept in memory only, so it starts empty when airlockd restarts.
+  "and N more". Last use (time, address and way in: MCP, tunnel or
+  SSH) is kept in memory only, so it starts empty when airlockd restarts.
 - **Run** (from a script, built-in or connection page): a form built from the
   tool's parameters, with a dry run where the tool has one. It goes through
   the agents' call path and shows what came back: the state and exit code,
@@ -342,6 +344,7 @@ for one first:
 - creating or updating tokens;
 - importing connections;
 - pinning a new host key;
+- turning the SSH endpoint, or one of its two ways of logging in, back on;
 - approving a CLI login.
 
 `airlockd owner set-password` on the gateway cannot re-encrypt the TOTP key,
@@ -417,7 +420,7 @@ airlock completion fish > ~/.config/fish/completions/airlock.fish
 
 Tab completes commands and flags. Once you're logged in, it also completes
 names from the gateway: connections, scripts, built-ins, credentials
-and tokens, and also tunnels (for example `airlock connection show <TAB>`, or
+and tokens, and also SSH keys and tunnels (for example `airlock connection show <TAB>`, or
 `airlock tool run uptime --connection <TAB>`). These lookups are reads, so
 they never wait for an approval. Not logged in, or the server is unreachable,
 and you get no names, without an error. `airlock use`, `airlock token forget`
@@ -976,6 +979,9 @@ pg_dump -h 127.0.0.1 -p 15432 -Fd -j 4 -f app.dump app
 - `pg_dump` and `pg_restore` make many small round trips of their own (catalog
   queries, one connection per `-j` job), so over a long link they gain less
   than a plain `COPY`. Parallel jobs (`-Fd -j 4`) still add up.
+- For a far link, use the HTTPS way in (`airlock tunnel open`). Through the
+  [SSH endpoint](#ssh-endpoint), the leg from the client to airlockd is a
+  single SSH channel with its 2 MiB window, whatever airlockd does behind it.
 - A reverse proxy in front of airlockd must pass HTTP/1.1 upgrades (in nginx:
   `proxy_http_version 1.1` with the `Upgrade` and `Connection` headers), and
   its own timeouts must be longer than `idle_timeout`.
@@ -986,15 +992,19 @@ and why it ended.
 
 **Three words** for where things happen, used below:
 
-- **Way in:** how a client reaches airlock: `airlock tunnel open` over HTTPS.
+- **Way in:** how a client reaches airlock: `airlock tunnel open` over HTTPS, or
+  the [SSH endpoint](#ssh-endpoint) (one address for every connection).
 - **Entry:** where the client hands over its bytes: a **local port** on its own
   machine, or **direct**, with no listener at all (a program holding the
-  stream itself: `--stdio`).
+  stream itself: `--stdio`, a database client's SSH tab, `ssh -W`).
 - **Exit:** where the bytes come out on the server: a listed loopback port or
   one of the connection's [services](#tunnel-services). Never anywhere else.
 
 `airlock tunnel open` says where it takes the bytes in; it is only shown,
-never used for access.
+never used for access. An SSH client does not say, so airlock goes by the
+origin port it sends with each forward: none (0, as Go's SSH library sends)
+or 65535 (what OpenSSH sends for `ssh -W`) means direct; any other is a
+local port.
 
 Ending and revoking need no approval, since they only take access away. From
 the CLI:
@@ -1072,7 +1082,21 @@ airlock tunnel open db-1 --service dump_app --stdio > app.dump
 airlock tunnel open db-2 --service restore_app --stdio < app.dump
 ```
 
-A port service can also be opened by its number (`--port 5432`) by anyone allowed the service, for clients that only know
+Through the [SSH endpoint](#ssh-endpoint) the service name is the destination
+host, with any port number:
+
+```sh
+ssh -N -L 15432:sql:1 -p 2222 db-1@airlock.example.com
+ssh -p 2222 -W dump_app:1 db-1@airlock.example.com > app.dump
+```
+
+In Navicat or DBeaver, the SSH tab is the endpoint as before and the database
+host is `sql` in place of `localhost`. A tool that takes an SSH jump host and a
+database host (siphon, for one) needs no change: the database host is the
+service name.
+
+A port service can also be opened by its number (`--port 5432`,
+`localhost:5432`) by anyone allowed the service, for clients that only know
 ports.
 
 **A database copy with no password on the AI's side.** The scripts read the
@@ -1091,8 +1115,91 @@ That token cannot open a SQL session or reach any other port.
 **When a script fails.** If a stream script exits non-zero, airlockd breaks the
 client's connection instead of closing it, so `airlock tunnel open` ends with
 an error and a cut-off dump is not taken for a whole one; the `tunnel_close`
-audit record has the exit code and the end of the script's stderr. Not built: filtering inside a protocol, such as read-only SQL. Give the
+audit record has the exit code and the end of the script's stderr. Over the
+SSH endpoint the protocol has no way to say this to a forwarded connection:
+there a failed script looks like a normal end, so check the result (a
+restore's own exit status, a dump's size or `pg_restore --list`) or use the
+CLI. Not built: filtering inside a protocol, such as read-only SQL. Give the
 service's users a database role that can only do what you mean to allow.
+
+### SSH endpoint
+
+For people and tools that speak SSH, such as Navicat, DBeaver, siphon or plain
+`ssh`, airlockd can run an SSH server on its own listener. It is **one
+address for every connection**: the SSH user picks the connection, and the
+destination must be one of its tunnel ports on `localhost` or one of its
+services by name. It forwards ports:
+
+```json
+"ssh_endpoint": {"listen": "0.0.0.0:2222", "allowed_cidrs": ["192.0.2.0/24"]}
+```
+
+The port is `listen` here; it is bound at start, so changing it means editing
+the file and restarting (the GUI switches below turn the endpoint off and on
+without that). Its host key is made on first start in `state_dir/ssh_host_ed25519_key` (mode
+0600, outside the vault so the endpoint works while it is sealed).
+`airlock status` and the GUI overview show its fingerprint; check it the first
+time you connect.
+
+**Turning it off and on.** Security → SSH access in the GUI has two
+switches: the endpoint as a whole and logins with registered keys. Off takes effect at once: new logins are refused, and open
+SSH sessions and tunnels through the endpoint end within seconds. The port
+stays bound, so turning it back on needs no restart; turning something on
+needs a recent full sign-in, turning it off does not. Both are audited. There
+is no CLI command for these switches; `airlock status`
+reports what the endpoint accepts when it is not everything. Tunnels through the `airlock` CLI go over HTTPS and are not affected.
+
+Register your own public key.
+Adding a key is an owner change, so with approval
+on it waits for your passkey; in the GUI it is on the Security page and needs a
+recent sign-in.
+
+```sh
+airlock sshkey create laptop --file ~/.ssh/id_ed25519.pub
+airlock sshkey list
+```
+
+Log in with the connection's name as the user. Only `localhost` ports in that
+connection's tunnel ports can be forwarded, and its
+[services](#tunnel-services) by name (`-L 15432:sql:1`):
+
+```sh
+ssh -N -L 15432:localhost:5432 -p 2222 db-1@airlock.example.com
+psql "host=127.0.0.1 port=15432 user=app dbname=app"
+
+# or with no local port at all:
+ssh -o ProxyCommand="ssh -p 2222 -W localhost:%p db-1@airlock.example.com" …
+```
+
+In Navicat, set the SSH tab to `airlock.example.com`, port 2222, user `db-1` and
+your key, and the General tab to `localhost:5432` with the database's own login.
+
+A connection with no tunnel ports and no services cannot be logged in to
+at all. There is
+never agent forwarding, X11, remote
+forwarding (`-R`) or a subsystem; other destinations and ports are refused. Five failed logins
+from one address (one /64 for IPv6) lock it out for ten minutes. Logins and tunnels are audited
+like HTTPS tunnels, under the key's name. Removing a key ends its sessions and
+open tunnels within 15 seconds. Any open tunnel also ends when what allowed it goes:
+the port or service leaves the connection, or the token is revoked or
+loses the connection, the port, the service or the client's address.
+
+**Keys for an agent.** A key registered as above is *yours*: it reaches
+everything the endpoint serves, so never register one an agent can read. If
+an agent should use plain `ssh` (rather than the `airlock` CLI with a
+saved token), register its key bound to an agent token:
+
+```sh
+airlock sshkey create claude-vm --file claude-vm.pub --token claude-ops
+```
+
+That key acts as the token and is held to its scope: only the token's
+connections, only the tunnel ports and services the token lists, only from the token's
+`--cidr` addresses and until it expires. Its logins and tunnels are audited
+under the token's name. Narrowing the token ends what it no
+longer allows within seconds; `airlock token revoke` removes its keys with
+it. So an agent has the same permissions whether you hand it a key or the
+CLI with a token: the token decides.
 
 ## Runner modes
 
@@ -1148,7 +1255,7 @@ When a server rejects airlock's login, the connection is blocked for
 ### Audit
 
 Everything airlockd does for someone writes one JSON record to `audit_log`:
-tool calls, tunnels, sign-ins, approvals, and
+tool calls, tunnels, SSH logins and logouts, sign-ins, approvals, and
 every owner change, whether it came from the API, the web GUI or the admin
 socket. A record's `msg` is its type (`tool_call`, `tunnel_open`,
 `connection_update`, `token_revoke`, `web_signin`, …), and every record uses
@@ -1156,8 +1263,9 @@ the same keys:
 
 | Key | Meaning |
 | --- | --- |
-| `actor`, `actor_kind` | Who did it (a token name, or `owner`) and what they are. |
-| `via`, `addr` | How they came in (`mcp`, `api`, `web`, `admin`) and from where. |
+| `actor`, `actor_kind` | Who did it (a token name, an SSH key, or `owner`) and what they are. |
+| `via`, `addr` | How they came in (`mcp`, `api`, `web`, `ssh`, `admin`) and from where. |
+| `login` | The SSH login it happened in, for a tunnel. |
 | `target` | The connection it happened on. |
 | `subject` | What was acted on when that is not the connection: a script, token, secret, switch. |
 | `tool` | The tool called. |
@@ -1234,7 +1342,7 @@ mise run stack         # build and start; bare (empty database)
 mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # connections web-1, web-2 (ephemeral runner),
                        # web-2-bare (no runner), web-1-pw,
-                       # agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app) and agent token dev-db (web-1, tools tagged db)
+                       # SSH key dev, agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app) and agent token dev-db (web-1, tools tagged db)
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner (tab completion on);
                        # `mise run shell` is the same
 mise run shell:agent   # shell with only the dev-agent token: what an agent gets
@@ -1247,6 +1355,7 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 |---|---|---|
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
 | web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
+| SSH endpoint | `127.0.0.1:2222` | tunnels; the seed registers `.dev/keys/id_ed25519` as key `dev` |
 | web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). |
 
 Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
@@ -1298,13 +1407,14 @@ mise run itest         # builds, then runs ./itest against its own stack
 ```
 
 The tests start a separate stack (project `airlock-itest` on
-`127.0.0.1:18443` and `18444`, state in `.itest/`), so the dev stack keeps running. They
+`127.0.0.1:18443`, `18444` and `18422`, state in `.itest/`), so the dev stack keeps running. They
 cover tools end to end (all three runner modes, password logins, fan-out, built-ins),
 big output (`read_output` pages and the resource compared by SHA-256, another token refused) and `find`/`grep` paging,
 live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
-GUI sign-in and sign-out, CLI login and `mcp headers`, tunnels over HTTPS (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
-PostgreSQL `pg_dump`/`pg_restore` through tunnels, compared row for row,
+GUI sign-in and sign-out, CLI login and `mcp headers`, tunnels over HTTPS and the SSH
+endpoint (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
+PostgreSQL `pg_dump`/`pg_restore` through tunnels, over HTTPS and through the SSH endpoint, compared row for row,
 striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing

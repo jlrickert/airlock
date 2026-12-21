@@ -16,11 +16,21 @@ type Switches struct {
 	// CLIApproval holds changes made with owner tokens and CLI sessions
 	// for the owner's passkey, whenever a passkey exists.
 	CLIApproval bool `json:"cli_approval"`
+	// SSHEndpoint is airlock's own SSH endpoint: off refuses every login.
+	// SSHKeys admits registered keys to it.
+	SSHEndpoint bool `json:"ssh_endpoint"`
+	SSHKeys     bool `json:"ssh_keys"`
+}
+
+// AdmitsSSH reports whether a login to the SSH endpoint
+// by registered key is allowed.
+func (w Switches) AdmitsSSH() bool {
+	return w.SSHEndpoint && w.SSHKeys
 }
 
 func getSwitches(tx *bolt.Tx) (Switches, error) {
 	// A switch missing from the record is on.
-	w := Switches{CLIApproval: true}
+	w := Switches{CLIApproval: true, SSHEndpoint: true, SSHKeys: true}
 	if data := tx.Bucket(bMeta).Get(keySwitches); data != nil {
 		if err := json.Unmarshal(data, &w); err != nil {
 			return Switches{}, fmt.Errorf("decode switches: %w", err)

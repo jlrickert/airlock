@@ -22,9 +22,9 @@ func secretOf(t *testing.T, out string) string {
 
 // testServices uses web-1's named tunnel services from the client
 // container. A token with only dump_app copies a database (a pg_dump
-// stream through airlock tunnel open) without ever
+// stream through airlock tunnel open and through ssh -W) without ever
 // holding the database password, and is refused everything else. A token
-// with sql and pg reaches PostgreSQL by name.
+// with sql and pg reaches PostgreSQL by name through both ways in.
 func testServices(t *testing.T) {
 	onTarget(t, "web-1", `set -eu
 psql() { runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q "$@"; }
@@ -46,6 +46,12 @@ export PGPASSWORD=airlock-dev-db PGHOST=127.0.0.1 PGUSER=app PGCONNECT_TIMEOUT=1
 q="select count(*) || ' ' || md5(string_agg(md5(pad), '' order by id)) from svc"
 printf '%s\n' "$DUMP" | airlock token save dump --server http://gateway:8443 --token-stdin
 printf '%s\n' "$SQL" | airlock token save sql --server http://gateway:8443 --token-stdin
+ssh-keygen -q -t ed25519 -N '' -C itest-dump -f /tmp/kd
+ssh-keygen -q -t ed25519 -N '' -C itest-sql -f /tmp/ks
+airlock sshkey create itest-svc-dump --file /tmp/kd.pub --token itest-dump
+airlock sshkey create itest-svc-sql --file /tmp/ks.pub --token itest-sql
+ssh-keyscan -p 2222 -t ed25519 gateway 2>/dev/null > /tmp/kh
+opts="-p 2222 -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes"
 
 echo "== what the dump token is told"
 airlock target list --token-name dump --json > /tmp/targets
@@ -63,9 +69,19 @@ echo "source $(psql -p 15440 -tA -d app -c "$q")"
 echo "cli copy $(psql -p 15440 -tA -d app_copy -c "$q")"
 psql -p 15440 -q -d app_copy -c "drop table svc"
 
+echo "== dump through the SSH endpoint, by service name"
+ssh $opts -i /tmp/kd -W dump_app:1 web-1@gateway </dev/null > /tmp/ssh.dump
+echo "ssh dump magic $(head -c 5 /tmp/ssh.dump)"
+airlock tunnel open web-1 --service restore_copy --stdio < /tmp/ssh.dump
+echo "ssh copy $(psql -p 15440 -tA -d app_copy -c "$q")"
 kill $pid; wait $pid || true
 
-echo "== the socket service"
+echo "== sql by name through the SSH endpoint, and the socket service"
+ssh $opts -i /tmp/ks -N -L 15441:sql:1 web-1@gateway &
+pid=$!
+i=0; until pg_isready -q -p 15441 || [ $i -ge 100 ]; do sleep 0.1; i=$((i+1)); done
+echo "ssh sql $(psql -p 15441 -tA -d app -c "select count(*) from svc")"
+kill $pid; wait $pid 2>/dev/null || true
 airlock tunnel open web-1 --service pg --token-name sql --listen 127.0.0.1:15442 >/tmp/addr3 2>/dev/null &
 pid=$!
 i=0; until [ -s /tmp/addr3 ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i+1)); done
@@ -80,8 +96,14 @@ no() { what=$1; shift; if "$@" </dev/null >/tmp/o 2>&1; then echo "REFUSAL FAILE
 no "sql" airlock tunnel open web-1 --service sql --stdio --token-name dump
 no "restore_copy" airlock tunnel open web-1 --service restore_copy --stdio --token-name dump
 no "port 5432" airlock tunnel open web-1 --port 5432 --stdio --token-name dump
+no "ssh sql" ssh $opts -i /tmp/kd -W sql:1 web-1@gateway
+no "ssh port" ssh $opts -i /tmp/kd -W localhost:5432 web-1@gateway
+no "ssh shell" ssh $opts -i /tmp/kd web-1@gateway true
+no "ssh other connection" ssh $opts -i /tmp/kd -W dump_app:1 web-2@gateway
 no "sql token dumps" airlock tunnel open web-1 --service dump_app --stdio --token-name sql
 
+airlock sshkey delete itest-svc-dump
+airlock sshkey delete itest-svc-sql
 airlock token forget dump
 airlock token forget sql
 echo done
@@ -91,7 +113,8 @@ echo done
 	if src == nil || !strings.Contains(out, "\ndone") {
 		t.Fatalf("no source checksum:\n%s", out)
 	}
-	for _, w := range []string{"cli copy " + src[1] + "\n", "cli dump magic PGDMP", "socket 20000\n"} {
+	for _, w := range []string{"cli copy " + src[1] + "\n", "ssh copy " + src[1] + "\n", "cli dump magic PGDMP", "ssh dump magic PGDMP",
+		"ssh sql 20000\n", "socket 20000\n"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("missing %q in:\n%s", w, out)
 		}

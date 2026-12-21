@@ -10,6 +10,8 @@ type Status struct {
 	Credentials int             `json:"credentials"`
 	Tokens      int             `json:"tokens"`
 	Breakers    []store.Breaker `json:"breakers"`
+	// SSHEndpoint is the tunnel SSH endpoint, when it is on.
+	SSHEndpoint *SSHEndpointInfo `json:"ssh_endpoint,omitempty"`
 }
 
 // VaultStatus says whether the vault exists and is unlocked.
