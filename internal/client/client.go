@@ -162,3 +162,32 @@ func Path(segs ...string) string {
 	}
 	return sb.String()
 }
+
+// Stream sends a GET and returns the response body for the caller to read
+// and close. It never waits for approval (reads need none).
+func (c *Client) Stream(ctx context.Context, path string, h http.Header) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+wire.Prefix+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range h {
+		req.Header[k] = v
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		var e struct {
+			Error wire.Error `json:"error"`
+		}
+		if json.Unmarshal(data, &e) == nil && e.Error.Code != "" {
+			return nil, &Error{Status: resp.StatusCode, Code: e.Error.Code, Message: e.Error.Message}
+		}
+		return nil, &Error{Status: resp.StatusCode, Code: "http", Message: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+	}
+	return resp.Body, nil
+}

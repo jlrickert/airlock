@@ -70,7 +70,7 @@ type Event struct {
 	// Target is the connection it happened on.
 	Target string
 	// Subject is what was acted on when that is not the connection: a
-	// script, a token.
+	// script, a token, a recording.
 	Subject string
 	// Tool is the tool called.
 	Tool string

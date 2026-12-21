@@ -3,9 +3,21 @@
 package itest
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
+
+// recordings lists transcripts, newest first.
+func recordings(t *testing.T, args ...string) []map[string]any {
+	t.Helper()
+	out := cli(t, append([]string{"recording", "list", "--json", "--limit", "200"}, args...)...)
+	var l []map[string]any
+	if err := json.Unmarshal([]byte(out), &l); err != nil {
+		t.Fatalf("recording list: %v\n%s", err, out)
+	}
+	return l
+}
 
 // testShells opens shells on web-1 (the one fixture connection that allows
 // them) every way airlock offers: airlock shell over HTTPS as the owner and as
@@ -56,6 +68,26 @@ echo done
 	}
 
 	// Every session left a transcript, 0600 in a 0700 tree.
+	recs := recordings(t, "--connection", "web-1")
+	find := func(kind, who, command string) string {
+		for _, r := range recs {
+			c, _ := r["command"].(string)
+			if r["kind"] == kind && r["who"] == who && strings.Contains(c, command) {
+				return r["id"].(string)
+			}
+		}
+		t.Errorf("no %s recording by %s with %q in:\n%v", kind, who, command, recs)
+		return ""
+	}
+	for _, w := range []struct{ kind, who, command, output string }{
+		{"exec", "agent:itest-shell", "agent-cli-", "agent-cli-deploy"},
+	} {
+		if id := find(w.kind, w.who, w.command); id != "" {
+			if got := cli(t, "recording", "show", id); !strings.Contains(got, w.output) {
+				t.Errorf("recording %s (%s by %s) lacks %q:\n%s", id, w.kind, w.who, w.output, got)
+			}
+		}
+	}
 	modes := compose(t, "exec", "-T", "gateway", "sh", "-c",
 		`find /state/recordings -type f ! -perm 600; find /state/recordings -type d ! -perm 700; find /state/recordings -type f | wc -l`)
 	if f := strings.Fields(modes); len(f) != 1 || f[0] == "0" {

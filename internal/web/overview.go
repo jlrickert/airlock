@@ -18,7 +18,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Devices != nil {
 		d.PendingLogins = s.cfg.Devices.Pending()
 	}
-	if s.cfg.Owner.Shells != nil {
+	if s.cfg.Owner.Shells != nil && s.cfg.Owner.Recordings != nil {
 		d.Shells = true
 		d.OpenShells = len(s.cfg.Owner.Live.Shells())
 	}

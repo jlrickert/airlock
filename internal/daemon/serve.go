@@ -240,7 +240,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	})
 	d.onClose(d.gw.Close)
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Access: d.authority, Live: d.sessions,
-		Tunnels: d.tunnels, Shells: d.shells, Audit: events}
+		Tunnels: d.tunnels, Shells: d.shells, Recordings: d.recordings, Audit: events}
 
 	// The SSH endpoint: forwarding-only, for people with registered keys.
 	if e := cfg.SSHEndpoint; e != nil {

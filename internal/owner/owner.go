@@ -19,6 +19,7 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/recording"
 	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
@@ -45,6 +46,8 @@ type Service struct {
 	// off.
 	Tunnels *tunnel.Service
 	Shells  *shell.Service
+	// Recordings holds shell recordings; nil has none.
+	Recordings *recording.Store
 	// SSHEndpoint describes the SSH endpoint; nil when it is off.
 	SSHEndpoint *wire.SSHEndpointInfo
 	// Audit receives one record per change; nil drops them.
@@ -55,6 +58,8 @@ type Service struct {
 	Now func() time.Time
 
 	limitOnce sync.Once
+	// recPasses are the passes to read a recording.
+	recPasses access.Passes
 }
 
 func (s *Service) now() time.Time {
