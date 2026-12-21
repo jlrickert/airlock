@@ -56,6 +56,10 @@ type Server struct {
 	origin  string
 	secure  bool
 	limiter *passwd.Limiter
+	// codes counts wrong TOTP codes from every address together.
+	codes   *passwd.Limiter
+	pending holder[*pendingLogin]
+	enrol   holder[[]byte]
 	pages   map[string]*template.Template
 	etags   map[string]string
 	mux     *http.ServeMux
@@ -81,6 +85,7 @@ func New(cfg Config) (*Server, error) {
 		origin:  u.Scheme + "://" + strings.ToLower(u.Host),
 		secure:  u.Scheme == "https",
 		limiter: passwd.NewLimiter(cfg.Now),
+		codes:   passwd.NewLimiterMax(cfg.Now, maxWrongCodes),
 	}
 	if s.pages, err = parsePages(); err != nil {
 		return nil, err
@@ -94,6 +99,7 @@ func (s *Server) routes() {
 	m.Handle("GET /static/", s.staticFiles())
 	m.HandleFunc("GET /login", s.loginPage)
 	m.HandleFunc("POST /login", s.login)
+	m.HandleFunc("POST /login/code", s.loginCode)
 	page := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(h)) }
 	page("POST /logout", s.logout)
 	page("GET /{$}", s.overview)
@@ -102,6 +108,9 @@ func (s *Server) routes() {
 	page("GET /security", s.securityPage)
 	page("GET /security/sessions", s.securityPage)
 	page("POST /security/password", s.changePassword)
+	page("GET /security/totp", s.totpPage)
+	page("POST /security/totp", s.enableTOTP)
+	page("POST /security/totp/disable", s.disableTOTP)
 	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
 	fresh("POST /security/sessions/end", s.endSessions)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

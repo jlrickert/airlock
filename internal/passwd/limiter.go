@@ -1,5 +1,5 @@
 // Package passwd hashes and checks the owner's password (argon2id in PHC
-// format) and limits
+// format), seals small secrets under a password-derived key, and limits
 // guessing. The hashing follows toolrack's internal/auth.
 package passwd
 

@@ -11,6 +11,7 @@
   <input type="hidden" name="next" value="{{.Data.Next}}">
   <input type="text" name="username" value="owner" autocomplete="username" hidden>
   {{- template "field" (field "password" "Password" (type "password") (autocomplete "current-password") required (autofocus))}}
+  {{- if .Data.TOTP}}{{template "code"}}{{end}}
   <button type="submit" class="button">Confirm with the password</button>
 </form>
 {{- end}}

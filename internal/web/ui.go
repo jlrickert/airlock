@@ -87,13 +87,13 @@ type Badge struct{ Class, Text string }
 
 // Field is one form field: an input (Type text by default).
 type Field struct {
-	Name, Label, ID, Type, Value string
-	Hint                         string
-	Help                         Help
-	Autocomplete                 string
-	Placeholder                  string
-	MinLength, MaxLength         int
-	Required, Autofocus, Prose   bool
+	Name, Label, ID, Type, Value     string
+	Hint                             string
+	Help                             Help
+	Autocomplete, InputMode, Pattern string
+	Placeholder                      string
+	MinLength, MaxLength             int
+	Required, Autofocus, Prose, Off  bool
 }
 
 // FieldID is the id of the field's control.
@@ -201,6 +201,15 @@ var uiFuncs = template.FuncMap{
 	"field": func(name, label string, opts ...opt) (Field, error) {
 		return newField(name, label, opts...)
 	},
+	// optIf is the option o when cond is true as a template sees it
+	// (not empty), and an option that changes nothing
+	// otherwise, for an option that depends on the data.
+	"optIf": func(cond any, o opt) opt {
+		if on, _ := template.IsTrue(cond); on {
+			return o
+		}
+		return opt{o.name, func(any) bool { return true }}
+	},
 	// row is an item with what it needs besides, as a table's row define
 	// gets it, for the same define used outside a table.
 	"row": func(it, ctx any) TableRow { return TableRow{it, ctx} },
@@ -296,6 +305,8 @@ var uiFuncs = template.FuncMap{
 		}}
 	},
 	"autocomplete": func(a string) opt { return fieldOpt("autocomplete", func(f *Field) { f.Autocomplete = a }) },
+	"inputmode":    func(m string) opt { return fieldOpt("inputmode", func(f *Field) { f.InputMode = m }) },
+	"pattern":      func(p string) opt { return fieldOpt("pattern", func(f *Field) { f.Pattern = p }) },
 	"minlength":    func(n int) opt { return fieldOpt("minlength", func(f *Field) { f.MinLength = n }) },
 	"maxlength":    func(n int) opt { return fieldOpt("maxlength", func(f *Field) { f.MaxLength = n }) },
 	"required":     func() opt { return fieldOpt("required", func(f *Field) { f.Required = true }) },

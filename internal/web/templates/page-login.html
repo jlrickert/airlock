@@ -1,6 +1,13 @@
 {{define "content"}}
 <main class="solo" id="main" tabindex="-1">
   {{- template "pagehead" (pagehead . "Sign in")}}
+  {{- if .Data.Code}}
+  <form method="post" action="/login/code" class="stack">
+    {{- template "code" "Six digits. It changes every 30 seconds."}}
+    <button type="submit" class="button">Sign in</button>
+  </form>
+  <p><a href="/login">Start again</a></p>
+  {{- else}}
   {{- if .Data.NoPassword}}
   <p>No owner password is set. On the gateway, run <code>airlockd owner set-password</code>, then load this page again.</p>
   {{- else}}
@@ -12,6 +19,7 @@
     {{- template "field" (field "password" "Password" (type "password") (autocomplete $autocomplete) required autofocus)}}
     <button type="submit" class="button">Sign in</button>
   </form>
+  {{- end}}
   {{- end}}
 </main>
 {{end}}

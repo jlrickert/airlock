@@ -1,6 +1,8 @@
 package passwd
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -98,4 +100,62 @@ func Check(password string) error {
 		return fmt.Errorf("the password must be at most %d characters long", MaxLen)
 	}
 	return nil
+}
+
+// aad binds a sealed secret to its use.
+func aad(purpose string) []byte { return []byte("airlock/v1|owner|" + purpose) }
+
+// Sealed is a secret encrypted under a key derived from a password. It
+// records the parameters its key was derived with, so it still opens
+// after Default changes.
+type Sealed struct {
+	Params     Params `json:"params"`
+	Salt       []byte `json:"salt"`
+	Nonce      []byte `json:"nonce"`
+	Ciphertext []byte `json:"ciphertext"`
+}
+
+func gcm(password string, salt []byte, p Params) (cipher.AEAD, error) {
+	key := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Threads, keyLen)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// Seal encrypts secret under a key derived from password.
+func Seal(password, purpose string, secret []byte) (*Sealed, error) {
+	salt := make([]byte, saltLen)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	g, err := gcm(password, salt, Default)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, g.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return &Sealed{Params: Default, Salt: salt, Nonce: nonce, Ciphertext: g.Seal(nil, nonce, secret, aad(purpose))}, nil
+}
+
+// Open decrypts a secret sealed with Seal.
+func Open(password, purpose string, s *Sealed) ([]byte, error) {
+	if s.Params.Time == 0 || s.Params.Memory == 0 || s.Params.Threads == 0 {
+		return nil, errors.New("sealed secret is malformed")
+	}
+	g, err := gcm(password, s.Salt, s.Params)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.Nonce) != g.NonceSize() {
+		return nil, errors.New("sealed secret is malformed")
+	}
+	out, err := g.Open(nil, s.Nonce, s.Ciphertext, aad(purpose))
+	if err != nil {
+		return nil, errors.New("sealed secret does not open with this password")
+	}
+	return out, nil
 }

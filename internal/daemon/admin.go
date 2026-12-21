@@ -107,8 +107,12 @@ type PasswordRequest struct {
 	Password string `json:"password"`
 }
 
-// setPassword sets the owner's password. Existing web sessions end.
+// setPassword sets the owner's password. Existing web sessions end. TOTP
+// is sealed under the old password, which this break-glass path does not
+// know, so it is turned off.
 func (a admin) setPassword(pw string) error { return a.own.SetPassword(adminActor, pw) }
+
+func (a admin) resetFactors() error { return a.own.ResetFactors(adminActor) }
 
 func adminHandler(a admin) http.Handler {
 	mux := http.NewServeMux()
@@ -142,6 +146,9 @@ func adminHandler(a admin) http.Handler {
 			return
 		}
 		reply(w, struct{}{}, a.setPassword(req.Password))
+	})
+	mux.HandleFunc("POST /owner/reset-factors", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, struct{}{}, a.resetFactors())
 	})
 	mux.HandleFunc("POST /vault/rekey", func(w http.ResponseWriter, r *http.Request) {
 		var req SecretRequest

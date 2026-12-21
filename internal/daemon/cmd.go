@@ -204,6 +204,7 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 		Use:   "set-password",
 		Short: "Set the password for the web GUI",
 		Long: "Sets the owner's web GUI password. Web sessions end" +
+			", TOTP (sealed under the old password) is turned off" +
 			".",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -224,13 +225,32 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(stdio.Err, "password set; web sessions have ended")
+			fmt.Fprintln(stdio.Err, "password set; TOTP is off and web sessions have ended")
 			return nil
 		},
 	}
 	setPwCmd.Flags().BoolVar(&pwStdin, "password-stdin", false, "read the password from stdin")
 	ownerCmd.AddCommand(setPwCmd)
 
+	ownerCmd.AddCommand(&cobra.Command{
+		Use:   "reset-factors",
+		Short: "Break glass: remove TOTP",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := loadCfg()
+			if err != nil {
+				return err
+			}
+			err = withAdmin(cfg, func(c *AdminClient) error {
+				return c.Do(cmd.Context(), "POST", "/owner/reset-factors", nil, nil)
+			}, func(a admin) error { return a.resetFactors() })
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(stdio.Err, "TOTP removed; web sessions have ended")
+			return nil
+		},
+	})
 	root.AddCommand(ownerCmd)
 
 	// vault

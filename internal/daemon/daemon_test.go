@@ -257,7 +257,8 @@ func testReopen(t *testing.T, c *Config) {
 }
 
 // testWebOwner sets the owner password over the admin socket, signs in to
-// the GUI with it, and checks that the session ends with a new password.
+// the GUI with it, and checks that the session ends with a new password and
+// with reset-factors.
 func testWebOwner(t *testing.T, r *run, cfgPath, base string) {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -311,7 +312,13 @@ func testWebOwner(t *testing.T, r *run, cfgPath, base string) {
 	if resp := send("POST", "/login", "password=first+owner+password", nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("old password: %d", resp.StatusCode)
 	}
-	login("second+owner+password")
+	c = login("second+owner+password")
+	if err := r.cmd(t, cfgPath, "", "owner", "reset-factors"); err != nil {
+		t.Fatalf("reset-factors: %v %s", err, r.err.String())
+	}
+	if signedIn(c) {
+		t.Fatal("reset-factors left the session open")
+	}
 }
 
 type lockedWriter struct {

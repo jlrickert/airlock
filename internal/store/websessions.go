@@ -13,7 +13,7 @@ var bWebSessions = bucket("web_sessions")
 type WebSession struct {
 	ID        string    `json:"id"` // sha256 of the cookie, hex
 	CSRF      string    `json:"csrf"`
-	Method    string    `json:"method"` // password
+	Method    string    `json:"method"` // password, password+totp
 	Created   time.Time `json:"created"`
 	LastSeen  time.Time `json:"last_seen"`
 	ReauthAt  time.Time `json:"reauth_at"`

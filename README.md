@@ -190,19 +190,28 @@ Set the owner's password on the gateway, then sign in at `base_url`:
 sudo -u airlock airlockd owner set-password --config /etc/airlock/airlockd.json
 ```
 
-Passwords are hashed with argon2id. Five wrong passwords from one
+Passwords are hashed with argon2id. Five wrong passwords or codes from one
 address within ten minutes hold that address back. A session ends after two
 idle hours, twelve hours after sign-in, on sign-out, and whenever the password
 is set again.
 
-The Security page changes the password and lists open
-sessions. Changes on the Security page ask for the password
+The Security page changes the password, turns TOTP on or off, and lists open
+sessions. With TOTP on, sign-in asks for a code from an authenticator app
+after the password (RFC 6238: SHA-1, six digits, 30 seconds; each code works
+once). Setup shows a QR code, the key, and an `otpauth://` link. The TOTP key
+is stored encrypted under a key derived from the password, not the vault, so
+signing in works while the vault is sealed; changing the password in the GUI
+re-encrypts it. Changes on the Security page ask for the password (and code)
 again, and other sensitive changes need a full sign-in within the last five
 minutes.
 
 Security is split into tabs, each with its own address: Sign-in
 (`/security`) and
 Sessions (`/security/sessions`).
+
+`airlockd owner set-password` on the gateway cannot re-encrypt the TOTP key,
+so it turns TOTP off. `airlockd owner reset-factors` is the break-glass: it
+removes TOTP and ends all sessions.
 
 Pages carry a strict Content-Security-Policy (only the GUI's own scripts and
 styles, nothing inline, no framing), refuse cross-site requests, and check a
