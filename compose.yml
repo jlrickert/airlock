@@ -10,6 +10,9 @@
 #   web-2    same
 #   client   `mise run shell:admin` (or `shell`): airlock CLI logged in as the
 #            owner, .dev/ mounted, a scratch /work, Claude Code
+#   agent    `mise run shell:agent`: what an agent gets. Only the dev-agent
+#            token (one file), saved under its name, and a scratch project in /work
+#            set up with `airlock use`; no .dev/, no repo, no owner session
 name: airlock-dev
 
 services:
@@ -54,8 +57,26 @@ services:
       - claude-admin:/claude
       - admin-work:/work
 
+  # Same image as client, built there. The repo is not mounted: it holds
+  # .dev/, and with it the owner token.
+  agent:
+    profiles: [tools]
+    image: localhost/airlock-dev/client
+    pull_policy: never
+    depends_on: [gateway]
+    environment: {AIRLOCK_DEV_ROLE: agent}
+    working_dir: /work
+    volumes:
+      - ${AIRLOCK_STACK_DIR:-./.dev}/agent.token:/run/airlock/agent.token:ro
+      - agent-config:/config
+      - claude-agent:/claude
+      - agent-work:/work
+
 volumes:
   state:
   client-config:
   claude-admin:
   admin-work:
+  agent-config:
+  claude-agent:
+  agent-work:

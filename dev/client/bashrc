@@ -1,7 +1,19 @@
 [ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
-PS1='\[\e[36m\]airlock-admin\[\e[0m\]:\w\$ '
-cd /work 2>/dev/null || true
-cat <<'MSG'
+if [ "${AIRLOCK_DEV_ROLE:-admin}" = agent ]; then
+  PS1='\[\e[33m\]airlock-agent\[\e[0m\]:\w\$ '
+  cd /work 2>/dev/null || true
+  cat <<'MSG'
+airlock agent shell: what an agent gets. The agent token dev-agent, saved here
+(airlock token saved) and used by this folder (airlock use). No owner session, no keys, no .dev/.
+  claude                         Claude Code; /login once, kept for this shell.
+                                 It finds the airlock MCP server in .mcp.json.
+                                 Its status line reads "airlock AGENT".
+  airlock mcp headers            the header Claude Code sends
+MSG
+else
+  PS1='\[\e[36m\]airlock-admin\[\e[0m\]:\w\$ '
+  cd /work 2>/dev/null || true
+  cat <<'MSG'
 airlock admin shell: logged in to http://gateway:8443 as the owner.
   airlock status                 airlock connection list
   airlock script list            airlock tool run uptime --connection web-1
@@ -9,4 +21,6 @@ airlock admin shell: logged in to http://gateway:8443 as the owner.
                                  Its status line reads "airlock ADMIN".
 Fixtures are loaded from dev/fixtures with: mise run stack:seed on the host. /work is a scratch folder.
 Dev keys and tokens are in /dev-state. Targets: web-1, web-2 (ssh -i /dev-state/keys/id_ed25519 deploy@web-1).
+The agent's point of view: mise run shell:agent on the host.
 MSG
+fi
