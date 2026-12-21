@@ -32,6 +32,8 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"host-key-pinned":      "Host key pinned.",
 	"credential-saved":     "Credential saved.",
 	"credential-deleted":   "Credential deleted.",
+	"token-saved":          "Token saved.",
+	"token-revoked":        "Token revoked. Agents using it are refused from now on.",
 	"script-rolled-back":   "Done. That version is live now.",
 	"script-deleted":       "Script deleted.",
 }

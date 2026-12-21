@@ -89,7 +89,7 @@
 
 {{define "script-access-row"}}
 <tr>
-  <th scope="row" data-label="Token"><code>{{.Token}}</code>{{if .Expired}} <span class="state err">expired</span>{{end}}</th>
+  <th scope="row" data-label="Token"><a href="/tokens/{{.Token}}/tools"><code>{{.Token}}</code></a>{{if .Expired}} <span class="state err">expired</span>{{end}}</th>
   <td data-label="Why">{{.Reason}}</td>
   <td data-label="On"><span>{{range $i, $c := .Targets}}{{if $i}}, {{end}}<a href="/connections/{{$c}}"><code>{{$c}}</code></a>{{else}}<span class="hint">no connection yet</span>{{end}}</span></td>
 </tr>

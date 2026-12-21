@@ -1,0 +1,173 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- $t := $d.Token}}
+{{- if $d.New}}
+{{- template "pagehead" (pagehead . "New token" (crumbs (crumb "/tokens" "Tokens")))}}
+{{- else}}
+{{- template "pagehead" (pagehead . $t.Name mono (crumbs (crumb "/tokens" "Tokens")) (actions "token-actions" nil) (tabs (print "Token " $t.Name) $d.Tabs))}}
+{{- end}}
+{{- if or $d.New (eq $d.Tab "settings")}}
+{{- range $d.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- if eq $t.Kind "owner"}}
+<p class="flash warn" role="status">An owner token reaches the whole API. It has no scope to change; revoke it when it is no longer needed.</p>
+{{- else}}
+{{- template "token-form" .}}
+{{- end}}
+{{- else if eq $d.Tab "tools"}}
+{{- $l := $d.ToolList}}
+{{- if and $d.Resolved (not $d.ResolveErr)}}
+{{- template "filterbar" $l.Bar}}
+{{- end}}
+<div id="tool-results">
+{{- template "filterstate" $l.Bar}}
+{{- template "section" (section "resolved" (or (and $l.Filtered "Matching tools it may call") "Tools it may call now") "token-tools" $d live
+  (count (or (and $l.Filtered $l.Count) (len $d.Resolved)))
+  (help "About this list" "Worked out the way the gateway does for an agent's tool list: every tool on every connection it reaches, then its tool choice. Built-ins are only on connections with roots and a runner. Tags in the list are the owner's."))}}
+</div>
+{{- with $d.Reach.DeniedTools}}
+{{- template "section" (section "denied" "Denied" "table" (table "denied-row" . (cols "Tool" "Why")) (count (len .))
+  (help "About denied tools" "Allowed by the token's tool choice, then denied. Deny always wins."))}}
+{{- end}}
+{{- else if eq $d.Tab "activity"}}
+{{- template "section" (section "activity" "Recent activity" "token-activity" $d (count (len $d.Activity)) (help "The newest records the gateway still holds in memory; its audit log keeps them all."))}}
+{{- else}}
+<div class="unit-grid">
+{{- template "section" (section "about" "Token" "token-about" $d (optIf $d.Expired (badge "err" "expired")))}}
+{{- if eq $t.Kind "agent"}}
+{{- template "section" (section "scope" "What it reaches" "token-scope" $d)}}
+{{- else if eq $t.Kind "owner"}}
+<p class="flash warn" role="status">An owner token reaches the whole API. It has no scope to change; revoke it when it is no longer needed.</p>
+{{- end}}
+</div>
+{{- end}}
+{{- if not $d.New}}
+{{- template "confirm" (confirm .CSRF "revoke-token" (print "Revoke " $t.Name "?") (print "/tokens/" $t.Name "/revoke") "Revoke" danger
+  (text "Anything using it is refused from its next request."))}}
+{{- end}}
+{{end}}
+
+{{define "token-actions"}}<button type="button" class="button quiet danger" commandfor="revoke-token" command="show-modal">Revoke</button>{{end}}
+
+{{define "token-tools"}}
+{{- $l := .ToolList}}
+{{- with .ResolveErr}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- else}}
+{{- template "table" (table "token-tool-row" $l.Rows (cols "Tool" "Why" "Tags" "Description" "On"))}}
+{{- if not $l.Rows}}
+{{- if $l.Filtered}}
+{{- template "nomatch" $l.Bar}}
+{{- else}}
+{{- template "empty" (print "None. " (or (and (not .Targets) "It reaches no connection.") "No tool on its connections matches its tools."))}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{end}}
+
+{{define "token-tool-row"}}
+<tr>
+  {{- template "tool-name" .}}
+  <td data-label="Why">{{.Why}}</td>
+  <td data-label="Tags">{{template "chiplinks" .Chips}}</td>
+  <td data-label="Description">{{.Description}}</td>
+  <td data-label="On"><span>{{range $i, $c := .Targets}}{{if $i}}, {{end}}<a href="/connections/{{$c}}"><code>{{$c}}</code></a>{{end}}</span></td>
+</tr>
+{{- end}}
+
+{{define "denied-row"}}
+<tr>
+  <th scope="row" data-label="Tool"><code>{{.Name}}</code>{{if .Writes}} <span class="state warn">writes</span>{{end}}</th>
+  <td data-label="Why">{{.Why}}</td>
+</tr>
+{{- end}}
+
+{{define "token-about"}}
+{{- $t := .Token}}
+<dl class="facts">
+  <dt>Kind</dt><dd>{{$t.Kind}}</dd>
+  <dt>Token</dt><dd><code>{{$t.Hint}}</code></dd>
+  <dt>Created</dt><dd>{{when $t.Created}}</dd>
+  <dt>Expires</dt><dd>{{with when $t.Expires}}{{.}}{{else}}never{{end}}</dd>
+  {{- if eq $t.Kind "agent"}}
+  <dt>Last used</dt><dd>{{with .Used}}{{when .Time}} from <code>{{.Addr}}</code> ({{.Via}}){{else}}not since airlockd started{{end}} · <a href="/tokens/{{$t.Name}}/activity">activity</a></dd>
+  {{- end}}
+</dl>
+{{end}}
+
+{{define "token-scope"}}
+{{- $d := .}}
+{{- $t := .Token}}
+<dl class="facts">
+  <dt>Connections</dt><dd>{{template "scope" $t.Connections}}</dd>
+  <dt>Reaches now</dt><dd>{{with $d.Targets}}{{range $i, $c := .}}{{if $i}}, {{end}}<a href="/connections/{{$c}}"><code>{{$c}}</code></a>{{end}}{{else}}no connection{{end}}</dd>
+  <dt>Tools</dt><dd>{{template "scope" $t.Tools}}{{if not $d.ResolveErr}}<a href="/tokens/{{$t.Name}}/tools">{{len $d.Resolved}} now</a>{{end}}</dd>
+  {{- with $t.CIDRs}}<dt>Addresses</dt><dd>{{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</dd>{{end}}
+</dl>
+<p class="actions"><a class="button quiet" href="/tokens/{{$t.Name}}/settings">Change</a></p>
+{{end}}
+
+{{define "token-form"}}
+{{- $d := .Data}}
+{{- $t := $d.Token}}
+<form method="post" action="{{if $d.New}}/tokens{{else}}/tokens/{{$t.Name}}{{end}}">
+  {{- template "csrf" .CSRF}}
+  <div class="unit-grid">
+  {{- if $d.New}}
+  {{- template "section" (section "name" "Name" "token-name" $t stack)}}
+  {{- end}}
+  {{- template "section" (section "connections" "Connections" "picker" $d.Conns wide stackwide (onchange "/tokens/new/reach" "reach-now")
+    (help "About choosing connections" "Allow connections by tag or by name; the token reaches any that is allowed one way or the other. Deny always wins."))}}
+  {{- template "section" (section "tools" "Tools" "picker" $d.Tools wide stackwide (onchange "/tokens/new/reach" "reach-now")
+    (help "About choosing tools" "Every tool is offered on every connection the token reaches. Allow the ones it may call by tag or by name. Deny always wins: deny `writes` for a token that only reads."))}}
+  {{- template "section" (section "reaches" "Reaches now" "token-reaches" $d wide stack
+    (help "About what it reaches" "Tools run only on the connections it reaches; built-ins only where there are roots and a runner."))}}
+  {{- template "section" (section "limits" "Limits" "token-limits" $d stack)}}
+  </div>
+  <p class="actions page-actions">
+    <button type="submit" class="button">{{if $d.New}}Create token{{else}}Save{{end}}</button>
+    <a class="button quiet" href="{{if $d.New}}/tokens{{else}}/tokens/{{$t.Name}}{{end}}">Cancel</a>
+  </p>
+</form>
+{{end}}
+
+{{define "token-name"}}
+{{- template "field" (field "name" "Name" labelhidden (value .Name) (pattern "[a-z][a-z0-9_\\-]{0,62}") (maxlength 63) (capitalize "none") (autocomplete "off") required autofocus (hint "Say where it is used, like laptop-claude. Lowercase letters, digits, - and _."))}}
+{{end}}
+
+{{define "token-reaches"}}
+<div id="reach-now" aria-live="polite">{{template "reach" .Reach}}</div>
+{{- if not .New}}
+<p class="hint">As saved, <a href="/tokens/{{.Token.Name}}/tools">every tool, by connection</a>.</p>
+{{- end}}
+{{end}}
+
+{{define "token-limits"}}
+{{- template "field" (field "cidrs" "Addresses (optional)" (value .CIDRs) (rows 2) (hint "One address or CIDR per line, such as 10.0.0.5 or 10.0.0.0/24. The token is refused from anywhere else."))}}
+{{- template "field" (field "rate" "Calls per minute (optional)" (type "number") (value .Rate) (inputmode "numeric") (hint "Empty uses the gateway's default."))}}
+{{- template "field" (selectbox "expires" "Expires" .Lifetimes)}}
+{{end}}
+
+{{/* reach-items: reach items, comma-separated, each with why. */}}
+{{define "reach-items"}}{{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c.Name}}</code> <small>{{$c.Why}}</small>{{end}}{{end}}
+
+{{/* reach: a reach. What the token's choices pick now, and why. */}}
+{{define "reach"}}
+{{- with .Error}}<p class="error">{{.}}</p>
+{{- else}}
+<dl class="facts">
+  {{- range .Lists}}{{if or .Always .Count}}
+  <dt>{{.Label}}</dt>
+  <dd>{{.Count}}{{with .Items}}: {{template "reach-items" .}}{{end}}
+    {{- with .More}}
+    <details><summary>and {{len .}} more</summary>{{template "reach-items" .}}</details>
+    {{- end}}</dd>
+  {{- end}}{{end}}
+</dl>
+{{- end}}
+{{- end}}
+
+{{define "token-activity"}}
+{{- template "activity" (activity .Live .Activity "Nothing recent for this token." (without "actor"))}}
+{{end}}

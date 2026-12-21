@@ -3,7 +3,8 @@
   "log_level": "debug",
   "api": {
     "listen": "0.0.0.0:8443",
-    "allow_plain_http": true
+    "allow_plain_http": true,
+    "public_url": "http://gateway:8443"
   },
   "web": {
     "listen": "0.0.0.0:8444",

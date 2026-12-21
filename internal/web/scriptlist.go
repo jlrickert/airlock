@@ -26,6 +26,10 @@ type toolRow struct {
 	// the owner set.
 	Tags, Own []string
 	Chips     []chip
+	// Why and Targets are set on a token's Tools tab: why it may call the
+	// tool, and on which connections.
+	Why     string
+	Targets []string
 }
 
 // URL is the tool's own page.
@@ -69,6 +73,9 @@ type scriptFilter struct {
 	// Kind is script (a tool) or builtin.
 	Kind   string
 	Writes bool
+	// Connection is a connection the tool must be callable on; only a
+	// token's Tools tab offers it.
+	Connection string
 }
 
 func scriptFilterOf(q url.Values) scriptFilter {
@@ -78,6 +85,9 @@ func scriptFilterOf(q url.Values) scriptFilter {
 	}
 	if k := q.Get("kind"); k == "script" || k == "builtin" {
 		f.Kind = k
+	}
+	if c := q.Get("connection"); len(c) <= 64 {
+		f.Connection = c
 	}
 	return f
 }
@@ -93,6 +103,9 @@ func (f scriptFilter) values() url.Values {
 	}
 	if f.Writes {
 		q.Set("writes", "1")
+	}
+	if f.Connection != "" {
+		q.Set("connection", f.Connection)
 	}
 	return q
 }
@@ -111,7 +124,8 @@ func (f scriptFilter) matches(t toolRow) bool {
 	case f.Type != "" && t.Type != f.Type,
 		f.Kind == "builtin" && !t.Builtin,
 		f.Kind == "script" && t.Builtin,
-		f.Writes && !t.Writes:
+		f.Writes && !t.Writes,
+		f.Connection != "" && !slices.Contains(t.Targets, f.Connection):
 		return false
 	}
 	return f.match(t.Tags, append([]string{t.Name, t.Description}, t.Own...)...)
@@ -145,6 +159,8 @@ type filterView struct {
 	TagOptions []string
 	Types      []string
 	Kinds      []option
+	// Connections, when set, offer the connection filter.
+	Connections []string
 }
 
 var (
@@ -156,6 +172,9 @@ var (
 func (fv filterView) Bar() Filters {
 	f := fv.Filter
 	fields := []Field{}
+	if len(fv.Connections) > 0 {
+		fields = append(fields, filterSelect("connection", "Connection", "Any", f.Connection, optionsOf(fv.Connections)))
+	}
 	fields = append(fields,
 		filterSelect("kind", "Kind", "Any", f.Kind, fv.Kinds),
 		filterSelect("type", "Type", "Any", f.Type, optionsOf(fv.Types)),
@@ -181,6 +200,9 @@ func (fv filterView) url(f scriptFilter) string {
 // filters in force.
 func filterTools(fv filterView, all []toolRow, q url.Values) filterView {
 	f := scriptFilterOf(q)
+	if !slices.Contains(fv.Connections, f.Connection) {
+		f.Connection = ""
+	}
 	if !slices.ContainsFunc(fv.Kinds, func(o option) bool { return o.Value == f.Kind }) {
 		f.Kind = ""
 	}
@@ -222,6 +244,9 @@ func filterTools(fv filterView, all []toolRow, q url.Values) filterView {
 	}
 	if f.Writes {
 		drop("writes", func(x *scriptFilter) { x.Writes = false })
+	}
+	if f.Connection != "" {
+		drop("on: "+f.Connection, func(x *scriptFilter) { x.Connection = "" })
 	}
 	return fv
 }

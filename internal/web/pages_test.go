@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
+	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -17,11 +20,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/owner"
 	"github.com/jlrickert/airlock/internal/wire"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
@@ -113,22 +118,76 @@ func (k *hostKeys) fetch(_ context.Context, host string, port int) (ssh.PublicKe
 	return pk, nil
 }
 
-type remote struct {
-	*harness
-	keys *hostKeys
-	tr   *fake.Transport
-	k    *vault.Keyring
+// fakeTools records owner runs.
+type fakeTools struct {
+	mu     sync.Mutex
+	calls  []toolCall
+	isErr  bool
+	result string
+	st     *store.Store
+	// outputs are kept outputs by ID: stdout, then stderr.
+	outputs map[string][2]string
 }
 
-// setupRemote is a harness with a fake transport, host keys
+func (f *fakeTools) ToolsFor(tok store.Token) ([]store.ToolInfo, error) {
+	return gateway.ToolsFor(f.st, tok)
+}
+
+type toolCall struct {
+	Tool, Connection string
+	Params           map[string]json.RawMessage
+	DryRun           bool
+}
+
+// ReadOutput pages outputs[id] (stdout, stderr) as the gateway does.
+func (f *fakeTools) ReadOutput(id, stream string, offset, length int) (json.RawMessage, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	o, ok := f.outputs[id]
+	if !ok {
+		return nil, false
+	}
+	text := o[0]
+	if stream == "stderr" {
+		text = o[1]
+	}
+	p := map[string]any{"total_bytes": len(text), "offset": offset, "text": ""}
+	if offset < len(text) {
+		end := min(offset+length, len(text))
+		p["text"] = text[offset:end]
+		if end < len(text) {
+			p["next_offset"] = end
+		}
+	}
+	b, _ := json.Marshal(p)
+	return b, true
+}
+
+func (f *fakeTools) RunAsOwner(_ context.Context, who audit.Actor, tool, connection string, params map[string]json.RawMessage, dryRun bool) (bool, json.RawMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, toolCall{tool, connection, params, dryRun})
+	return f.isErr, json.RawMessage(f.result), nil
+}
+
+type remote struct {
+	*harness
+	keys  *hostKeys
+	tr    *fake.Transport
+	tools *fakeTools
+	k     *vault.Keyring
+}
+
+// setupRemote is a harness with a fake transport, host keys, tool runner
 // and an initialized vault holding the keyring k, and the
 // script uptime.
 func setupRemote(t *testing.T, unlocked bool) *remote {
 	t.Helper()
-	rm := &remote{keys: &hostKeys{keys: map[string]ssh.PublicKey{}}, tr: &fake.Transport{}}
+	rm := &remote{keys: &hostKeys{keys: map[string]ssh.PublicKey{}}, tr: &fake.Transport{}, tools: &fakeTools{result: `{"ok":true}`}}
 	rm.harness = setup(t, func(c *Config) {
-		c.Owner.Transport, c.Owner.FetchHostKey = rm.tr, rm.keys.fetch
+		c.Owner.Transport, c.Owner.FetchHostKey, c.Tools = rm.tr, rm.keys.fetch, rm.tools
 	})
+	rm.tools.st = rm.st
 	hdr, k, err := vault.Init(vault.ParseSecret([]byte(vaultKey)))
 	if err != nil {
 		t.Fatal(err)
@@ -481,8 +540,95 @@ func TestCredentialPages(t *testing.T) {
 	}
 }
 
-// TestRemotePagesHaveNoInlineScript renders the connection, credential
-// pages, refusals included, through the inline-script
+func TestTokenPages(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	rm.connection("web-1", newHostKey(t))
+	rm.login(testPassword)
+	expect(t, rm.do(req{method: "GET", path: "/tokens"}), 200, "No tokens yet")
+	expect(t, rm.do(req{method: "GET", path: "/tokens/new"}), 200, `name="conn:web-1"`, `name="tool:uptime"`, `name="tool:read_file"`, `value="30d" selected`)
+
+	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "expires": {"30d"}}), 422, "Choose the connections", "Choose the tools")
+	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "tool:uptime": {"allow"}, "expires": {"forever"}}), 422, "Choose when")
+	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "tool:uptime": {"allow"}, "expires": {"30d"}, "cidrs": {"not-an-ip"}}), 422, "cidr")
+	w := rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "conn-tag:dev": {"allow"}, "tool:uptime": {"allow"}, "tool:read_file": {"allow"},
+		"expires": {"30d"}, "cidrs": {"10.0.0.5\n10.1.0.0/16"}, "rate": {"30"}})
+	expect(t, w, http.StatusCreated, "Copy it now", store.AgentPrefix)
+	body := w.Body.String()
+	i := strings.Index(body, `<p class="secret">`)
+	secret := body[i+len(`<p class="secret">`):]
+	secret = secret[:strings.Index(secret, "<")]
+	tok, err := rm.st.LookupToken(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tok.Expires.Equal(rm.clock.now().Add(30*24*time.Hour)) || tok.RatePerMinute != 30 || len(tok.CIDRs) != 2 || fmt.Sprint(tok.Connections.Tags) != "[dev]" || len(tok.Tools.Names) != 2 {
+		t.Fatalf("token %+v", tok)
+	}
+	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}), http.StatusConflict, "already a token")
+	page := rm.do(req{method: "GET", path: "/tokens"})
+	expect(t, page, 200, "/tokens/agent", tok.Hint)
+	if strings.Contains(page.Body.String(), secret) {
+		t.Fatal("the list shows the secret")
+	}
+
+	// Last use: none since the start, then the time, address and way in.
+	expect(t, page, 200, "Last used", "not since airlockd started")
+	rm.st.NoteTokenUse("agent", "10.0.0.5", "mcp")
+	expect(t, rm.do(req{method: "GET", path: "/tokens"}), 200, "from <code>10.0.0.5</code> (mcp)")
+	one := rm.do(req{method: "GET", path: "/tokens/agent"})
+	expect(t, one, 200, "from <code>10.0.0.5</code> (mcp)")
+
+	alog := audit.NewLog(rm.ring.Handler(slog.NewTextHandler(io.Discard, nil)))
+	alog.Record(audit.Event{Type: audit.ToolCall, Actor: audit.Actor{Name: "agent"}, Tool: "uptime", Target: "web-1"})
+	alog.Record(audit.Event{Type: audit.ToolCall, Actor: audit.Actor{Name: "other"}, Tool: "read_file", Target: "web-1"})
+	// A token's activity tab shows its records, each with its connection.
+	act := rm.do(req{method: "GET", path: "/tokens/agent/activity"})
+	expect(t, act, 200, "uptime", `<a href="/connections/web-1"><code>web-1</code></a>`)
+	if strings.Contains(act.Body.String(), "read_file") || strings.Contains(act.Body.String(), `data-label="Who"`) {
+		t.Fatal("a token's activity shows another token's record, or the token column")
+	}
+
+	// Update keeps the expiry unless asked, and the secret always.
+	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/settings"}), 200, `value="keep" selected`, "10.0.0.5/32", `value="30"`)
+	seeOther(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "tool:uptime": {"allow"}, "expires": {"keep"}}), "/tokens/agent/settings?notice=token-saved")
+	upd, _ := rm.st.GetToken("agent")
+	if !upd.Tools.All || len(upd.Tools.Names) != 0 || !upd.Expires.Equal(tok.Expires) || upd.Generation() != tok.Generation() || len(upd.CIDRs) != 0 || upd.RatePerMinute != 0 {
+		t.Fatalf("updated %+v", upd)
+	}
+	seeOther(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}), "/tokens/agent/settings?notice=token-saved")
+	if upd, _ := rm.st.GetToken("agent"); !upd.Expires.IsZero() {
+		t.Fatal("never kept an expiry")
+	}
+	// A name the token keeps that no longer exists stays ticked.
+	if _, err := rm.st.UpdateToken("agent", func(t *store.Token) error {
+		t.Tools.All, t.Tools.Names = false, []string{"gone_tool"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/settings"}), 200, `name="tool:gone_tool" value="allow" checked`, "(no such tool)")
+
+	// Owner tokens have no scope to edit.
+	if _, _, err := rm.st.CreateToken(store.Token{Name: "boot", Kind: store.TokenOwner}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, rm.do(req{method: "GET", path: "/tokens/boot"}), 200, "An owner token reaches the whole API")
+	expect(t, rm.post("/tokens/boot", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"keep"}}), 422, "no scope to change")
+
+	// Creating and updating need a fresh sign-in; revoking does not.
+	rm.stale()
+	reauthRedirect(t, rm.post("/tokens", url.Values{"name": {"late"}, "conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}))
+	reauthRedirect(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"keep"}}))
+	seeOther(t, rm.post("/tokens/agent/revoke", nil), "/tokens?notice=token-revoked")
+	if _, err := rm.st.LookupToken(secret); err == nil {
+		t.Fatal("revoked token still works")
+	}
+	expect(t, rm.post("/tokens/agent/revoke", nil), 404)
+}
+
+// TestRemotePagesHaveNoInlineScript renders the connection, credential,
+// token pages, refusals included, through the inline-script
 // check.
 func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	rm := setupRemote(t, true)
@@ -490,6 +636,9 @@ func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	pk := newHostKey(t)
 	rm.connection("web-1", pk)
 	rm.keys.set("web-1.example.com:22", pk)
+	if _, _, err := rm.st.CreateToken(store.Token{Name: "agent", Kind: store.TokenAgent, Connections: store.Scope{Names: []string{"web-1"}}, Tools: store.Scope{All: true}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := rm.st.TripBreaker("web-1", "refused", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -499,12 +648,13 @@ func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	rm.login(testPassword)
 	pages := map[string]string{}
 	for _, p := range []string{"/vault", "/connections", "/connections/new", "/connections/import", "/connections/web-1", "/connections/web-1/settings", "/connections/web-1/tools", "/connections/web-1/activity",
-		"/credentials", "/credentials/new", "/credentials/import", "/credentials/key"} {
+		"/credentials", "/credentials/new", "/credentials/import", "/credentials/key", "/tokens", "/tokens/new", "/tokens/agent"} {
 		pages[p] = rm.do(req{method: "GET", path: p}).Body.String()
 	}
 	pages["host key step"] = rm.post("/connections", url.Values{"name": {"web-2"}, "host": {"web-1.example.com"}, "user": {"deploy"}, "credential": {"key"}}).Body.String()
 	pages["test report"] = rm.post("/connections/web-1/test", nil).Body.String()
 	pages["rekey"] = rm.post("/connections/web-1/rekey", nil).Body.String()
+	pages["token created"] = rm.post("/tokens", url.Values{"name": {"new"}, "conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}).Body.String()
 	pages["export refused"] = rm.post("/credentials/export", url.Values{"passphrase": {"a"}, "confirm": {"b"}}).Body.String()
 	pages["import refused"] = rm.upload("/credentials/import", nil, "", "").Body.String()
 	rm.srv.cfg.Owner.Vault.Set(nil)

@@ -10,8 +10,8 @@ import (
 	"github.com/jlrickert/airlock/internal/store"
 )
 
-// Endpoints a bearer credential is presented at. The name is
-// what an auth_failed record names.
+// Endpoints a bearer credential is presented at. The name is what a
+// token's "last used" says, and what an auth_failed record names.
 const (
 	EndpointMCP = "mcp"
 )
@@ -108,5 +108,6 @@ func (a *Authority) Agent(secret, addr, endpoint string) (Principal, error) {
 	if p.addr, err = netip.ParseAddr(addr); err != nil || !tok.AllowsAddr(p.addr) {
 		return p, refuse(ErrGone, "address not allowed")
 	}
+	a.Store.NoteTokenUse(tok.Name, addr, endpoint)
 	return p, nil
 }

@@ -44,11 +44,17 @@ type Config struct {
 	// BaseURL is where browsers reach the GUI: its origin is the only one
 	// whose changes are accepted, and https marks the cookie Secure.
 	BaseURL string
+	// PublicURL is where agents reach the API and /mcp, without a
+	// trailing slash; the token pages print it in commands. Empty shows a
+	// placeholder.
+	PublicURL string
 	// AllowedCIDRs limits client addresses; empty allows any.
 	AllowedCIDRs []netip.Prefix
 	// TrustedProxies may name the client in X-Forwarded-For.
 	TrustedProxies []netip.Prefix
 	Version        string
+	// Tools runs a tool as the owner, through the agents' call path.
+	Tools owner.ToolRunner
 	// Records holds recent audit records; nil shows
 	// none.
 	Records *audit.Ring
@@ -177,6 +183,14 @@ func (s *Server) routes() {
 	page("GET /credentials/new", s.newCredentialPage)
 	page("GET /credentials/import", s.importCredentialsPage)
 	page("GET /credentials/{name}", s.credentialPage)
+	page("GET /tokens", s.tokensPage)
+	page("GET /tokens/new", s.newTokenPage)
+	page("POST /tokens/new/reach", s.tokenReach)
+	page("GET /tokens/{name}", s.tokenPage)
+	page("GET /tokens/{name}/settings", s.tokenPage)
+	page("GET /tokens/{name}/tools", s.tokenPage)
+	page("GET /tokens/{name}/activity", s.tokenPage)
+	page("POST /tokens/{name}/revoke", s.revokeToken)
 	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
 	fresh("POST /security/sessions/end", s.endSessions)
 	fresh("POST /security/passkeys/options", s.passkeyRegisterOptions)
@@ -191,6 +205,8 @@ func (s *Server) routes() {
 	fresh("POST /credentials/import", s.importCredentials)
 	fresh("POST /credentials/export", s.exportCredentials)
 	fresh("POST /credentials/{name}/delete", s.deleteCredential)
+	fresh("POST /tokens", s.createToken)
+	fresh("POST /tokens/{name}", s.updateToken)
 	page("POST /connections/{name}/settings/json", s.saveConnJSON)
 	fresh("POST /connections/{name}/rekey", s.rekeyConnection)
 	fresh("POST /connections/{name}/rekey/confirm", s.pinHostKey)

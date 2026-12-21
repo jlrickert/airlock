@@ -54,6 +54,10 @@ type API struct {
 	// unless AllowPlainHTTP is set (for a TLS-terminating proxy).
 	TLS            *TLS `json:"tls,omitempty"`
 	AllowPlainHTTP bool `json:"allow_plain_http,omitempty"`
+	// PublicURL is where agents reach this listener, such as
+	// https://airlock.example.com:8443. It is only shown: the GUI puts it
+	// in the commands it prints for a token. Optional.
+	PublicURL string `json:"public_url,omitempty"`
 	// SessionTimeout ends an MCP session idle this long; zero means 1h.
 	SessionTimeout spec.Duration `json:"session_timeout,omitempty"`
 }
@@ -202,6 +206,12 @@ func (a *API) check() []string {
 	}
 	if a.TLS != nil && (a.TLS.Cert == "" || a.TLS.Key == "") {
 		p = append(p, "api.tls needs cert and key")
+	}
+	if a.PublicURL != "" {
+		if u, err := url.Parse(a.PublicURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+			strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			p = append(p, "api.public_url must be the address agents use, such as https://airlock.example.com:8443 (no path)")
+		}
 	}
 	return p
 }

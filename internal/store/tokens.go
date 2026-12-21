@@ -299,6 +299,7 @@ func (s *Store) ListTokens() ([]Token, error) {
 
 // RevokeToken deletes a token; its secret stops working at once.
 func (s *Store) RevokeToken(name string) error {
+	defer s.forgetTokenUse(name)
 	return s.update(func(tx *bolt.Tx) error {
 		tokens := tx.Bucket(bTokens)
 		t, found, err := getToken(tokens, name)

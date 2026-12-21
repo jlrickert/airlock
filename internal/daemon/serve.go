@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -211,8 +212,9 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	if cfg.Web != nil {
 		if d.gui, err = web.New(web.Config{
 			Owner: d.own, Log: log, BaseURL: cfg.Web.BaseURL,
+			PublicURL:    strings.TrimRight(cfg.API.PublicURL, "/"),
 			AllowedCIDRs: prefixes(cfg.Web.AllowedCIDRs), TrustedProxies: prefixes(cfg.Web.TrustedProxies),
-			Version: opts.Version, Records: d.ring,
+			Version: opts.Version, Tools: d.gw, Records: d.ring,
 		}); err != nil {
 			return d, fmt.Errorf("web: %w", err)
 		}
