@@ -145,4 +145,7 @@ type ToolRunner interface {
 	RunAsOwner(ctx context.Context, who audit.Actor, tool, connection string, params map[string]json.RawMessage, dryRun bool) (isError bool, result json.RawMessage, err error)
 	// ToolsFor lists what a token's scope resolves to now.
 	ToolsFor(tok store.Token) ([]store.ToolInfo, error)
+	// ReadOutput reads a page of output kept from an owner's run, as
+	// read_output does for an agent.
+	ReadOutput(id, stream string, offset, length int) (json.RawMessage, bool)
 }

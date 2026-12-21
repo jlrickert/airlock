@@ -1,0 +1,19 @@
+{
+  "name": "big_report",
+  "type": "shell",
+  "tags": ["ops"],
+  "description": "A long numbered report, bigger than what a result holds inline; the rest is read with read_output.",
+  "params": {
+    "type": "object", "additionalProperties": false,
+    "properties": {
+      "rows": {"type": "integer", "minimum": 1, "maximum": 1000000, "default": 120000,
+               "description": "How many rows to print (about 26 bytes each)."}
+    }
+  },
+  "args": ["{rows}"],
+  "output": {"format": "lines", "description": "One numbered row per line."},
+  "writes": false,
+  "fanout": true,
+  "timeout": "30s",
+  "max_output": "1MiB"
+}

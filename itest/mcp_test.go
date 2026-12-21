@@ -109,6 +109,7 @@ func withoutOutput(body map[string]any) string {
 		delete(m, "stdout")
 		delete(m, "stderr")
 		delete(m, "data")
+		delete(m, "text") // read_output
 	}
 	strip(body)
 	if rs, ok := body["results"].([]any); ok {

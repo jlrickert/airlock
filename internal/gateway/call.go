@@ -53,17 +53,21 @@ func agentErr(code, format string, args ...any) *AgentError {
 
 // Result is what one target returned.
 type Result struct {
-	Target    string      `json:"target"`
-	OK        bool        `json:"ok"`
-	ExitCode  int         `json:"exit_code"`
-	Stdout    string      `json:"stdout"`
-	Stderr    string      `json:"stderr,omitempty"`
-	Data      any         `json:"data,omitempty"`
-	TimedOut  bool        `json:"timed_out,omitempty"`
-	Truncated bool        `json:"truncated,omitempty"`
-	DryRun    bool        `json:"dry_run,omitempty"`
-	Error     *AgentError `json:"error,omitempty"`
+	Target    string `json:"target"`
+	OK        bool   `json:"ok"`
+	ExitCode  int    `json:"exit_code"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr,omitempty"`
+	Data      any    `json:"data,omitempty"`
+	TimedOut  bool   `json:"timed_out,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	DryRun    bool   `json:"dry_run,omitempty"`
+	// Kept is set when the whole output was kept to read later.
+	Kept  *Kept       `json:"full_output,omitempty"`
+	Error *AgentError `json:"error,omitempty"`
 }
+
+var errNoOutput = errors.New("no such kept output for this token")
 
 // ownerName is the name of RunAsOwner's stand-in token.
 const ownerName = audit.Owner
@@ -233,6 +237,9 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 		g.audit(who, name, "", reqID, start, err, "targets", n)
 		return res
 	}
+	if name == builtin.ReadOutput {
+		return g.readOutput(who, tok, raw, reqID, start)
+	}
 	e := cat.tools[name]
 	if e == nil {
 		g.audit(who, name, "", reqID, start, errors.New("tool not in catalog"))
@@ -261,11 +268,15 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 	}
 
 	perTarget := min(int(e.def.MaxOutput), maxResultTotal/len(targets))
+	keep := 0
+	if e.def.KeepOutput != spec.KeepNever {
+		keep = g.outputs.cfg.MaxSize
+	}
 	results := make([]Result, len(targets))
 	var wg sync.WaitGroup
 	for i, t := range targets {
 		wg.Go(func() {
-			results[i] = g.runOne(ctx, who, tok, e, cat.conns[t], a, reqID, perTarget)
+			results[i] = g.runOne(ctx, who, tok, e, cat.conns[t], a, reqID, perTarget, keep/len(targets))
 		})
 	}
 	wg.Wait()
@@ -273,6 +284,7 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 	if len(targets) == 1 && a.target != "" {
 		r := results[0]
 		res := textResult(envelope{Result: &r, UntrustedContent: true})
+		res.Content = append(res.Content, resourceLinks(r)...)
 		res.IsError = !r.OK || r.ExitCode != 0
 		if r.Data != nil {
 			res.StructuredContent = r.Data
@@ -286,12 +298,15 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 		}
 	}
 	res := textResult(envelope{Results: results, UntrustedContent: true})
+	res.Content = append(res.Content, resourceLinks(results...)...)
 	res.IsError = allFailed
 	return res
 }
 
-// runOne runs the tool on one connection and prepares its result.
-func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.Token, e *entry, conn store.Connection, a args, reqID string, maxOut int) Result {
+// runOne runs the tool on one connection and prepares its result. maxOut
+// bounds the inline output; keep, when above it, is how much may be kept
+// to read later.
+func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.Token, e *entry, conn store.Connection, a args, reqID string, maxOut, keep int) Result {
 	start := time.Now()
 	r := Result{Target: conn.Name, DryRun: a.dryRun}
 	var req protocol.Request
@@ -301,7 +316,10 @@ func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.To
 		r.Error = agentErr(CodeToolFailed, "the tool is not set up for this target")
 		return r
 	}
-	req.RequestID, req.DryRun = reqID, a.dryRun
+	if keep <= maxOut {
+		keep = 0
+	}
+	req.RequestID, req.DryRun, req.KeepOutput = reqID, a.dryRun, int64(keep)
 
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(e.def.Timeout)+callGrace)
 	defer cancel()
@@ -326,8 +344,8 @@ func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.To
 
 	r.OK = true
 	r.ExitCode, r.TimedOut = resp.ExitCode, resp.TimedOut
-	whole, complete := g.shape(&r, conn.Rewrite, resp.Stdout, resp.Stderr, resp.Truncated,
-		maxOut)
+	whole, complete := g.shape(&r, tok, e.name, reqID, conn.Rewrite, resp.Stdout, resp.Stderr, resp.Truncated,
+		maxOut, keep, e.def.KeepOutput == spec.KeepAlways)
 	if o := e.def.Output; o != nil && len(o.Schema) > 0 && r.ExitCode == 0 && complete {
 		var data any
 		if err := json.Unmarshal([]byte(whole), &data); err != nil {
@@ -338,23 +356,37 @@ func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.To
 		}
 	}
 	extra := []any{"exit_code", r.ExitCode, "timed_out", r.TimedOut, "dry_run", a.dryRun}
+	if r.Kept != nil {
+		extra = append(extra, "kept_bytes", r.Kept.StdoutBytes+r.Kept.StderrBytes, "output", r.Kept.ID)
+	}
 	g.audit(who, e.name, conn.Name, reqID, start, nil, extra...)
 	return r
 }
 
 // shape cleans a run's output (rewrites and redaction) and cuts the
-// inline copy to inline bytes. It returns the cleaned stdout and whether
+// inline copy to inline bytes (a short preview when always). When keep is
+// set and the copy was cut, or always, the whole cleaned output is kept
+// for the token to read later. It returns the cleaned stdout and whether
 // it is complete within inline, for parsing structured output.
-func (g *Gateway) shape(r *Result, rules []store.Rewrite, stdout, stderr string,
-	runnerCut bool, inline int) (string, bool) {
-	whole := inline
+func (g *Gateway) shape(r *Result, tok store.Token, tool, reqID string, rules []store.Rewrite, stdout, stderr string,
+	runnerCut bool, inline, keep int, always bool) (string, bool) {
+	whole := max(inline, keep)
 	so, cutOut := output.Clean(stdout, rules, whole)
 	se, cutErr := output.Clean(stderr, rules, whole)
 	shown := inline
+	if always && keep > 0 {
+		shown = min(inline, outputPreview)
+	}
 	var c1, c2 bool
 	r.Stdout, c1 = output.Truncate(so, shown)
 	r.Stderr, c2 = output.Truncate(se, 64<<10)
 	r.Truncated = runnerCut || cutOut || cutErr || c1 || c2
+	if keep > 0 && (c1 || c2 || always) {
+		id, exp := g.outputs.put(&keptOutput{token: tok.Name, hash: tokenHash(tok), tool: tool, target: r.Target,
+			req: reqID, stdout: so, stderr: se})
+		r.Kept = &Kept{ID: id, URI: outputURIPrefix + id, StdoutBytes: len(so), StderrBytes: len(se), Expires: exp,
+			Truncated: runnerCut || cutOut || cutErr}
+	}
 	return so, !runnerCut && !cutOut && len(so) <= inline
 }
 

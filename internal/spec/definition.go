@@ -30,8 +30,12 @@ type Definition struct {
 	Fanout      bool              `json:"fanout"`
 	Timeout     Duration          `json:"timeout,omitempty"`
 	MaxOutput   Size              `json:"max_output,omitempty"`
-	Stderr      string            `json:"stderr,omitempty"`
-	DryRun      *DryRun           `json:"dry_run,omitempty"`
+	// KeepOutput says when airlockd keeps the whole output for the agent
+	// to read later: overflow (the default: when it is over max_output),
+	// always, or never.
+	KeepOutput string  `json:"keep_output,omitempty"`
+	Stderr     string  `json:"stderr,omitempty"`
+	DryRun     *DryRun `json:"dry_run,omitempty"`
 	// Tags are the owner's words for the tool. A token may allow or deny
 	// tools by them, so a tag change is a new version like any other.
 	Tags []string `json:"tags,omitempty"`
@@ -65,6 +69,13 @@ const (
 	FormatTable = "table"
 )
 
+// When output is kept.
+const (
+	KeepOverflow = "overflow"
+	KeepAlways   = "always"
+	KeepNever    = "never"
+)
+
 // Stderr handling.
 const (
 	StderrReturn  = "return"
@@ -78,8 +89,11 @@ const (
 	MaxTimeout       = Duration(10 * time.Minute)
 	DefaultMaxOutput = Size(1 << 20)
 	MaxMaxOutput     = Size(8 << 20)
-	MaxScriptSize    = 1 << 20
-	ScriptPath       = "/dev/fd/3"
+	// MaxKeepOutput bounds what a run may print when airlockd keeps its
+	// output, so the runner's answer stays under the transport's 64 MiB.
+	MaxKeepOutput = Size(48 << 20)
+	MaxScriptSize = 1 << 20
+	ScriptPath    = "/dev/fd/3"
 )
 
 // TypeCustom is the script type that requires an explicit interpreter.
@@ -244,6 +258,11 @@ func (d *Definition) Validate() error {
 	}
 	if d.MaxOutput < 0 || d.MaxOutput > MaxMaxOutput {
 		p.add("max_output must be at most %s", MaxMaxOutput)
+	}
+	switch d.KeepOutput {
+	case "", KeepOverflow, KeepAlways, KeepNever:
+	default:
+		p.add("keep_output must be overflow, always or never")
 	}
 	switch d.Stderr {
 	case "", StderrReturn, StderrDrop, StderrOnError:

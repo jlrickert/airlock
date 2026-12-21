@@ -95,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /connections/import", s.importConnections)
 
 	route("POST /tools/{name}/run", s.runTool)
+	route("GET /outputs/{id}", s.readOutput)
 
 	route("GET /credentials", s.listCredentials)
 	route("POST /credentials", s.createCredential)

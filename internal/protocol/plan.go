@@ -93,6 +93,9 @@ func plan(req *Request, home string, interpreter func(path string) error) (*Plan
 		return nil, bad(err.Error())
 	}
 	maxOut := int64(def.MaxOutput)
+	if def.KeepOutput != spec.KeepNever && req.KeepOutput > maxOut {
+		maxOut = min(req.KeepOutput, int64(spec.MaxKeepOutput))
+	}
 	return &Plan{
 		Argv:      append(argv, args...),
 		Env:       env,

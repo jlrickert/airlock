@@ -37,6 +37,9 @@ type Config struct {
 	Tools Tools `json:"tools"`
 	// Servers tunes airlockd's SSH connections to servers.
 	Servers Servers `json:"servers"`
+	// Outputs bounds output kept for agents to read later (read_output),
+	// when a tool prints more than it may return.
+	Outputs Outputs `json:"outputs"`
 }
 
 // API configures the listener for /mcp and /api/v1.
@@ -48,6 +51,14 @@ type API struct {
 	AllowPlainHTTP bool `json:"allow_plain_http,omitempty"`
 	// SessionTimeout ends an MCP session idle this long; zero means 1h.
 	SessionTimeout spec.Duration `json:"session_timeout,omitempty"`
+}
+
+// Outputs bounds kept output. Zero fields take the defaults: kept 1h, at
+// most 32MiB a call and 256MiB in all, in memory only.
+type Outputs struct {
+	TTL       spec.Duration `json:"ttl,omitempty"`
+	MaxSize   spec.Size     `json:"max_size,omitempty"`
+	MaxMemory spec.Size     `json:"max_memory,omitempty"`
 }
 
 // TLS names the certificate and key files.
@@ -138,6 +149,15 @@ func (c *Config) check() error {
 	}
 	if c.Tools.PerConnection < 0 || c.Tools.Total < 0 {
 		p = append(p, "tools limits must not be negative")
+	}
+	if o := c.Outputs; o.TTL > spec.Duration(24*time.Hour) {
+		p = append(p, "outputs.ttl must be between 0 (the default, 1h) and 24h")
+	}
+	if o := c.Outputs; o.MaxSize < 0 || o.MaxSize > spec.MaxKeepOutput {
+		p = append(p, fmt.Sprintf("outputs.max_size must be between 0 (the default, 32MiB) and %s", spec.MaxKeepOutput))
+	}
+	if o := c.Outputs; o.MaxMemory < 0 || (o.MaxMemory > 0 && o.MaxMemory < o.MaxSize) {
+		p = append(p, "outputs.max_memory must not be negative or below outputs.max_size")
 	}
 	if len(p) > 0 {
 		return fmt.Errorf("config: %s", strings.Join(p, "; "))

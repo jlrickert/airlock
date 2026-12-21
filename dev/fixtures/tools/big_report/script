@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+seq -f 'report row %07g of the day' 1 "$1"

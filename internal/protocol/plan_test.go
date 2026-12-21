@@ -103,6 +103,37 @@ func TestPlanRunRefusals(t *testing.T) {
 	}
 }
 
+// KeepOutput raises the capture cap, up to spec.MaxKeepOutput, unless the
+// tool says keep_output never.
+func TestPlanRunKeepOutput(t *testing.T) {
+	for _, c := range []struct {
+		keep, def string
+		ask       int64
+		want      int64
+	}{
+		{"", "", 0, int64(spec.DefaultMaxOutput)},
+		{"", "", 32 << 20, 32 << 20},
+		{"", "", 1 << 30, int64(spec.MaxKeepOutput)},
+		{"", "", 1024, int64(spec.DefaultMaxOutput)}, // never below max_output
+		{spec.KeepNever, "never", 32 << 20, int64(spec.DefaultMaxOutput)},
+		{spec.KeepAlways, "always", 32 << 20, 32 << 20},
+	} {
+		def := echoDef
+		if c.keep != "" {
+			def = strings.Replace(def, `{`, `{"keep_output":"`+c.keep+`",`, 1)
+		}
+		req := runReq(t, def, `{"v":"a"}`, false)
+		req.KeepOutput = c.ask
+		plan, perr := PlanRun(req, "/home/u", allowAll)
+		if perr != nil {
+			t.Fatal(perr.Message)
+		}
+		if plan.MaxOutput != c.want {
+			t.Errorf("keep_output %q, asked %d: cap %d, want %d", c.def, c.ask, plan.MaxOutput, c.want)
+		}
+	}
+}
+
 func TestResultResponse(t *testing.T) {
 	for _, c := range []struct {
 		mode   string

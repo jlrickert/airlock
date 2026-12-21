@@ -36,6 +36,10 @@ type Request struct {
 	Interpreter []string         `json:"interpreter,omitempty"`
 	Script      []byte           `json:"script,omitempty"`
 
+	// KeepOutput raises the run's output cap above the tool's max_output,
+	// so airlockd can keep the whole output (at most spec.MaxKeepOutput).
+	KeepOutput int64 `json:"keep_output,omitempty"`
+
 	// run
 	Params map[string]json.RawMessage `json:"params,omitempty"`
 	DryRun bool                       `json:"dry_run,omitempty"`

@@ -40,6 +40,13 @@ func (f *fakeTools) ToolsFor(tok store.Token) ([]store.ToolInfo, error) {
 	return gateway.ToolsFor(f.st, tok)
 }
 
+func (f *fakeTools) ReadOutput(id, stream string, offset, length int) (json.RawMessage, bool) {
+	if f.next != nil {
+		return f.next.ReadOutput(id, stream, offset, length)
+	}
+	return nil, false
+}
+
 func (f *fakeTools) RunAsOwner(ctx context.Context, who audit.Actor, tool, connection string, params map[string]json.RawMessage, dryRun bool) (bool, json.RawMessage, error) {
 	if f.next != nil {
 		return f.next.RunAsOwner(ctx, who, tool, connection, params, dryRun)
