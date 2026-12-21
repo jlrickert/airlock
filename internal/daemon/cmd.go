@@ -167,7 +167,7 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 	ownerCmd := &cobra.Command{Use: "owner", Short: "Owner credentials", Args: cobra.NoArgs}
 	tokenCmd := &cobra.Command{
 		Use:   "token",
-		Short: "Create an owner API token (shown once)",
+		Short: "Create an owner API token for the airlock CLI (shown once)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadCfg()
@@ -371,6 +371,6 @@ func runInit(cfg *Config, genKey bool, stdio IO) error {
 			vault.CredentialName+" or in the file named by "+vault.EnvKeyFile+" (mode 0600).")
 	}
 	fmt.Fprintf(stdio.Err, "initialized %s (vault: %s, secret from %s)\n", cfg.DBPath(), h.KDF, source)
-	fmt.Fprintln(stdio.Err, "next: airlockd serve, then airlockd owner token")
+	fmt.Fprintln(stdio.Err, "next: airlockd serve, then airlockd owner token for the airlock CLI")
 	return nil
 }

@@ -1,6 +1,7 @@
 package store
 
-// ToolInfo is one tool a token may call and where, for the owner's views. The gateway
+// ToolInfo is one tool a token may call and where, for the owner's views
+// (the CLI's token show). The gateway
 // builds it with the same code that builds an agent's tool list.
 type ToolInfo struct {
 	Name        string   `json:"name"`

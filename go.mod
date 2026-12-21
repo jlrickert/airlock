@@ -3,6 +3,7 @@ module github.com/jlrickert/airlock
 go 1.27.5
 
 require (
+	github.com/jlrickert/cli-toolkit v1.5.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0

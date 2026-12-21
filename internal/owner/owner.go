@@ -1,5 +1,5 @@
 // Package owner is what the owner may change, or take out of the vault,
-// whichever way they come in: the API,
+// whichever way they come in: the API (and the CLI on it),
 // the admin socket. Each is one method that takes who is acting, holds
 // the rules every way in shares, and writes one audit record. The
 // front-ends decode, call and render.

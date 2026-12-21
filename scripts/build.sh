@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds static binaries into ./bin. The runner is built first for both Linux
-# architectures and embedded into airlockd.
+# architectures and embedded into airlockd and airlock.
 set -eu
 export CGO_ENABLED=0
 flags="-trimpath"
@@ -11,7 +11,7 @@ for arch in amd64 arm64; do
 done
 mkdir -p internal/runnerbin/bin
 cp bin/airlock-runner-linux-* internal/runnerbin/bin/
-for cmd in airlockd; do
+for cmd in airlockd airlock; do
   [ -d "cmd/$cmd" ] || continue
   go build $flags -tags embedrunner -o "bin/$cmd" "./cmd/$cmd"
 done

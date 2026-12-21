@@ -4,7 +4,7 @@ go = "1.27.5"
 golangci-lint = "2.15.0"
 
 [tasks.build]
-description = "Build the runner for linux/amd64+arm64, then airlockd with the runners embedded, into ./bin"
+description = "Build the runner for linux/amd64+arm64, then airlockd and airlock with the runners embedded, into ./bin"
 run = "scripts/build.sh"
 
 [tasks.test]
