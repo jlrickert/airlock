@@ -1,0 +1,13 @@
+{{define "content"}}
+{{- template "pagehead" (pagehead . "Approvals" (help "Changes sent with an owner token or a CLI session wait here until you approve them with your passkey. Reads never wait."))}}
+{{- template "section" (section "waiting" "Waiting" "table" (table "approval-row" .Data (cols "Change" "Sent with" "From" "Expires") (empty "Nothing is waiting.")) (count (len .Data)))}}
+{{end}}
+
+{{define "approval-row"}}
+<tr>
+  <td data-label="Change"><a href="/approvals/{{.ID}}"><code>{{.What}}</code></a></td>
+  <td data-label="Sent with">{{.Token}}</td>
+  <td data-label="From"><code>{{.Addr}}</code></td>
+  <td data-label="Expires">{{when .Expires}}</td>
+</tr>
+{{- end}}

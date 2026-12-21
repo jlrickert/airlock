@@ -1,0 +1,42 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . $d.What mono (crumbs (crumb "/approvals" "Approvals")) (intro "Approve only a change you made yourself. Once approved it runs exactly as sent."))}}
+{{- template "section" (section "request" "Request" "approval-request" $d stack (optIf $d.Pending (badge "warn" "waiting")) (optIf (not $d.Pending) (badge "" $d.State)))}}
+{{- template "diffs" $d.Sections}}
+{{- template "section" (section "body" "Body" "approval-body" $d)}}
+{{- if $d.Pending}}
+{{- template "section" (section "decide" "Decide" "approval-decide" . stack)}}
+{{- end}}
+{{end}}
+
+{{define "approval-request"}}
+<dl class="facts">
+  <dt>Method</dt><dd><code>{{.Method}}</code></dd>
+  <dt>Path</dt><dd><code>{{.Path}}</code></dd>
+  <dt>Sent with</dt><dd>{{.Token}}</dd>
+  <dt>From address</dt><dd><code>{{.Addr}}</code></dd>
+  <dt>Sent</dt><dd>{{when .Created}}</dd>
+  <dt>Expires</dt><dd>{{when .Expires}}</dd>
+</dl>
+{{end}}
+
+{{define "approval-body"}}
+{{- if .Summary}}
+<pre class="code" tabindex="0" aria-label="Request body">{{.Summary}}</pre>
+<p class="hint">Passwords, private keys, passphrases and bundles are hidden.</p>
+{{- else}}
+{{- template "empty" "No body."}}
+{{- end}}
+{{end}}
+
+{{define "approval-decide"}}
+<div class="actions">
+  <button type="button" class="button" data-passkey-approve data-passkey-id="{{.Data.ID}}" hidden>Approve with passkey</button>
+  <form method="post" action="/approvals/{{.Data.ID}}/deny">
+    {{- template "csrf" .CSRF}}
+    <button type="submit" class="button danger">Deny</button>
+  </form>
+</div>
+<p class="hint" data-passkey-unsupported hidden>This browser cannot use passkeys, so it cannot approve. Deny, or approve from a browser that can.</p>
+<p class="error" data-passkey-status role="status"></p>
+{{end}}

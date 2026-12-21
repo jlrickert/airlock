@@ -43,6 +43,10 @@ type Server struct {
 	// where they are approved. Without either, device login is off.
 	Devices *approval.Devices
 	WebURL  string
+	// Approvals holds changes waiting for the owner's passkey; nil never
+	// holds one. Changes are held while the owner has a passkey and has
+	// not turned approval off.
+	Approvals *approval.Queue
 	// Limit slows device-login attempts per address; nil makes one.
 	Limit *passwd.Limiter
 
@@ -96,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /status", s.status)
 	route("GET /session", s.getSession)
 	route("DELETE /session", s.endSession)
+	route("GET /approvals/{id}", s.getApproval)
 	mux.Handle("POST "+wire.Prefix+"/device", s.public(s.startDevice))
 	mux.Handle("POST "+wire.Prefix+"/device/token", s.public(s.deviceToken))
 
@@ -176,7 +181,14 @@ func (s *Server) auth(h handler) http.Handler {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), tokenKey{}, tok))
-		err = h(w, r)
+		held, err := s.approvalRequired(r)
+		switch {
+		case err != nil:
+		case held:
+			err = s.hold(w, r, tok, h)
+		default:
+			err = h(w, r)
+		}
 		if err != nil {
 			s.writeError(w, r, err)
 		}

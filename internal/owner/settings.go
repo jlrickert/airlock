@@ -5,9 +5,10 @@ import (
 	"github.com/jlrickert/airlock/internal/store"
 )
 
-// Settings records.
+// Settings records. A switch record's Subject is the switch.
 const (
 	SettingsSave = "settings_save"
+	SwitchSet    = "switch_set"
 )
 
 // UpdateSettings applies fn to the owner's settings and saves them. group
@@ -21,4 +22,24 @@ func (s *Service) UpdateSettings(who audit.Actor, group string, fn func(*store.S
 	}
 	s.record(SettingsSave, who, "", "", nil, "group", group)
 	return out, nil
+}
+
+// The owner's switches, by name.
+const (
+	SwitchCLIApproval = "cli_approval"
+)
+
+// SetSwitch turns one of the owner's switches on or off.
+func (s *Service) SetSwitch(who audit.Actor, name string, on bool) error {
+	set := map[string]func(*store.Switches){
+		SwitchCLIApproval: func(w *store.Switches) { w.CLIApproval = on },
+	}[name]
+	if set == nil {
+		return badRequest("there is no switch %q", name)
+	}
+	if _, err := s.Store.SetSwitches(set); err != nil {
+		return err
+	}
+	s.record(SwitchSet, who, "", name, nil, "on", on)
+	return nil
 }

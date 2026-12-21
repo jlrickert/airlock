@@ -36,6 +36,11 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"token-revoked":        "Token revoked. Agents using it are refused from now on.",
 	"device-approved":      "Login approved. The terminal finishes signing in within a few seconds.",
 	"device-denied":        "Login denied. The terminal is told so.",
+	"change-approved":      "Change approved. It runs now, and the terminal gets its result.",
+	"change-denied":        "Change denied. Nothing was changed, and the terminal is told so.",
+	"change-gone":          "That change is no longer waiting: it was decided or it expired.",
+	"approval-on":          "CLI changes now wait for your passkey.",
+	"approval-off":         "CLI changes no longer wait for your passkey.",
 	"script-rolled-back":   "Done. That version is live now.",
 	"script-deleted":       "Script deleted.",
 }

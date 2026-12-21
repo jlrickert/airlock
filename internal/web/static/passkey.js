@@ -270,6 +270,74 @@ async function reauth(button) {
   }
 }
 
+// --- approving a CLI change ---------------------------------------------------------
+
+async function approve(button) {
+  const id = encodeURIComponent(button.dataset.passkeyId ?? "");
+  const options = await post(`/approvals/${id}/options`);
+  if (!options.ok) {
+    say(options.data.error ?? tryAgain);
+    return;
+  }
+  const publicKey = requestOptions(options.data);
+  let credential;
+  try {
+    credential = await navigator.credentials.get({ publicKey });
+  } catch (err) {
+    say(err.name === "NotAllowedError" ? "No passkey was used; nothing was approved." : "The browser could not use a passkey.");
+    return;
+  }
+  const answer = credentialJSON(credential);
+  const verified = await post(`/approvals/${id}/approve`, answer);
+  if (verified.ok) {
+    location.assign(verified.data.redirect ?? "/approvals");
+    return;
+  }
+  say(verified.data.error ?? tryAgain);
+  if (verified.status === 404 && verified.data.error?.startsWith("This passkey")) {
+    await forget(publicKey.rpId, answer.id);
+  }
+}
+
+// --- registration -----------------------------------------------------------------
+
+async function register() {
+  const options = await post("/security/passkeys/options");
+  if (!options.ok) {
+    say(options.data.error ?? tryAgain);
+    return;
+  }
+  const publicKey = creationOptions(options.data);
+  let credential;
+  try {
+    credential = await navigator.credentials.create({ publicKey });
+  } catch (err) {
+    const messages = {
+      InvalidStateError: "This passkey provider already holds a passkey for this gateway.",
+      NotAllowedError: "No passkey was created.",
+      SecurityError: "The browser refused: the gateway's base_url must match the address in the address bar.",
+    };
+    say(messages[err.name] ?? "The browser could not create a passkey.");
+    return;
+  }
+  const answer = credentialJSON(credential);
+  let stored = false;
+  try {
+    const verified = await post("/security/passkeys", answer);
+    if (verified.ok) {
+      stored = true;
+      location.assign(verified.data.redirect ?? "/security");
+      return;
+    }
+    say(verified.data.error ?? tryAgain);
+  } finally {
+    // A passkey the gateway did not keep would be offered for nothing.
+    if (!stored) {
+      await forget(publicKey.rp.id, answer.id);
+    }
+  }
+}
+
 // --- wiring ---------------------------------------------------------------------------
 
 function report(err) {
@@ -284,12 +352,13 @@ const actions = {
   passkeyLogin: () => signIn(false),
   passkeyReauth: (button) => reauth(button),
   passkeyRegister: () => register(),
+  passkeyApprove: (button) => approve(button),
 };
 
 document.addEventListener("click", async ({ target }) => {
   const button =
     target instanceof Element
-      ? target.closest("[data-passkey-login], [data-passkey-reauth], [data-passkey-register]")
+      ? target.closest("[data-passkey-login], [data-passkey-reauth], [data-passkey-register], [data-passkey-approve]")
       : null;
   if (!button || button.disabled) {
     return;
@@ -317,10 +386,10 @@ async function setUp() {
   // Creating one needs a passkey provider on this device, and the
   // autofill that later offers it.
   const create = anyPasskey && caps.passkeyPlatformAuthenticator && caps.conditionalGet;
-  show("[data-passkey-login], [data-passkey-reauth]", anyPasskey);
+  show("[data-passkey-login], [data-passkey-reauth], [data-passkey-approve]", anyPasskey);
   show("[data-passkey-register]", create);
   const offered = document.querySelector(
-    "[data-passkey-login], [data-passkey-reauth], [data-passkey-register]",
+    "[data-passkey-login], [data-passkey-reauth], [data-passkey-register], [data-passkey-approve]",
   );
   const usable = document.querySelector("[data-passkey-register]") ? create : anyPasskey;
   show("[data-passkey-unsupported]", Boolean(offered) && !usable);

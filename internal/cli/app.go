@@ -27,6 +27,7 @@ import (
 	"github.com/jlrickert/airlock/internal/client"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // Exit codes.
@@ -63,6 +64,9 @@ func ExitCode(err error) int {
 	var ce *client.Error
 	if errors.As(err, &ce) && ce.NotFound() {
 		return ExitNotFound
+	}
+	if ce != nil && (ce.Code == wire.CodeApprovalDenied || ce.Code == wire.CodeApprovalExpired) {
+		return ExitDenied
 	}
 	return ExitError
 }
@@ -166,6 +170,7 @@ func (a *App) client() (*client.Client, error) {
 		return nil, &ExitErr{Code: ExitError, Err: fmt.Errorf("logged in to %s, not %s; run airlock login --server %s", sess.Server, server, server)}
 	}
 	c := client.New(server, sess.Token)
+	c.Notify = a.Err
 	return c, nil
 }
 

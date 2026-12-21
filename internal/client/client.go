@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,6 +21,9 @@ type Client struct {
 	Base  string // e.g. https://airlock.example.com
 	Token string
 	HTTP  *http.Client
+	// Notify, when set, is told where to approve a change the gateway
+	// holds for the owner's passkey.
+	Notify io.Writer
 }
 
 // New returns a client for server with an owner token.
@@ -47,7 +51,8 @@ func (e *Error) Error() string {
 func (e *Error) NotFound() bool { return e.Status == http.StatusNotFound }
 
 // Do sends a request; in is encoded as JSON, the response is decoded into
-// out (unless nil).
+// out (unless nil). A change the gateway holds for the owner's passkey is
+// waited for (see awaitApproval) and its eventual answer used instead.
 func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -60,6 +65,14 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	status, data, err := c.send(ctx, method, path, body, in != nil)
 	if err != nil {
 		return err
+	}
+	if status == http.StatusAccepted {
+		var held wire.ApprovalStatus
+		if json.Unmarshal(data, &held) == nil && held.Approval.ID != "" {
+			if status, data, err = c.awaitApproval(ctx, held.Approval); err != nil {
+				return err
+			}
+		}
 	}
 	if status >= 300 {
 		var e struct {
@@ -99,6 +112,46 @@ func (c *Client) send(ctx context.Context, method, path string, body io.Reader, 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	return resp.StatusCode, data, err
 }
+
+// awaitApproval says where to approve a held change, then long-polls until
+// it ran (its answer is returned), was denied, or expired.
+func (c *Client) awaitApproval(ctx context.Context, a wire.ApprovalInfo) (int, []byte, error) {
+	if c.Notify != nil {
+		fmt.Fprintf(c.Notify, "This change needs your approval. Approve it with your passkey at:\n\n  %s\n\nWaiting until %s...\n",
+			a.URL, a.Expires.Local().Format("15:04"))
+	}
+	for {
+		status, data, err := c.send(ctx, http.MethodGet, "/approvals/"+url.PathEscape(a.ID)+"?wait=30s", nil, false)
+		if err != nil {
+			return 0, nil, err
+		}
+		if status != http.StatusOK {
+			return status, data, nil
+		}
+		var st wire.ApprovalStatus
+		if err := json.Unmarshal(data, &st); err != nil {
+			return 0, nil, fmt.Errorf("decode approval: %w", err)
+		}
+		switch st.Approval.State {
+		case approvalDone:
+			if st.Result == nil {
+				return 0, nil, errors.New("the approved change returned no result")
+			}
+			return st.Result.Status, st.Result.Body, nil
+		case approvalDenied:
+			return 0, nil, &Error{Status: http.StatusForbidden, Code: wire.CodeApprovalDenied, Message: "the change was denied in the browser"}
+		case approvalExpired:
+			return 0, nil, &Error{Status: http.StatusForbidden, Code: wire.CodeApprovalExpired, Message: "the change was not approved in time; nothing was changed"}
+		}
+	}
+}
+
+// Approval states, as the gateway reports them.
+const (
+	approvalDone    = "done"
+	approvalDenied  = "denied"
+	approvalExpired = "expired"
+)
 
 // Path joins escaped path segments, e.g. Path("scripts", name).
 func Path(segs ...string) string {
