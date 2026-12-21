@@ -1,4 +1,5 @@
 /bin/
+/.dev/
 /internal/runnerbin/bin/
 .env
 .env.*

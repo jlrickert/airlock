@@ -19,6 +19,36 @@ run = "scripts/engine.sh run --rm -v \"$PWD\":/src -v airlock-gomod:/go/pkg/mod 
 description = "go vet and golangci-lint"
 run = ["go vet ./...", "golangci-lint run ./..."]
 
+[tasks.stack]
+description = "Start the dev stack (airlockd + two OpenSSH test servers); bare, see stack:seed"
+run = "scripts/stack.sh up"
+
+[tasks."stack:seed"]
+description = "Load dev/fixtures into the dev stack through the airlock CLI (credentials, tagged scripts, connections, agent tokens)"
+run = "scripts/stack.sh seed"
+
+[tasks."stack:logs"]
+description = "Follow the dev stack's logs"
+run = "scripts/stack.sh logs"
+
+[tasks."stack:down"]
+description = "Stop the dev stack, keeping its data"
+run = "scripts/stack.sh down"
+
+[tasks."stack:reset"]
+description = "Remove the dev stack and its data (keys in .dev/ are kept)"
+run = "scripts/stack.sh reset"
+
+[tasks.shell]
+description = "Same as shell:admin"
+run = "scripts/stack.sh shell admin"
+raw = true
+
+[tasks."shell:admin"]
+description = "Admin shell in the dev stack: airlock CLI logged in as the owner, .dev/ mounted, Claude Code"
+run = "scripts/stack.sh shell admin"
+raw = true
+
 [tasks.check]
 description = "Build, lint and unit tests"
 depends = ["build", "lint", "test"]
