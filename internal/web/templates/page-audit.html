@@ -1,0 +1,7 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Audit" (help "About the audit log" "Recent tool calls and changes, newest first. The gateway's audit log keeps them all."))}}
+{{- template "filterbar" $d.Bar}}
+{{- template "filterstate" $d.Bar}}
+{{- template "section" (section "records" "Records" "activity" $d.Table (optIf $d.Live (badge "ok" "live")))}}
+{{end}}

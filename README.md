@@ -259,7 +259,7 @@ The other pages do what the CLI does:
 - **Tokens**: the secret is shown once, on creation. Each token has four tabs: Overview (what it reaches, last use), Settings (the scope form), Tools (every tool
   it may call now, why, and on which connections, with the same filters plus
   one by connection) and Activity (its last 50
-  audit records; tools its choice
+  audit records, with a link to the live audit filter; tools its choice
   allows but a deny removes are listed apart). The form has the same chooser
   for connections and for tools: an "All" switch, then every tag in use (with
   how many carry it; airlock's own tags are marked) and every name, each set
@@ -280,6 +280,8 @@ The other pages do what the CLI does:
   and Reload show it again without running the tool. When output was [too
   big](#big-output) for a result, output up to 4 MiB is shown whole, and
   either way it can be downloaded.
+- **Audit**: recent records, newest first, growing live as calls happen;
+  filter by connection, tool or token.
 - **Vault**: its state, and unlocking it while sealed.
 
 **Settings** holds what the GUI and new connections start from, saved on the

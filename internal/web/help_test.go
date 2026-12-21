@@ -23,7 +23,7 @@ func TestHelpButtons(t *testing.T) {
 	for _, path := range []string{
 		"/", "/connections", "/connections/new", "/credentials", "/credentials/new", "/tokens", "/tokens/new",
 		"/scripts", "/scripts/uptime", "/scripts/uptime/access", "/scripts/uptime/edit", "/security",
-		"/vault",
+		"/audit", "/vault",
 	} {
 		w := h.do(req{method: "GET", path: path})
 		if w.Code != http.StatusOK {

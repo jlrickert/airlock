@@ -56,7 +56,7 @@ type Config struct {
 	// Tools runs a tool as the owner, through the agents' call path; nil
 	// leaves the run page out.
 	Tools owner.ToolRunner
-	// Records holds recent audit records; nil shows
+	// Records holds recent audit records for the audit page; nil shows
 	// none.
 	Records *audit.Ring
 	// Now is the clock (default time.Now).
@@ -186,6 +186,8 @@ func (s *Server) routes() {
 	page("GET /credentials/new", s.newCredentialPage)
 	page("GET /credentials/import", s.importCredentialsPage)
 	page("GET /credentials/{name}", s.credentialPage)
+	page("GET /audit", s.auditPage)
+	page("GET /audit/wait", s.auditWaitRows)
 	page("GET /run/{tool}", s.runPage)
 	page("POST /run/{tool}", s.runToolNow)
 	page("GET /run/output/{id}", s.runOutput)

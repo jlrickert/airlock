@@ -111,12 +111,22 @@ type Table struct {
 type TableRow struct{ It, Ctx any }
 
 // Activity is a table of audit records, newest first. Without is the
-// column the page already names, actor or connection.
+// column the page already names, actor or connection. Watch is the
+// address a live table asks for newer records at, first row up.
 type Activity struct {
 	Live    bool
 	Rows    []auditRow
 	Empty   string
 	Without string
+	Watch   string
+}
+
+// Cols is how many columns the table has.
+func (a Activity) Cols() int {
+	if a.Without != "" {
+		return 6
+	}
+	return 7
 }
 
 // Facts is a map shown as NAME and value, sorted by name, or Empty as a
@@ -549,6 +559,9 @@ var uiFuncs = template.FuncMap{
 	// Activity options.
 	"without": func(col string) opt {
 		return opt{"without", func(b any) bool { a, ok := b.(*Activity); ok = ok && keep(&a.Without, col); return ok }}
+	},
+	"watch": func(url string) opt {
+		return opt{"watch", func(b any) bool { a, ok := b.(*Activity); ok = ok && keep(&a.Watch, url); return ok }}
 	},
 	// Confirm options.
 	"danger": func() opt {

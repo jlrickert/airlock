@@ -25,26 +25,34 @@
 
 {{/* activity: an Activity (activity LIVE ROWS EMPTY opts…). Audit records
      as a table, or why there are none. Options: without actor|connection
-     (the column the page is about). */}}
+     (the column the page is about), watch URL (the table asks there for
+     newer records and puts them on top, as they happen). */}}
 {{define "activity"}}
 {{- if not .Live}}
 {{- template "empty" "This gateway keeps no recent records."}}
-{{- else if .Rows}}
+{{- else if or .Rows .Watch}}
 <table class="data collapse">
   <thead>
     <tr><th scope="col">Time</th><th scope="col">Event</th>{{if ne .Without "actor"}}<th scope="col">Who</th>{{end}}<th scope="col">Tool</th>{{if ne .Without "connection"}}<th scope="col">Connection</th>{{end}}<th scope="col">Result</th><th scope="col" class="num">Took</th><th scope="col">Details</th></tr>
   </thead>
-  <tbody>
+  <tbody{{if .Watch}} aria-live="polite"{{end}}>
     {{- template "activity-rows" .}}
   </tbody>
 </table>
+{{- if not .Rows}}
+{{- template "empty" .Empty}}
+{{- end}}
 {{- else}}
 {{- template "empty" .Empty}}
 {{- end}}
 {{- end}}
 
-{{/* activity-rows: an Activity's rows. */}}
+{{/* activity-rows: an Activity's rows, after the row that watches for
+     newer ones when it has one. A live table's fragment. */}}
 {{define "activity-rows"}}
+{{- with .Watch}}
+<tr hx-get="{{.}}" hx-trigger="load" hx-swap="outerHTML"><td colspan="{{$.Cols}}"><span class="hint">Watching for new records.</span></td></tr>
+{{- end}}
 {{- range .Rows}}
 <tr>
   <td data-label="Time">{{when .Time}}</td>
