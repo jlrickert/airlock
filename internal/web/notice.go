@@ -53,6 +53,8 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"grant-gone":           "That grant had already ended.",
 	"ssh-session-ended":    "SSH session ended, with everything open on it.",
 	"ssh-session-gone":     "That SSH session had already ended.",
+	"shell-ended":          "Session ended. Its client is told so, and the recording is closed.",
+	"shell-gone":           "That session had already ended.",
 	"script-rolled-back":   "Done. That version is live now.",
 	"script-deleted":       "Script deleted.",
 }

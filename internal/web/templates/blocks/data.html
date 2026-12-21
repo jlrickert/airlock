@@ -66,7 +66,7 @@
   {{- end}}
   <td data-label="Result">{{if .HasOK}}{{if .OK}}<span class="state ok">ok</span>{{else}}<span class="state err">failed</span>{{end}}{{end}}</td>
   <td data-label="Took" class="num">{{.Duration}}</td>
-  <td data-label="Details">{{.Error}}{{if and .Error .Other}} {{end}}{{with .Other}}<small>{{.}}</small>{{end}}</td>
+  <td data-label="Details">{{.Error}}{{if and .Error .Other}} {{end}}{{with .Other}}<small>{{.}}</small>{{end}}{{with .Recording}} <a href="/recordings?id={{.}}">recording</a>{{end}}</td>
 </tr>
 {{- end}}
 {{- end}}

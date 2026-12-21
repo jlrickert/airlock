@@ -152,8 +152,9 @@ type Col struct {
 	Num   bool
 }
 
-// Badge is a short state, such as ok or blocked; Class colors it.
-type Badge struct{ Class, Text string }
+// Badge is a short state, such as ok or blocked; Class colors it. One
+// with an ID is live: a script changes it, and a screen reader hears it.
+type Badge struct{ Class, Text, ID string }
 
 // Confirm is a dialog that asks before a change: a title, a line or a
 // define of explanation, and Submit and Cancel. Without script it stays
@@ -503,7 +504,10 @@ var uiFuncs = template.FuncMap{
 		return opt{"count", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Count, n); return ok }}
 	},
 	"badge": func(class, text string) opt {
-		return opt{"badge", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Badge, &Badge{class, text}); return ok }}
+		return opt{"badge", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Badge, &Badge{class, text, ""}); return ok }}
+	},
+	"livebadge": func(id, class, text string) opt {
+		return opt{"livebadge", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Badge, &Badge{class, text, id}); return ok }}
 	},
 	"wide": func() opt {
 		return opt{"wide", func(b any) bool {

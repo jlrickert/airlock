@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,12 +18,17 @@ var (
 	classAttrRe = regexp.MustCompile(`(?s)class="((?:[^"{]|\{\{.*?\}\})*)"`)
 	actionRe    = regexp.MustCompile(`(?s)\{\{.*?\}\}`)
 	classArgRe  = regexp.MustCompile(`\((?:class|badge) "([^"]*)"`)
+	liveBadgeRe = regexp.MustCompile(`\(livebadge \S+ "([^"]*)"`)
 	goClassRe   = regexp.MustCompile(`\bClass: "([^"]*)"`)
 	jsClassRe   = regexp.MustCompile(`classList\.(?:add|toggle)\("([^"]*)"`)
 	cssClassRe  = regexp.MustCompile(`\.([a-zA-Z][\w-]*)`)
 	cssSkipRe   = regexp.MustCompile(`(?s)/\*.*?\*/|url\([^)]*\)|"[^"]*"`)
 	dataAttrRe  = regexp.MustCompile(`\bdata-([a-z][a-z-]*)`)
 )
+
+// foreignClasses are classes in app.css that another's markup carries:
+// xterm.js draws the recording's screen.
+var foreignClasses = []string{"xterm"}
 
 // templateFiles is every template, by its path under templates/.
 func templateFiles(t *testing.T) map[string]string {
@@ -97,7 +103,8 @@ func TestPagesUseBlocks(t *testing.T) {
 }
 
 // usedClasses is every class the markup can carry: the words of each class
-// attribute outside its actions, the classes given to blocks (class, badge), those set in Go (Class: "…") and those a script adds.
+// attribute outside its actions, the classes given to blocks (class, badge,
+// livebadge), those set in Go (Class: "…") and those a script adds.
 func usedClasses(t *testing.T) map[string]bool {
 	t.Helper()
 	used := map[string]bool{}
@@ -110,7 +117,7 @@ func usedClasses(t *testing.T) map[string]bool {
 		for _, m := range classAttrRe.FindAllStringSubmatch(text, -1) {
 			add(actionRe.ReplaceAllString(m[1], " "))
 		}
-		for _, re := range []*regexp.Regexp{classArgRe} {
+		for _, re := range []*regexp.Regexp{classArgRe, liveBadgeRe} {
 			for _, m := range re.FindAllStringSubmatch(text, -1) {
 				add(m[1])
 			}
@@ -152,7 +159,7 @@ func TestClassesMatchStylesheet(t *testing.T) {
 		}
 	}
 	for c := range styled {
-		if !used[c] {
+		if !used[c] && !slices.Contains(foreignClasses, c) {
 			t.Errorf("class %q is in app.css but nothing carries it", c)
 		}
 	}

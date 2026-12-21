@@ -412,5 +412,6 @@
 {{- template "activity" (activity .Live .Activity "Nothing recent for this connection." (without "connection"))}}
 <p class="actions">
   <a class="button quiet" href="/audit?connection={{.Conn.Name}}">Watch live in Audit</a>
+  <a class="button quiet" href="/recordings?connection={{.Conn.Name}}">Recordings</a>
 </p>
 {{end}}

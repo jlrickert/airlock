@@ -62,7 +62,7 @@
   <td data-label="For">{{.Age}}</td>
   <td data-label="Direct" class="num">{{if .Direct}}<a href="/tunnels">{{.Direct}}</a>{{else}}0{{end}}</td>
   <td data-label="Forwarded" class="num">{{if .Forwarded}}<a href="/tunnels/forwarded">{{.Forwarded}}</a>{{else}}0{{end}}</td>
-  <td data-label="Shells" class="num">{{if .Shells}}{{.Shells}}{{else}}0{{end}}</td>
+  <td data-label="Shells" class="num">{{if .Shells}}<a href="/recordings?connection={{.Connection}}">{{.Shells}}</a>{{else}}0{{end}}</td>
   <td>{{if .ID}}{{template "end-login" (row .Login $d)}}{{end}}</td>
 </tr>
 {{- end}}
@@ -74,7 +74,7 @@
 <article class="session"{{with .LoginID}} id="{{.}}"{{else}}{{with .GrantID}} id="{{.}}"{{end}}{{end}}>
   <header class="session-head">
     <h3><code>{{.Name}}</code> <small>{{.Kind}}</small> → <a href="/connections/{{.Connection}}"><code>{{.Connection}}</code></a>{{if eq .Via "api"}} {{template "dest" .Dest}}{{end}}</h3>
-    <p class="session-facts">{{if eq .Via "ssh"}}SSH endpoint{{else}}<code>airlock tunnel open</code>{{end}} · {{with .Addr}}from <code>{{.}}</code> · {{end}}{{with .Client}}client <code>{{.}}</code> · {{end}}entry: {{.Entry}} · since {{.Since}} · {{len .Tunnels}} open{{if .Shells}} · {{.Shells}} shell{{if ne .Shells 1}}s{{end}}{{end}}</p>
+    <p class="session-facts">{{if eq .Via "ssh"}}SSH endpoint{{else}}<code>airlock tunnel open</code>{{end}} · {{with .Addr}}from <code>{{.}}</code> · {{end}}{{with .Client}}client <code>{{.}}</code> · {{end}}entry: {{.Entry}} · since {{.Since}} · {{len .Tunnels}} open{{if .Shells}} · <a href="/recordings?connection={{.Connection}}">{{.Shells}} shell{{if ne .Shells 1}}s{{end}}</a>{{end}}</p>
     {{- if .LoginID}}
     {{- template "end-login" (row .Login $d)}}
     {{- else if .GrantID}}

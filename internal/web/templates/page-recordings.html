@@ -1,0 +1,79 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Recordings" (help "Every shell and command run through the SSH endpoint, `airlock shell` and the `run_command` tool is recorded, including what is typed. File transfers keep only their sizes."))}}
+{{- if $d.Shells}}
+<div id="open-shells" hx-get="/recordings/open" hx-trigger="poll" hx-swap="innerHTML" data-poll="3000">
+  {{- template "open" $d}}
+</div>
+{{- end}}
+{{- template "filterbar" $d.Bar}}
+<div id="results">
+{{- template "filterstate" $d.Bar}}
+{{- template "section" (section "transcripts" (or (and $d.Active "Matching transcripts") "Transcripts") "transcripts" $d live (count $d.Count)
+  (help "View shows what the session printed, live while it is open; what was typed is only in the download. Files are asciicast v2: play one with `asciinema play FILE`, or replay it in a terminal with `airlock recording show ID`."))}}
+</div>
+{{end}}
+
+{{define "transcripts"}}
+{{- template "table" (table "transcript-row" .Recordings (cols "Started" "Who" "Connection" "Kind" "Command" "Size:num" "") (ctx .CSRF))}}
+{{- if not .Recordings}}
+{{- if .ID}}
+{{- template "empty" (print "There is no recording " .ID ". It may have passed the retention period.")}}
+{{- else if .Active}}
+{{- template "nomatch" .Bar}}
+{{- else}}
+{{- template "empty" "No recordings."}}
+{{- end}}
+{{- end}}
+{{- if .More}}<p class="hint">Showing the newest {{len .Recordings}}. Filter to see older ones.</p>{{end}}
+<p class="hint">Viewing and downloading need a recent full sign-in, since a transcript holds whatever was printed or typed.</p>
+{{end}}
+
+{{define "transcript-row"}}
+{{- with .It}}
+<tr>
+  <td data-label="Started">{{when .Started}}</td>
+  <th scope="row" data-label="Who"><code>{{.Who}}</code>{{with .Addr}} <small>{{.}}</small>{{end}}</th>
+  <td data-label="Connection"><code>{{.Connection}}</code></td>
+  <td data-label="Kind"><span class="state">{{kindText .Kind}}</span></td>
+  <td data-label="Command">{{with .Command}}<code>{{.}}</code>{{end}}</td>
+  <td data-label="Size" class="num">{{.Size}}</td>
+  <td><div class="row-actions">
+    <a class="button quiet" href="/recordings/{{.ID}}">View</a>
+    <form method="post" action="/recordings/{{.ID}}/download">
+      {{- template "csrf" $.Ctx}}
+      <button type="submit" class="button quiet">Download</button>
+    </form>
+  </div></td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{/* open: the open sessions, re-rendered on each refresh. */}}
+{{define "open"}}
+{{- template "section" (section "open" "Open" "open-shells" . (count (len .Open)))}}
+{{end}}
+
+{{define "open-shells"}}
+{{- template "table" (table "open-row" .Open (cols "Who" "From" "Connection" "Kind" "Open for:num" "Idle:num" "") (ctx .CSRF) (empty "No shells are open."))}}
+<p class="hint">Limits: {{.PerConnection}} at once per connection; each closes after {{.Idle}} without input or output and {{.Max}} at most.</p>
+{{end}}
+
+{{define "open-row"}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Who"><code>{{.Name}}</code> <span class="state">{{.WhoKind}}</span></th>
+  <td data-label="From">{{with .Addr}}<code>{{.}}</code>{{end}}</td>
+  <td data-label="Connection"><code>{{.Connection}}</code></td>
+  <td data-label="Kind">{{.Kind}}</td>
+  <td data-label="Open for" class="num">{{.Age}}</td>
+  <td data-label="Idle" class="num">{{.Idle}}</td>
+  <td><div class="row-actions">
+    <a class="button quiet" href="/recordings/{{.ID}}">Watch</a>
+    <button type="button" class="button quiet danger" commandfor="end-{{.ID}}" command="show-modal">End</button>
+    </div>
+    {{- template "end-session" $}}
+  </td>
+</tr>
+{{- end}}
+{{- end}}

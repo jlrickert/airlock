@@ -27,18 +27,19 @@ var auditWait = 25 * time.Second
 // auditKnown are the attributes the table shows in a column of their
 // own, and the one every record has.
 var auditKnown = map[string]bool{audit.KeyActor: true, audit.KeyTool: true, audit.KeyTarget: true, audit.KeyOK: true,
-	audit.KeyError: true, "duration_ms": true, "log": true}
+	audit.KeyError: true, "duration_ms": true, "recording": true, "log": true}
 
 type auditRow struct {
 	Time                      time.Time
 	Type, Actor, Tool, Target string
 	Duration, Error, Other    string
+	Recording                 string
 	OK, HasOK                 bool
 }
 
 func auditRowOf(rec audit.Record) auditRow {
 	row := auditRow{Time: rec.Time, Type: rec.Type, Actor: rec.Str(audit.KeyActor), Tool: rec.Str(audit.KeyTool),
-		Target: rec.Str(audit.KeyTarget), Error: rec.Str(audit.KeyError)}
+		Target: rec.Str(audit.KeyTarget), Error: rec.Str(audit.KeyError), Recording: rec.Str("recording")}
 	row.OK, row.HasOK = rec.Attrs[audit.KeyOK].(bool)
 	switch ms := rec.Attrs["duration_ms"].(type) {
 	case int64:

@@ -38,7 +38,7 @@ const (
 // Config is what the GUI needs from airlockd.
 type Config struct {
 	// Owner makes the owner's changes and records them, and holds what
-	// the GUI reads: the store and vault, what is open. Its
+	// the GUI reads: the store and vault, what is open, recordings. Its
 	// Audit log receives the GUI's own records too (sign-ins, factors).
 	Owner *owner.Service
 	Log   *slog.Logger
@@ -219,6 +219,11 @@ func (s *Server) routes() {
 		page("POST /tunnels/revoke", s.revokeGrant)
 		page("POST /tunnels/ssh/end", s.endSSHSession)
 	}
+	if s.cfg.Owner.Recordings != nil {
+		page("GET /recordings", s.recordingsPage)
+		page("GET /recordings/open", s.openShellList)
+		page("POST /recordings/end", s.endShell)
+	}
 	if s.cfg.Devices != nil {
 		page("GET /device", s.devicePage)
 		page("POST /device/approve", s.approveDevice)
@@ -251,6 +256,13 @@ func (s *Server) routes() {
 	page("POST /connections/{name}/settings/json", s.saveConnJSON)
 	fresh("POST /connections/{name}/rekey", s.rekeyConnection)
 	fresh("POST /connections/{name}/rekey/confirm", s.pinHostKey)
+	if s.cfg.Owner.Recordings != nil {
+		// Transcripts hold what was typed, passwords included.
+		fresh("POST /recordings/{id}/download", s.downloadRecording)
+		// and viewing shows what was printed.
+		fresh("GET /recordings/{id}", s.recordingPage)
+		fresh("GET /recordings/{id}/stream", s.recordingStream)
+	}
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 	})

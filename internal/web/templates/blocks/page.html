@@ -46,6 +46,7 @@
 {{/* section: a Section (section ID TITLE DEFINE DATA opts…). A titled
      card; DEFINE, rendered with DATA, is its body. With no TITLE it is a
      card without a heading. Options: help, count N, badge CLASS TEXT,
+     livebadge ID CLASS TEXT (one a script changes),
      live (the count is announced as it changes), wide (a whole row of a
      unit grid), stack, stackwide, class CLASSES, status (the body is a
      live region), onchange URL ID (as a
@@ -57,7 +58,7 @@
   {{- if .Title}}
   <div class="unit-label">
     {{- if .Help.Text}}<div class="titled"><h2>{{.Title}}</h2>{{template "help" .Help}}</div>{{else}}<h2>{{.Title}}</h2>{{end}}
-    {{- with .Badge}}<span class="state{{with .Class}} {{.}}{{end}}">{{.Text}}</span>{{end}}
+    {{- with .Badge}}<span class="state{{with .Class}} {{.}}{{end}}"{{with .ID}} id="{{.}}" role="status"{{end}}>{{.Text}}</span>{{end}}
     {{- if .HasCount}}<span class="count"{{if .Live}} role="status"{{end}}>{{.Count}}</span>{{end -}}
   </div>
   {{- end}}

@@ -1,0 +1,37 @@
+{{define "content"}}
+{{- $d := .Data}}
+<link rel="stylesheet" href="/static/vendor/xterm.css">
+{{- template "pagehead" (pagehead . (print "`" $d.Who "` on `" $d.Connection "`") (crumbs (crumb "/recordings" "Recordings")) (actions "recording-actions" $d))}}
+{{- template "section" (section "session" "Session" "recording-session" $d)}}
+{{- template "section" (section "screen" "Screen" "recording-screen" $d wide (livebadge "term-state" (or (and $d.Live "ok") "") (or (and $d.Live "live") "ended"))
+  (help "What the session printed, as its terminal showed it. What was typed is not shown here: it may hold passwords, and only the download keeps it."))}}
+{{- if $d.Live}}
+{{- template "end-session" (row $d $d.CSRF)}}
+{{- end}}
+<script src="/static/term.js" type="module"></script>
+{{end}}
+
+{{define "recording-actions"}}
+{{- if .Live}}
+<button type="button" class="button quiet danger" commandfor="end-{{.ID}}" command="show-modal">End session</button>
+{{- end}}
+<form method="post" action="/recordings/{{.ID}}/download">
+  {{- template "csrf" .CSRF}}
+  <button type="submit" class="button quiet">Download</button>
+</form>
+{{- end}}
+
+{{define "recording-session"}}
+<dl class="facts">
+  <dt>Kind</dt><dd>{{kindText .Kind}}</dd>
+  {{- with .Command}}<dt>Command</dt><dd><code>{{.}}</code></dd>{{end}}
+  {{- with .Addr}}<dt>From</dt><dd><code>{{.}}</code></dd>{{end}}
+  <dt>Started</dt><dd>{{when .Started}}</dd>
+  <dt>Recording</dt><dd><code>{{.ID}}</code></dd>
+</dl>
+{{end}}
+
+{{define "recording-screen"}}
+<div class="term" id="term" data-term-stream="/recordings/{{.ID}}/stream" aria-label="Terminal output of the session" role="region" tabindex="0"></div>
+<noscript><p class="hint">The screen needs JavaScript. Download the transcript instead.</p></noscript>
+{{end}}

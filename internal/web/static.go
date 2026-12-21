@@ -42,7 +42,7 @@ func (s *Server) staticFiles() http.HandlerFunc {
 // served reports whether a static file is meant for the browser.
 func served(name string) bool {
 	switch {
-	case strings.HasSuffix(name, ".css"), strings.HasSuffix(name, ".js"),
+	case strings.HasSuffix(name, ".css"), strings.HasSuffix(name, ".js"), strings.HasSuffix(name, ".mjs"),
 		strings.HasSuffix(name, ".woff2"), strings.HasSuffix(name, ".svg"):
 		return true
 	}

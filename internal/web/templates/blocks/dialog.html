@@ -33,3 +33,11 @@
   </form>
 </dialog>
 {{- end}}
+
+{{/* end-session: a TableRow of an open session or a recording (.It, with
+     ID and Connection) and the CSRF token (.Ctx). Asks before ending the
+     session; a button with commandfor="end-ID" opens it. */}}
+{{define "end-session"}}
+{{- template "confirm" (confirm .Ctx (print "end-" .It.ID) (print "End this session on " .It.Connection "?") "/recordings/end" "End session" danger
+  (hidden "id" .It.ID) (text "The remote shell or command is closed at once. Its recording is kept."))}}
+{{- end}}
