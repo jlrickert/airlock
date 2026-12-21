@@ -27,6 +27,12 @@ type Line struct {
 	Old, New int
 }
 
+// Added reports whether the line is only in the new text.
+func (l Line) Added() bool { return l.Kind == Add }
+
+// Removed reports whether the line is only in the old text.
+func (l Line) Removed() bool { return l.Kind == Del }
+
 // Hunk is a run of changes with the unchanged lines around them.
 type Hunk struct {
 	OldStart, OldLen int

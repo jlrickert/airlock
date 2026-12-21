@@ -12,8 +12,12 @@ export function within(root, selector) {
 }
 
 // ready runs setup(root) on the document now, and on each part htmx swaps
-// in once it has settled.
-export function ready(setup) {
+// in once it has settled. With history, it also runs on the document once
+// htmx has put a new address in the history, for setup that reads it.
+export function ready(setup, { history = false } = {}) {
   setup(document);
   document.addEventListener("htmx:after:settle", ({ target }) => setup(target instanceof Element ? target : document));
+  if (history) {
+    document.addEventListener("htmx:after:history:push", () => setup(document));
+  }
 }

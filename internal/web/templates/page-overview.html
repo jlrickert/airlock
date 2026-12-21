@@ -2,6 +2,7 @@
 {{- $d := .Data}}
 {{- template "pagehead" (pagehead . "Overview")}}
 {{- template "section" (section "vault" "Vault" "overview-vault" $d.Vault)}}
+{{- template "section" (section "counts" "Catalog" "overview-counts" $d)}}
 {{- template "section" (section "blocked" "Blocked connections" "overview-blocked" $d.Breakers (count (len $d.Breakers)))}}
 {{end}}
 
@@ -12,6 +13,12 @@
   {{- with .KDF}}
   <dt>Key derivation</dt><dd><code>{{.}}</code></dd>
   {{- end}}
+</dl>
+{{end}}
+
+{{define "overview-counts"}}
+<dl class="facts">
+  <dt><a href="/scripts">Scripts</a></dt><dd>{{.Scripts}}</dd>
 </dl>
 {{end}}
 

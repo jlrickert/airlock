@@ -63,6 +63,16 @@ func TestNotices(t *testing.T) {
 	}
 }
 
+func TestNoticeURL(t *testing.T) {
+	for _, c := range [][3]string{
+		{"/scripts/x?version=2", "script-tags-saved", "/scripts/x?version=2&notice=script-tags-saved"},
+	} {
+		if got := noticeURL(c[0], c[1]); got != c[2] {
+			t.Errorf("noticeURL(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
 func TestLocalPath(t *testing.T) {
 	for path, want := range map[string]bool{"/tokens": true, "": false,
 		"//evil.example": false, "https://evil.example": false, `/\evil.example`: false, "tokens": false} {

@@ -157,7 +157,7 @@ func testNoRunner(t *testing.T) {
 
 // testLiveCatalog: every script is a tool on every connection, and a token
 // made with --tool-tag sees a script the moment it is tagged, without
-// reconnecting.
+// reconnecting; the GUI shows the same set.
 func testLiveCatalog(t *testing.T) {
 	a := connectAgent(t) // dev-agent: all tools
 	secret := secretIn(t, cli(t, "token", "create", "itest-tag", "--connection", "web-2", "--tool-tag", "itest"))
@@ -206,12 +206,19 @@ func testLiveCatalog(t *testing.T) {
 		t.Error("the tag token ran on web-1, outside its connections")
 	}
 
-	// The CLI show the same set.
+	// The CLI and the GUI show the same set.
 	if out := cli(t, "token", "show", "itest-tag"); !strings.Contains(out, "itest_echo") || strings.Contains(out, "uptime") {
 		t.Errorf("token show:\n%s", out)
 	}
 	if out := cli(t, "tool", "list", "--tag", "itest"); !strings.Contains(out, "itest_echo") || strings.Contains(out, "uptime") {
 		t.Errorf("tool list --tag:\n%s", out)
+	}
+	web := signInWeb(t)
+	for _, p := range []string{"/scripts?tag=itest"} {
+		status, page := web.send("GET", p, nil)
+		if status != 200 || !strings.Contains(page, `href="/scripts/itest_echo"`) || strings.Contains(page, `href="/scripts/uptime"`) {
+			t.Errorf("GET %s: %d\n%.3000s", p, status, page)
+		}
 	}
 
 	cli(t, "script", "update", "itest_echo", "--remove-tag", "itest")

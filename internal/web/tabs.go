@@ -10,8 +10,10 @@ import (
 type tabItem struct {
 	Title, URL string
 	Current    bool
-	// Count is shown after the title when not zero.
+	// Count is shown after the title when not zero; State is a short
+	// badge such as "blocked".
 	Count int
+	State string
 	// ID is the link's id, so a refreshed tab bar keeps the focus.
 	ID string
 }
@@ -26,6 +28,10 @@ type tabDef struct{ Key, Title string }
 type tabSet struct {
 	Base string
 	Tabs []tabDef
+	// Post is the tab a POST belongs on, by the address segment after
+	// Base ("" for Base itself, "*" for any), when that segment is no tab.
+	// A POST not listed belongs on the first tab.
+	Post map[string]string
 }
 
 // first is the key of the first tab.
@@ -50,7 +56,7 @@ func (ts tabSet) key(k string) string {
 }
 
 // of is the tab a request belongs on: the segment after Base in its route
-// pattern, its tab path value or ?tab=.
+// pattern, its tab path value or ?tab=, or for a POST the tab Post names.
 func (ts tabSet) of(r *http.Request) string {
 	_, p, _ := strings.Cut(r.Pattern, " ")
 	seg := ""
@@ -62,6 +68,14 @@ func (ts tabSet) of(r *http.Request) string {
 	}
 	for _, k := range []string{r.PathValue("tab"), r.URL.Query().Get("tab")} {
 		if ts.has(k) {
+			return k
+		}
+	}
+	if r.Method == http.MethodPost {
+		if k, ok := ts.Post[seg]; ok {
+			return k
+		}
+		if k, ok := ts.Post["*"]; ok {
 			return k
 		}
 	}

@@ -92,6 +92,7 @@
     --unit: 28rem;
     --dialog: 28rem;
     --label: 7rem;
+    --column: 16rem;
     --mark: 1.5rem;
     --drop: 10vh;
     --toast: 22rem;
@@ -337,6 +338,19 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  /* A control that needs script, and its stand-in without. */
+  @media (scripting: none) {
+    .needs-script {
+      display: none !important;
+    }
+  }
+
+  @media (scripting: enabled) {
+    .no-script {
+      display: none !important;
+    }
+  }
 }
 
 
@@ -566,7 +580,7 @@
 /* ======================================================================
  * pagehead and tabs (page.html)
  *
- * The head of every page: title, then tabs.
+ * The head of every page: crumbs, title, actions, then tabs.
  */
 
 @layer blocks {
@@ -577,6 +591,12 @@
     justify-content: space-between;
     gap: var(--s3);
     padding: var(--s5) var(--s5) var(--s4);
+  }
+
+  .crumbs {
+    margin: 0 0 var(--s1);
+    font-size: var(--t-small);
+    color: var(--ink-dim);
   }
 
   /* tabs: the pages of one thing, as a row of links under its title, or
@@ -1063,9 +1083,10 @@
   }
 
   /* titled: a title and the "?" that explains it; field-head: a field's
-   * label and its "?". One row each. */
+   * label and its "?"; .field.check: a checkbox and its label. One row each. */
   .titled,
-  .field-head {
+  .field-head,
+  .field.check {
     display: flex;
     align-items: center;
     gap: var(--s2);
@@ -1080,7 +1101,8 @@
 /* ======================================================================
  * field and friends (form.html)
  *
- * A labeled control, sets of choices, buttons.
+ * A labeled control, sets of choices, buttons, code,
+ * toggles and the NAME=value list.
  */
 
 @layer blocks {
@@ -1094,11 +1116,43 @@
     font-weight: 600;
   }
 
-  /* A set of choices under one name: radios (choose). In choose each choice is a div: its radio, its
+  .field.check label {
+    font-weight: 400;
+  }
+
+  /* A check's hint goes under its label. */
+  .field.check:has(> .hint) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: var(--s2);
+    row-gap: var(--s1);
+  }
+
+  .field.check > .hint {
+    grid-column: 2;
+    margin: 0;
+  }
+
+  /* Beside a check's label, which may wrap, the "?" follows the words. */
+  .field.check > .field-head {
+    display: block;
+  }
+
+  .field.check > .field-head > label {
+    margin-inline-end: var(--s2);
+  }
+
+  .field.check > .field-head > .help {
+    vertical-align: middle;
+  }
+
+  /* A set of choices under one name: radios (choose)
+   * or tags (tag-field). In choose each choice is a div: its radio, its
    * label, and after them a div of the fields that go with it, which shows
    * while it is chosen. Nothing is shown by a rule here, only hidden, so a
    * browser that does not know one shows it all. */
-  .choose {
+  .choose,
+  .tag-field {
     display: grid;
     gap: var(--s1);
     min-width: 0;
@@ -1107,7 +1161,11 @@
     border: 0;
   }
 
-  :is(.choose) legend {
+  .tag-field {
+    gap: var(--s2);
+  }
+
+  :is(.choose, .tag-field) legend {
     margin-bottom: var(--s1);
     padding: 0;
     font-weight: 600;
@@ -1187,6 +1245,40 @@
     color: var(--err);
   }
 
+  .code {
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  textarea.source {
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    tab-size: 2;
+    white-space: pre;
+    overflow-wrap: normal;
+    /* Grows with its text, between a few lines and most of the screen. */
+    field-sizing: content;
+    min-block-size: 8lh;
+    max-block-size: 70dvh;
+  }
+
+  .check {
+    min-block-size: 1lh;
+  }
+
+  .problems {
+    margin: var(--s1) 0 0;
+    padding-inline-start: var(--s4);
+    color: var(--err);
+    font-size: var(--t-small);
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .button {
       transition: background-color var(--quick), border-color var(--quick);
@@ -1198,7 +1290,7 @@
 /* ======================================================================
  * data (data.html)
  *
- * Tables, facts and swatches.
+ * Tables, diffs, facts, chips and swatches.
  */
 
 @layer blocks {
@@ -1313,6 +1405,53 @@
     }
   }
 
+  .diff {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-family: var(--mono);
+    font-size: var(--t-small);
+  }
+
+  .diff td {
+    padding: 0 var(--s2);
+    vertical-align: top;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .diff td.num {
+    width: 1%;
+    color: var(--ink-dim);
+    text-align: right;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .diff .add {
+    background: color-mix(in srgb, var(--ok) 14%, var(--surface-raised));
+  }
+
+  .diff .del {
+    background: color-mix(in srgb, var(--err) 14%, var(--surface-raised));
+  }
+
+  .diff-wrap {
+    overflow-x: auto;
+  }
+
+  .diff .hunk td {
+    padding-block: var(--s1);
+    color: var(--ink-dim);
+    background: var(--surface);
+  }
+
+  .diff td.mark {
+    width: 1%;
+    user-select: none;
+  }
+
   .facts {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -1327,6 +1466,67 @@
   .facts dd {
     margin: 0;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* A tags row: the chips, then the button that edits them. */
+  .facts .tags-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s3);
+  }
+
+  /* chips: labels and active filters, each a link. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1) var(--s2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    padding: 0 var(--s2);
+    border: 1px solid var(--line);
+    border-radius: var(--pill);
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--ink);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  a.chip:hover {
+    border-color: var(--line-strong);
+    background: var(--surface-high);
+  }
+
+  .chip.on {
+    border-color: var(--accent);
+  }
+
+  /* A tag on a form: a checkbox in a chip. */
+  .chip.toggle {
+    cursor: pointer;
+    padding-inline-start: var(--s1);
+  }
+
+  .chip.toggle input {
+    margin: 0;
+  }
+
+  .chip.toggle:has(:checked) {
+    border-color: var(--accent);
+    background: var(--surface-high);
+  }
+
+  .chip.toggle:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   /* swatches: a theme's colors, light then dark. Each swatch carries the
@@ -1435,6 +1635,66 @@
 
 
 /* ======================================================================
+ * filterbar (filter.html)
+ *
+ * The filters over a long list, what they are set to.
+ */
+
+@layer blocks {
+  .filters,
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--s3);
+  }
+
+  .filters .field,
+  .row .field {
+    width: auto;
+  }
+
+  .filters {
+    margin-bottom: var(--s4);
+  }
+
+  /* The tag picker and its chosen tags are swapped in after each filter, so the
+     next pick adds to them; the wrapper itself takes no part in the layout. */
+  .filter-tags {
+    display: contents;
+  }
+
+  /* A filter form straight on the page lines up with the units below it. */
+  main > form.filters {
+    margin-inline: var(--s5);
+  }
+
+  .filters .search {
+    flex: 1 1 var(--column);
+    max-width: var(--form-wide);
+  }
+
+  .filters .search input {
+    width: 100%;
+  }
+
+  .filters .field.check {
+    align-self: flex-end;
+    padding-block-end: var(--s2);
+  }
+
+  .filter-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+    margin: 0 var(--s5) var(--s3);
+    max-width: none;
+  }
+}
+
+
+/* ======================================================================
  * Pages
  *
  * What only one page needs.
@@ -1452,5 +1712,66 @@
     max-width: 100%;
     height: auto;
     border-radius: var(--radius);
+  }
+
+  /* script-editor: the page that edits a script. The form takes the wide
+     column and the reference sits beside it. */
+  .script-editor > .unit-body {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+    gap: var(--s5);
+    align-items: start;
+  }
+
+  .script-editor .stack {
+    align-items: stretch;
+    max-width: none;
+  }
+
+  .script-editor .hint {
+    max-width: none;
+  }
+
+  .editor-help {
+    padding-inline-start: var(--s5);
+    border-inline-start: 1px solid var(--line);
+    font-size: var(--t-small);
+  }
+
+  .editor-help h3:first-child {
+    margin-block-start: 0;
+  }
+
+  /* The legend of the script editor's reference. */
+
+  .legend {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--s1) var(--s3);
+    margin-block: var(--s2);
+    font-size: var(--t-small);
+    color: var(--ink-dim);
+  }
+
+  .legend dt {
+    white-space: nowrap;
+    color: var(--ink);
+  }
+
+  .legend dd {
+    margin: 0;
+  }
+
+  @media (max-width: 45rem) {
+    .script-editor > .unit-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .editor-help {
+      padding-inline-start: 0;
+      padding-block-start: var(--s4);
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--line);
+    }
   }
 }

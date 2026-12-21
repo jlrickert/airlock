@@ -4,12 +4,13 @@
      before a change: its title, then a line (text TEXT) or a define (body
      DEFINE DATA), then the submit button and Cancel. A button with
      commandfor=ID command="show-modal" opens it. Options: danger, wide,
-     hidden NAME VALUE (repeatable), text, body. */}}
+     hidden NAME VALUE (repeatable), text, body, get (a GET form, no CSRF
+     token), open BOOL (shown as the page loads), back URL (where Cancel goes without script). */}}
 {{define "confirm"}}
-<dialog class="confirm{{if .Wide}} wide{{end}}" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
+<dialog class="confirm{{if .Wide}} wide{{end}}" id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} open{{end}}>
   <h2 id="{{.ID}}-title">{{.Title}}</h2>
-  <form method="post" action="{{.Action}}" class="stack">
-    {{- template "csrf" .CSRF}}
+  <form method="{{if .Get}}get{{else}}post{{end}}" action="{{.Action}}" class="stack">
+    {{- if not .Get}}{{template "csrf" .CSRF}}{{end}}
     {{- range .Hidden}}
     <input type="hidden" name="{{.Name}}" value="{{.Value}}">
     {{- end}}
@@ -19,7 +20,10 @@
     {{- part .Body .Data}}
     <p class="actions">
       <button type="submit" class="button{{if .Danger}} danger{{end}}">{{.Submit}}</button>
-      <button type="button" class="button quiet" commandfor="{{.ID}}" command="close">Cancel</button>
+      <button type="button" class="button quiet{{if .Back}} needs-script{{end}}" commandfor="{{.ID}}" command="close">Cancel</button>
+      {{- with .Back}}
+      <a class="button quiet no-script" href="{{.}}">Cancel</a>
+      {{- end}}
     </p>
   </form>
 </dialog>
