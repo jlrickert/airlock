@@ -28,6 +28,9 @@
 {{end}}
 
 {{define "script-actions"}}
+{{- if .CanRun}}
+<a class="button quiet" href="/run/{{.Name}}">Run</a>
+{{- end}}
 <a class="button" href="/scripts/{{.Name}}/edit{{if .Old}}?version={{.Shown.Version}}{{end}}">{{if .Old}}Edit from version {{.Shown.Version}}{{else}}Edit{{end}}</a>
 <button type="button" class="button quiet danger" commandfor="delete-script" command="show-modal">Delete</button>
 {{- end}}

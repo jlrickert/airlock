@@ -248,7 +248,7 @@ The other pages do what the CLI does:
   fingerprint for you to compare before it is pinned; an expected fingerprint
   given up front saves in one step when it matches. Each connection has four
   tabs: Overview (state, a summary, the host key, the last test), Settings
-  (the edit form), Tools (what it offers, with the
+  (the edit form), Tools (what it offers, each with a Run link, with the
   Scripts list's filters: search, tags, kind, type and writes) and Activity
   (its last 50 audit records). Its page also tests it, clears a block and
   removes what airlock placed on the server. Import takes the JSON of
@@ -272,6 +272,14 @@ The other pages do what the CLI does:
   "Reaches now" summary says what the choice reaches, why, and what deny
   removed, naming the first 10 of each list with the rest folded under
   "and N more". Last use (time, address and way in: MCP) is kept in memory only, so it starts empty when airlockd restarts.
+- **Run** (from a script, built-in or connection page): a form built from the
+  tool's parameters, with a dry run where the tool has one. It goes through
+  the agents' call path and shows what came back: the state and exit code,
+  stdout, stderr and structured data, and the raw result an agent would get.
+  Each run's result is kept in memory for an hour for your sign-in, so Back
+  and Reload show it again without running the tool. When output was [too
+  big](#big-output) for a result, output up to 4 MiB is shown whole, and
+  either way it can be downloaded.
 - **Vault**: its state, and unlocking it while sealed.
 
 **Settings** holds what the GUI and new connections start from, saved on the

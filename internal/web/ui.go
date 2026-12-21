@@ -19,8 +19,8 @@ import (
 // in Go where the parts come from the request, such as a form's fields
 // with what was typed and what is wrong with it.
 
-// PageHead is the top of a page: crumbs, the title with its "?",
-// the page's own actions, its tabs, and the view's flashes, in
+// PageHead is the top of a page: crumbs, the title with its "?", a line
+// of intro, the page's own actions, its tabs, and the view's flashes, in
 // that order on every page.
 type PageHead struct {
 	View   view
@@ -28,6 +28,7 @@ type PageHead struct {
 	Mono   bool
 	Crumbs []Crumb
 	Help   Help
+	Intro  string
 	// Actions is the define that holds the page's buttons, with its data.
 	Actions     string
 	ActionsData any
@@ -177,9 +178,13 @@ type Field struct {
 	Blank                                            string
 	MinLength, MaxLength, Rows                       int
 	Required, Autofocus, Prose, LabelHidden, Checked bool
-	// Mono shows the label as code, for a name.
-	Mono    bool
-	Options []option
+	// Mono shows the label as code, for a name; Badge is a state after
+	// it, such as required.
+	Mono  bool
+	Badge *Badge
+	// Min and Max bound a number.
+	Min, Max string
+	Options  []option
 	// Source is a textarea of code. Validate checks it as it is typed.
 	Source   bool
 	Validate *Validate
@@ -451,6 +456,9 @@ var uiFuncs = template.FuncMap{
 	},
 	"crumbs": func(cs ...Crumb) opt {
 		return opt{"crumbs", func(b any) bool { h, ok := b.(*PageHead); ok = ok && keep(&h.Crumbs, cs); return ok }}
+	},
+	"intro": func(text string) opt {
+		return opt{"intro", func(b any) bool { h, ok := b.(*PageHead); ok = ok && keep(&h.Intro, text); return ok }}
 	},
 	"actions": func(name string, data any) opt {
 		return opt{"actions", func(b any) bool {

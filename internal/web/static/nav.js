@@ -9,3 +9,16 @@ document.addEventListener("htmx:after:settle", ({ target }) => {
   }
   main.focus({ preventScroll: true });
 });
+
+// A page that Back or Forward brings out of the browser's page cache comes
+// back as it was left, with whatever was typed since. A form marked
+// data-nav-reset goes back to the values the server wrote, so the
+// Run page's form always matches the result above it.
+window.addEventListener("pageshow", ({ persisted }) => {
+  if (!persisted) {
+    return;
+  }
+  for (const form of document.querySelectorAll("form[data-nav-reset]")) {
+    form.reset();
+  }
+});

@@ -53,7 +53,8 @@ type Config struct {
 	// TrustedProxies may name the client in X-Forwarded-For.
 	TrustedProxies []netip.Prefix
 	Version        string
-	// Tools runs a tool as the owner, through the agents' call path.
+	// Tools runs a tool as the owner, through the agents' call path; nil
+	// leaves the run page out.
 	Tools owner.ToolRunner
 	// Records holds recent audit records; nil shows
 	// none.
@@ -80,9 +81,11 @@ type Server struct {
 	// out the second.
 	logins     holder[*webauthn.SessionData]
 	ceremonies holder[*webauthn.SessionData]
-	pages      map[string]*template.Template
-	etags      map[string]string
-	mux        *http.ServeMux
+	// runs are the Run page's results, shown again on Back or Reload.
+	runs  runStore
+	pages map[string]*template.Template
+	etags map[string]string
+	mux   *http.ServeMux
 }
 
 // New checks the configuration and builds the GUI.
@@ -183,6 +186,9 @@ func (s *Server) routes() {
 	page("GET /credentials/new", s.newCredentialPage)
 	page("GET /credentials/import", s.importCredentialsPage)
 	page("GET /credentials/{name}", s.credentialPage)
+	page("GET /run/{tool}", s.runPage)
+	page("POST /run/{tool}", s.runToolNow)
+	page("GET /run/output/{id}", s.runOutput)
 	page("GET /tokens", s.tokensPage)
 	page("GET /tokens/new", s.newTokenPage)
 	page("POST /tokens/new/reach", s.tokenReach)
