@@ -23,6 +23,12 @@ const (
 	RunnerNone = "none"
 )
 
+// Rewrite replaces From with To in tool output before an agent sees it.
+type Rewrite struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // Connection is one server airlock logs in to.
 type Connection struct {
 	Name         string            `json:"name"`
@@ -35,6 +41,7 @@ type Connection struct {
 	Credential   string            `json:"credential"`
 	RunnerMode   string            `json:"runner_mode"`
 	Interpreters map[string]string `json:"interpreters,omitempty"` // type -> absolute path
+	Rewrite      []Rewrite         `json:"rewrite,omitempty"`
 	Arch         string            `json:"arch,omitempty"`
 	Created      time.Time         `json:"created"`
 	Updated      time.Time         `json:"updated"`
@@ -87,6 +94,11 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 		}
 		if err := spec.CheckInterpreterPath(p); err != nil {
 			return invalid("interpreters: %s: %v", t, err)
+		}
+	}
+	for _, r := range c.Rewrite {
+		if r.From == "" {
+			return invalid("rewrite: from must not be empty")
 		}
 	}
 	if tx.Bucket(bCredentials).Get([]byte(c.Credential)) == nil {

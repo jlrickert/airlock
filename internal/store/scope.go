@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/spec"
 )
 
@@ -96,6 +97,9 @@ func (t *Token) AllowsConnection(c *Connection) bool { return Allowed(t.Connecti
 // ToolReason says why the token may call the tool, or why not. tags are
 // the tool's tags including the automatic ones.
 func (t *Token) ToolReason(name string, tags []string) string {
+	if name == builtin.ListTargets {
+		return "all"
+	}
 	return t.Tools.Reason(name, tags)
 }
 

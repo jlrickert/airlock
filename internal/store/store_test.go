@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/vault"
 )
@@ -109,6 +110,9 @@ func TestScriptVersions(t *testing.T) {
 
 func TestScriptValidation(t *testing.T) {
 	s := open(t)
+	if _, err := s.SaveScript(def(t, "list_targets"), []byte("x"), ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("list_targets: %v", err)
+	}
 	if _, err := s.SaveScript(def(t, "ok_name"), nil, ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("empty body: %v", err)
 	}
@@ -237,7 +241,7 @@ func TestTokens(t *testing.T) {
 		t.Fatalf("wrong secret: %v", err)
 	}
 	conn := must[Connection](t)(s.GetConnection("web-1"))
-	if !got.AllowsConnection(&conn) || !got.AllowsTool("uptime", nil) {
+	if !got.AllowsConnection(&conn) || !got.AllowsTool("uptime", nil) || !got.AllowsTool(builtin.ListTargets, nil) {
 		t.Fatal("scope checks wrong")
 	}
 	if !got.AllowsAddr(netip.MustParseAddr("192.168.1.200")) || got.AllowsAddr(netip.MustParseAddr("10.0.0.8")) {

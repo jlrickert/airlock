@@ -24,7 +24,7 @@ var (
 )
 
 // Token kinds and their secret prefixes. Every airlock secret starts
-// "al", a letter and an underscore.
+// "al", a letter and an underscore, which is what package output redacts.
 const (
 	TokenAgent  = "agent"
 	TokenOwner  = "owner"
