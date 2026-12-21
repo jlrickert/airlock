@@ -1,5 +1,5 @@
 {{define "content"}}
-{{- template "pagehead" (pagehead . "Tokens" (help "An agent sees only the connections and tools its token allows.") (actions "tokens-actions" nil))}}
+{{- template "pagehead" (pagehead . "Tokens" (help "An agent sees only the connections and tools its token allows. A machine where an agent runs keeps a copy of the secret under the token's name (`airlock token save`).") (actions "tokens-actions" nil))}}
 {{- template "section" (section "tokens" "All tokens" "table" (table "token-row" .Data (cols "Name" "Kind" "Token" "Reaches" "Tools" "Last used" "Expires") (empty "No tokens yet.")) (count (len .Data)))}}
 {{end}}
 

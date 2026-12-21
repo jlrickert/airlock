@@ -72,6 +72,8 @@ type harness struct {
 	ring   *audit.Ring
 	config string
 	dir    string
+	wd     string            // working directory for the next runs, when set
+	env    map[string]string // extra environment for the next runs
 }
 
 func newHarness(t *testing.T) *harness {
@@ -116,9 +118,17 @@ func (h *harness) runArgs(args []string, stdin string) (int, string, string) {
 	h.t.Helper()
 	env := toolkit.NewTestEnv("", h.config, "tester")
 	_ = env.Set("XDG_CONFIG_HOME", h.config)
+	for k, v := range h.env {
+		_ = env.Set(k, v)
+	}
 	rt, err := toolkit.NewRuntime(toolkit.WithRuntimeEnv(env))
 	if err != nil {
 		h.t.Fatal(err)
+	}
+	if h.wd != "" {
+		if err := rt.Setwd(h.wd); err != nil {
+			h.t.Fatal(err)
+		}
 	}
 	var out, errb bytes.Buffer
 	a := &App{Version: "test", RT: rt, In: strings.NewReader(stdin), Out: &out, Err: &errb}

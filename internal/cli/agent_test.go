@@ -29,7 +29,8 @@ const agentRestartDef = `{"name": "restart_app", "type": "shell", "description":
  "params": {"type": "object", "additionalProperties": false, "properties": {}}, "writes": true}`
 
 // agentHarness is a harness with a real gateway at /mcp, three
-// connections, and an agent token "ops" (tag prod, tail_log only).
+// connections, and an agent token "ops" (tag prod, tail_log only)
+// stored as saved token "ops".
 func agentHarness(t *testing.T) (h *harness, tr *fake.Transport, secret, mcpURL string) {
 	t.Helper()
 	h = newHarness(t)
@@ -63,6 +64,7 @@ func agentHarness(t *testing.T) (h *harness, tr *fake.Transport, secret, mcpURL 
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.ok("token save ops --server "+srv.URL+" --token-stdin", secret+"\n")
 	return h, tr, secret, srv.URL + "/mcp"
 }
 

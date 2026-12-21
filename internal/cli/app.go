@@ -88,6 +88,9 @@ type App struct {
 // Settings is ~/.config/airlock/config.json.
 type Settings struct {
 	Server string `json:"server,omitempty"`
+	// DefaultToken is the saved token used where no project names one,
+	// set by airlock use --global.
+	DefaultToken string `json:"default_token,omitempty"`
 }
 
 // Session is ~/.config/airlock/session.json (mode 0600): an owner token,

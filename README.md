@@ -84,7 +84,8 @@ There are two kinds of credentials, and they must never mix:
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
 Anything running as the same OS user as an agent can read what that user can.
-So only agent tokens go near an agent. Once you
+So only agent tokens go near an agent (see
+[Per-project tokens](#per-project-tokens-with-a-headers-helper)). Once you
 have a passkey, owner power also needs you in person: every change made with
 an owner token or a CLI session waits for your passkey in the browser (see
 [Approving CLI changes](#approving-cli-changes)). That covers every tool run
@@ -261,7 +262,11 @@ The other pages do what the CLI does:
 - **Credentials**: generate a key (its public half is shown for
   `authorized_keys`), upload or paste a key, or store a password; import and
   export encrypted bundles.
-- **Tokens**: the secret is shown once, on creation. Each token has four tabs: Overview (what it reaches, last use), Settings (the scope form), Tools (every tool
+- **Tokens**: the secret is shown once, on creation, with the two commands
+  that [save it where the agent runs](#per-project-tokens-with-a-headers-helper)
+  (`airlock token save`, `airlock use`); set `api.public_url` and they carry the
+  gateway's address. Each token has four tabs: Overview (what it reaches, the
+  commands to use it, last use), Settings (the scope form), Tools (every tool
   it may call now, why, and on which connections, with the same filters plus
   one by connection) and Activity (its last 50
   audit records, with a link to the live audit filter; tools its choice
@@ -382,7 +387,8 @@ airlock login --server https://airlock.example.com:8443 --token-stdin < owner.to
 ```
 
 Never log in on a machine where an AI agent runs unattended: anything running
-as your user can use the session. Give agents agent tokens instead.
+as your user can use the session. Give agents agent tokens instead (see
+[Per-project tokens](#per-project-tokens-with-a-headers-helper)).
 
 ### Approving CLI changes
 
@@ -669,6 +675,101 @@ The agent gets one tool per script and built-in it can reach, plus
 `list_targets` (names, descriptions, tags and tools of its targets — no addresses). Each tool takes `target`, and fan-out tools also `targets` or
 `tags` (every target with any of them).
 
+### Per-project tokens with a headers helper
+
+Rather than pasting a token into Claude Code's config, save each agent token
+on the machine where Claude runs and let Claude Code ask for it when it
+connects. The token picked depends on the folder Claude is opened in, so each
+project sees only the servers its token allows.
+
+```sh
+# On the machine where Claude runs: save the agent token "acme"
+airlock token save acme --server https://airlock.example.com:8443 --token-stdin < acme.token
+airlock token saved                    # name, gateway and a hint of the secret
+airlock token saved --check            # does each gateway still accept it from here?
+```
+
+There is one thing here, the **token**, in two places. The gateway issues it
+and holds its scope (`airlock token create|list|show|update|revoke`, or the
+GUI). A machine where an agent runs keeps a copy of the secret under the
+token's name (`airlock token save|saved|forget`). The saved copy carries no
+permissions of its own: what it can do is whatever the gateway allows the
+token. An agent token cannot ask the gateway for its own name, so you type the
+name when saving; use the one it has on the gateway. As the owner on your own
+machine, `airlock token create acme … --save` does both steps and never prints
+the secret.
+
+Then, in the project folder:
+
+```sh
+airlock use acme
+```
+
+That writes two files, which you commit. Neither holds a secret:
+
+```json
+// .airlock.json: which saved token this project uses (its name), and for which gateway
+{"url": "https://airlock.example.com:8443/mcp", "token": "acme"}
+```
+
+```json
+// .mcp.json: the MCP server entry for Claude Code
+{"mcpServers": {"airlock": {"type": "http",
+  "url": "https://airlock.example.com:8443/mcp",
+  "headersHelper": "airlock mcp headers"}}}
+```
+
+`airlock use` updates the nearest `.airlock.json` at or above the current
+folder, or creates one here if there is none, and says which file it wrote.
+In `.mcp.json` beside it, it sets only the `airlock` entry: other servers and
+keys are kept, and a file that already has the entry is left untouched. A
+`.mcp.json` that doesn't parse stops the command before anything is written.
+`--no-mcp` leaves `.mcp.json` alone, and `--mcp-name NAME` uses another entry
+name. Run `airlock use other` to switch the project to another saved token;
+Claude Code picks the change up when it next connects (`/mcp`, or a restart).
+
+```sh
+airlock use                    # what is in effect here, and where it comes from
+airlock use acme --global      # the default token, for folders with no .airlock.json
+airlock use --global --unset   # forget the default
+```
+
+Which saved token applies is decided in one order everywhere:
+1. `--token-name NAME` on the command;
+2. the nearest `.airlock.json`;
+3. the default token from `airlock use NAME --global`.
+
+When Claude Code connects (once you trust the folder), it runs
+`airlock mcp headers` in the project folder, which follows that order and
+prints `{"Authorization":"Bearer …"}` for that token. It fails if nothing
+names a saved token, and a `.airlock.json` that is broken is an error rather
+than a fall-through to the default. It also fails if the saved token's gateway isn't
+the server named in `.airlock.json` or in Claude Code's
+`CLAUDE_CODE_MCP_SERVER_URL`, so a token is never sent to another server.
+
+`.airlock.json` is a pointer, not a permission. Anything running as you can
+edit it, run `airlock use`, or pass `--token-name`, and so reach any token
+saved for your OS user. To keep an agent to one token, save only that one on
+its machine or container.
+
+Saved tokens live in `~/.config/airlock/tokens/NAME.json` (mode 0600). Only
+agent tokens (`alk_…`) can be saved. Anything running as the same OS user as
+Claude can read what that user can, including these files. So a saved token is
+worth no more than the token's own scope. Owner tokens and CLI sessions are
+refused.
+
+To rotate a token: create a new one, `airlock token save` it under the same
+name, then `airlock token revoke` the old one. `airlock token forget NAME`
+deletes the saved copy; the gateway accepts the token until it is revoked.
+
+On a locked-down VM for agents:
+- save only agent tokens there, and never run `airlock login` on it;
+- create tokens elsewhere (your workstation or the GUI) and bind them to the VM's
+  address with `--cidr`, so a copied token is useless anywhere else;
+- optionally add Claude Code deny rules for `Bash(airlock:*)` and
+  `Read(~/.config/airlock/**)`. They make leaks less likely, but they aren't a
+  security boundary.
+
 ## Runner modes
 
 By default airlock places a small static binary on the server to run scripts
@@ -849,7 +950,7 @@ cover tools end to end (all three runner modes, password logins, fan-out, built-
 big output (`read_output` pages and the resource compared by SHA-256, another token refused) and `find`/`grep` paging,
 live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
-GUI sign-in and sign-out, CLI login,
+GUI sign-in and sign-out, CLI login and `mcp headers`,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one, nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

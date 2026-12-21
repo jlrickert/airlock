@@ -96,6 +96,7 @@ type tokenForm struct {
 	Lifetimes    []option
 	Problems     []string
 	Used         *store.TokenUse
+	Help         tokenHelp
 	// Tab is the open tab of a saved token: overview, settings, tools or
 	// activity.
 	Tab  string
@@ -199,6 +200,7 @@ func (s *Server) renderToken(w http.ResponseWriter, r *http.Request, f tokenForm
 		title = "New token"
 	}
 	f.Expired = !f.New && f.Token.Expired(s.cfg.Now())
+	f.Help = s.tokenHelp()
 	f.Reach = s.reachOf(f.Token)
 	if !f.New {
 		f.Used = s.tokenUsed(f.Token)
