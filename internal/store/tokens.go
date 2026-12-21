@@ -87,6 +87,16 @@ func putToken(b *bolt.Bucket, t Token) error {
 	return putJSON(b, []byte(t.Name), tokenRecord{Token: t, Hash: t.hash})
 }
 
+func listTokens(b *bolt.Bucket) ([]Token, error) {
+	recs, err := listJSON[tokenRecord](b)
+	out := make([]Token, len(recs))
+	for i, r := range recs {
+		r.hash = r.Hash
+		out[i] = r.Token
+	}
+	return out, err
+}
+
 // Expired reports whether the token has expired at now.
 func (t *Token) Expired(now time.Time) bool { return !t.Expires.IsZero() && !now.Before(t.Expires) }
 
@@ -274,6 +284,17 @@ func (s *Store) CurrentToken(prev Token) (Token, error) {
 		return Token{}, ErrExpired
 	}
 	return t, nil
+}
+
+// ListTokens returns all tokens sorted by name.
+func (s *Store) ListTokens() ([]Token, error) {
+	var out []Token
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		out, err = listTokens(tx.Bucket(bTokens))
+		return err
+	})
+	return out, err
 }
 
 // RevokeToken deletes a token; its secret stops working at once.

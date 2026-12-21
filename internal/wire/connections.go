@@ -2,7 +2,22 @@ package wire
 
 import (
 	"github.com/jlrickert/airlock/internal/protocol"
+	"github.com/jlrickert/airlock/internal/store"
 )
+
+// ConnectionFileItem is one entry of a connection import file: a
+// connection, optionally with the host key fingerprint to expect instead
+// of a pinned host_key.
+type ConnectionFileItem struct {
+	store.Connection
+	HostKeyFingerprint string `json:"host_key_fingerprint,omitempty"`
+}
+
+// HostKey is a server's host key, for confirmation before pinning.
+type HostKey struct {
+	HostKey     string `json:"host_key"`
+	Fingerprint string `json:"fingerprint"`
+}
 
 // Report is the result of Test.
 type TestReport struct {

@@ -1,0 +1,133 @@
+package owner
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/vault"
+	"github.com/jlrickert/airlock/internal/wire"
+)
+
+// Vault records.
+const (
+	VaultUnlock = "vault_unlock"
+)
+
+// VaultStatus reports whether the vault exists and is unlocked.
+func (s *Service) VaultStatus() (wire.VaultStatus, error) {
+	h, err := s.Store.VaultHeader()
+	if err != nil {
+		return wire.VaultStatus{}, err
+	}
+	vs := wire.VaultStatus{Initialized: h != nil, Sealed: s.Vault.Sealed()}
+	if h != nil {
+		vs.KDF = h.KDF
+	}
+	return vs, nil
+}
+
+// Status summarizes the vault, the counts of each kind, the blocked
+// connections.
+func (s *Service) Status() (wire.Status, error) {
+	var st wire.Status
+	var err error
+	if st.Vault, err = s.VaultStatus(); err != nil {
+		return st, err
+	}
+	scripts, err := s.Store.ListScripts()
+	if err != nil {
+		return st, err
+	}
+	conns, err := s.Store.ListConnections()
+	if err != nil {
+		return st, err
+	}
+	creds, err := s.Store.ListCredentials()
+	if err != nil {
+		return st, err
+	}
+	toks, err := s.Store.ListTokens()
+	if err != nil {
+		return st, err
+	}
+	if st.Breakers, err = s.Store.ListBreakers(); err != nil {
+		return st, err
+	}
+	if st.Breakers == nil {
+		st.Breakers = []store.Breaker{}
+	}
+	st.Scripts, st.Connections, st.Credentials, st.Tokens = len(scripts), len(conns), len(creds), len(toks)
+	return st, nil
+}
+
+// unlocking bounds key derivations at once: a passphrase costs 64 MiB of
+// memory each, so a flood of guesses must queue, not run together.
+var unlocking = make(chan struct{}, 2)
+
+var (
+	errWrongSecret    = refuse(wire.CodeUnauthorized, "wrong vault secret")
+	errTooManySecrets = refuse(wire.CodeRateLimited, "too many wrong vault secrets; try again later")
+	errNotInitialized = badRequest("the vault is not initialized")
+)
+
+// Unlock opens the vault with secret. Wrong secrets count against the
+// caller's address and, from the API, their token; too many are refused
+// for a while. An open vault is left as it is, without checking the
+// secret.
+func (s *Service) Unlock(ctx context.Context, who audit.Actor, secret []byte) error {
+	var keys []string
+	keys = append(keys, "vault:"+who.Addr)
+	if who.Via == audit.ViaAPI {
+		keys = append(keys, "vault-token:"+who.Name)
+	}
+	for _, k := range keys {
+		if !s.limiter().Allow(k) {
+			s.record(VaultUnlock, who, "", "", errTooManySecrets)
+			return errTooManySecrets
+		}
+	}
+	err := s.unlock(ctx, secret)
+	switch {
+	case errors.Is(err, errWrongSecret):
+		for _, k := range keys {
+			s.limiter().Fail(k)
+		}
+	case err == nil:
+		for _, k := range keys {
+			s.limiter().Reset(k)
+		}
+	}
+	if ctx.Err() == nil {
+		s.record(VaultUnlock, who, "", "", err)
+	}
+	return err
+}
+
+func (s *Service) unlock(ctx context.Context, secret []byte) error {
+	select {
+	case unlocking <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-unlocking }()
+	if !s.Vault.Sealed() {
+		return nil
+	}
+	h, err := s.Store.VaultHeader()
+	if err != nil {
+		return err
+	}
+	if h == nil {
+		return errNotInitialized
+	}
+	sec := vault.ParseSecret(secret)
+	defer sec.Wipe()
+	k, err := vault.Unlock(h, sec)
+	if err != nil {
+		return errWrongSecret
+	}
+	s.Vault.Set(k)
+	return nil
+}

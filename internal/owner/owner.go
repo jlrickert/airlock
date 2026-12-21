@@ -1,0 +1,118 @@
+// Package owner is what the owner may change, or take out of the vault,
+// whichever way they come in. Each is one method that takes who is acting, holds
+// the rules every way in shares, and writes one audit record. The
+// front-ends decode, call and render.
+package owner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/spec"
+	"github.com/jlrickert/airlock/internal/sshkey"
+	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/transport"
+	"github.com/jlrickert/airlock/internal/vault"
+	"github.com/jlrickert/airlock/internal/wire"
+)
+
+// Service makes the owner's changes.
+type Service struct {
+	Store *store.Store
+	Vault *vault.State
+	// Transport reaches servers to test them and remove the runner; nil
+	// cannot.
+	Transport transport.Admin
+	// FetchHostKey reads a server's host key for pinning; nil cannot.
+	FetchHostKey func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
+	// Audit receives one record per change; nil drops them.
+	Audit *audit.Log
+	// Limit slows wrong vault secrets; nil makes one.
+	Limit *passwd.Limiter
+
+	limitOnce sync.Once
+}
+
+func (s *Service) limiter() *passwd.Limiter {
+	s.limitOnce.Do(func() {
+		if s.Limit == nil {
+			s.Limit = passwd.NewLimiter(nil)
+		}
+	})
+	return s.Limit
+}
+
+// record writes the audit record of one change. target is the connection
+// it happened on, subject what was changed when that is not the
+// connection.
+func (s *Service) record(typ string, who audit.Actor, target, subject string, err error, attrs ...any) {
+	s.Audit.Record(audit.Event{Type: typ, Actor: who, Target: target, Subject: subject, Err: err, Attrs: attrs})
+}
+
+// Error is a refusal: what was wrong, in words the caller may show, and
+// the wire code that answers it.
+type Error struct {
+	Code string
+	Msg  string
+}
+
+func (e *Error) Error() string { return e.Msg }
+
+func refuse(code, format string, args ...any) error {
+	return &Error{Code: code, Msg: fmt.Sprintf(format, args...)}
+}
+
+func badRequest(format string, args ...any) error {
+	return refuse(wire.CodeBadRequest, format, args...)
+}
+
+// Refusals the front-ends name.
+var (
+	errNoTransport = badRequest("this gateway cannot reach servers")
+)
+
+// Code classifies an error from a change: the wire code a front-end
+// answers it with, or "" for none. Anything it does not know is
+// wire.CodeInternal, whose message is for the gateway's log, not the
+// caller.
+func Code(err error) string {
+	if err == nil {
+		return ""
+	}
+	var e *Error
+	var pe *spec.ProblemError
+	switch {
+	case errors.As(err, &e):
+		return e.Code
+	case errors.As(err, &pe), errors.Is(err, store.ErrInvalid),
+		errors.Is(err, sshkey.ErrPassphrase), errors.Is(err, sshkey.ErrInvalid):
+		return wire.CodeInvalid
+	case errors.Is(err, store.ErrNotFound):
+		return wire.CodeNotFound
+	case errors.Is(err, store.ErrExists):
+		return wire.CodeConflict
+	case errors.Is(err, store.ErrStale):
+		return wire.CodeStale
+	case errors.Is(err, store.ErrInUse):
+		return wire.CodeInUse
+	case errors.Is(err, vault.ErrSealed):
+		return wire.CodeSealed
+	case errors.Is(err, transport.ErrUnreachable):
+		return wire.CodeUnreachable
+	case errors.Is(err, transport.ErrAuth):
+		return wire.CodeAuthFailed
+	case errors.Is(err, transport.ErrHostKey):
+		return wire.CodeHostKey
+	case errors.Is(err, transport.ErrBreaker):
+		return wire.CodeBreaker
+	case errors.Is(err, transport.ErrRunner):
+		return wire.CodeRunner
+	}
+	return wire.CodeInternal
+}
