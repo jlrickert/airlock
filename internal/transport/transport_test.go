@@ -1,0 +1,36 @@
+package transport
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/jlrickert/airlock/internal/protocol"
+	"github.com/jlrickert/airlock/internal/spec"
+	"github.com/jlrickert/airlock/internal/store"
+)
+
+func TestScriptRequest(t *testing.T) {
+	conn := store.Connection{
+		Name:         "web-1",
+		Interpreters: map[string]string{"shell": "/usr/local/bin/sh"},
+	}
+	params := map[string]json.RawMessage{"v": json.RawMessage(`"a"`)}
+	def := spec.Definition{Name: "echo", Type: "shell"}
+	req, err := ScriptRequest(conn, def, []byte("echo hi\n"), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Op != protocol.OpRun || req.Interpreter[0] != "/usr/local/bin/sh" || string(req.Script) != "echo hi\n" ||
+		string(req.Params["v"]) != `"a"` {
+		t.Fatalf("request = %+v", req)
+	}
+	// The script's definition goes as saved, without defaults filled in.
+	if req.Tool.Name != "echo" || req.Tool.Timeout != 0 {
+		t.Fatalf("tool = %+v", req.Tool)
+	}
+
+	def.Type = "perl6"
+	if _, err := ScriptRequest(conn, def, []byte("x"), nil); err == nil {
+		t.Fatal("a type without an interpreter was accepted")
+	}
+}

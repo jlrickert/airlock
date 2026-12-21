@@ -280,6 +280,38 @@ func TestTokens(t *testing.T) {
 	}
 }
 
+func TestBreakers(t *testing.T) {
+	s := open(t)
+	_, first, err := s.TripBreaker("web-1", "auth failed", time.Hour)
+	if err != nil || !first {
+		t.Fatalf("first trip: %v %v", first, err)
+	}
+	_, again, _ := s.TripBreaker("web-1", "auth failed", time.Hour)
+	if again {
+		t.Fatal("open breaker tripped twice")
+	}
+	if _, open, _ := s.OpenBreaker("web-1"); !open {
+		t.Fatal("breaker not open")
+	}
+	s.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	if _, open, _ := s.OpenBreaker("web-1"); open {
+		t.Fatal("breaker did not expire")
+	}
+	if _, manual, _ := s.TripBreaker("web-1", "x", 0); !manual {
+		t.Fatal("expired breaker not re-tripped")
+	}
+	s.now = func() time.Time { return time.Now().Add(100 * time.Hour) }
+	if l, _ := s.ListBreakers(); len(l) != 1 {
+		t.Fatal("manual breaker expired")
+	}
+	if err := s.ResetBreaker("web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := s.ListBreakers(); len(l) != 0 {
+		t.Fatal("reset failed")
+	}
+}
+
 func TestWatch(t *testing.T) {
 	s := open(t)
 	ch, cancel := s.Watch()

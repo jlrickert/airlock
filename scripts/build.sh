@@ -9,3 +9,5 @@ for arch in amd64 arm64; do
   [ -d cmd/airlock-runner ] || break
   GOOS=linux GOARCH="$arch" go build $flags -o "bin/airlock-runner-linux-$arch" ./cmd/airlock-runner
 done
+mkdir -p internal/runnerbin/bin
+cp bin/airlock-runner-linux-* internal/runnerbin/bin/

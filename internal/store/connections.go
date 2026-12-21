@@ -202,13 +202,16 @@ func (s *Store) ListConnections() ([]Connection, error) {
 	return out, err
 }
 
-// DeleteConnection removes a connection. Tokens naming it
+// DeleteConnection removes a connection and its breaker. Tokens naming it
 // keep the name and simply no longer match anything.
 func (s *Store) DeleteConnection(name string) error {
 	return s.update(func(tx *bolt.Tx) error {
 		conns := tx.Bucket(bConnections)
 		if conns.Get([]byte(name)) == nil {
 			return notFound("connection", name)
+		}
+		if err := tx.Bucket(bBreakers).Delete([]byte(name)); err != nil {
+			return fmt.Errorf("delete breaker: %w", err)
 		}
 		return conns.Delete([]byte(name))
 	})
