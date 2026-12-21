@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"strconv"
 
 	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/spec"
@@ -29,6 +31,9 @@ var (
 	ErrBreaker = errors.New("connection breaker open")
 	// ErrRunner: placing or running the runner failed.
 	ErrRunner = errors.New("runner failed")
+	// ErrTunnel: the server refused to connect a tunnel to the port
+	// (nothing listening, or forwarding disabled in its sshd).
+	ErrTunnel = errors.New("tunnel refused")
 )
 
 // Neutral is what an agent is told when its target cannot be reached:
@@ -38,6 +43,8 @@ const Neutral = "the target is unavailable"
 // Detail explains to the owner why a server could not be reached.
 func Detail(err error) string {
 	switch {
+	case errors.Is(err, ErrTunnel):
+		return "the server refused the port: is anything listening there, and does its sshd allow forwarding?"
 	case errors.Is(err, vault.ErrSealed):
 		return "the vault is sealed; unlock it first"
 	case errors.Is(err, ErrBreaker):
@@ -51,6 +58,7 @@ func Detail(err error) string {
 // part of airlockd takes only the role it uses.
 type Transport interface {
 	Runner
+	Dialer
 	Admin
 }
 
@@ -58,6 +66,23 @@ type Transport interface {
 type Runner interface {
 	// Run sends one request to the runner on the connection's server.
 	Run(ctx context.Context, conn store.Connection, req protocol.Request) (protocol.Response, error)
+}
+
+// Dialer carries tunnels.
+type Dialer interface {
+	// Dial connects to a destination as seen from the connection's
+	// server. The caller checks that the connection allows it and must
+	// Close the returned connection.
+	Dial(ctx context.Context, conn store.Connection, to Dest) (net.Conn, error)
+}
+
+// Dest is where a tunnel ends on the server: Port on 127.0.0.1.
+type Dest struct {
+	Port int
+}
+
+func (d Dest) String() string {
+	return "port " + strconv.Itoa(d.Port)
 }
 
 // Admin is what the owner does to a connection's server.

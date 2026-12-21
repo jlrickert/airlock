@@ -42,6 +42,8 @@ type Config struct {
 	Tools Tools `json:"tools"`
 	// Servers tunes airlockd's SSH connections to servers.
 	Servers Servers `json:"servers"`
+	// Tunnels bounds tunnels to servers' loopback ports.
+	Tunnels Tunnels `json:"tunnels"`
 	// Outputs bounds output kept for agents to read later (read_output),
 	// when a tool prints more than it may return.
 	Outputs Outputs `json:"outputs"`
@@ -60,6 +62,14 @@ type API struct {
 	PublicURL string `json:"public_url,omitempty"`
 	// SessionTimeout ends an MCP session idle this long; zero means 1h.
 	SessionTimeout spec.Duration `json:"session_timeout,omitempty"`
+}
+
+// Tunnels bounds tunnels. Zero fields take the defaults: 16 per
+// connection, 30m idle, 12h at most.
+type Tunnels struct {
+	PerConnection int           `json:"per_connection,omitempty"`
+	IdleTimeout   spec.Duration `json:"idle_timeout,omitempty"`
+	MaxDuration   spec.Duration `json:"max_duration,omitempty"`
 }
 
 // Outputs bounds kept output. Zero fields take the defaults: kept 1h, at
@@ -175,6 +185,9 @@ func (c *Config) check() error {
 	}
 	if c.Tools.PerConnection < 0 || c.Tools.Total < 0 {
 		p = append(p, "tools limits must not be negative")
+	}
+	if c.Tunnels.PerConnection < 0 {
+		p = append(p, "tunnels limits must not be negative")
 	}
 	if o := c.Outputs; o.TTL > spec.Duration(24*time.Hour) {
 		p = append(p, "outputs.ttl must be between 0 (the default, 1h) and 24h")

@@ -3,6 +3,7 @@ package fake
 
 import (
 	"context"
+	"net"
 	"sync"
 
 	"github.com/jlrickert/airlock/internal/protocol"
@@ -22,6 +23,9 @@ type Transport struct {
 	RunFunc       func(ctx context.Context, conn store.Connection, req protocol.Request) (protocol.Response, error)
 	TestFunc      func(ctx context.Context, conn store.Connection) (wire.TestReport, error)
 	UninstallFunc func(ctx context.Context, conn store.Connection) error
+	// TunnelFunc answers Dial for a port. Nil refuses every tunnel with
+	// transport.ErrTunnel.
+	TunnelFunc func(ctx context.Context, conn store.Connection, port int) (net.Conn, error)
 
 	mu    sync.Mutex
 	calls []Call
@@ -54,6 +58,15 @@ func (t *Transport) Uninstall(ctx context.Context, conn store.Connection) error 
 		return nil
 	}
 	return t.UninstallFunc(ctx, conn)
+}
+
+// Dial implements transport.Dialer.
+func (t *Transport) Dial(ctx context.Context, conn store.Connection, to transport.Dest) (net.Conn, error) {
+	switch {
+	case t.TunnelFunc != nil:
+		return t.TunnelFunc(ctx, conn, to.Port)
+	}
+	return nil, transport.ErrTunnel
 }
 
 // Calls returns the recorded Run calls.

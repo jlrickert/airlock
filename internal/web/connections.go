@@ -222,7 +222,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 	_, err := s.cfg.Owner.UpdateConnection(who(r), d.Conn.Name, func(c *store.Connection) error {
 		c.Description, c.Host, c.Port, c.User, c.Credential = in.Description, in.Host, in.Port, in.User, in.Credential
 		c.RunnerMode, c.Tags, c.Vars = in.RunnerMode, in.Tags, in.Vars
-		c.Roots, c.Interpreters = in.Roots, in.Interpreters
+		c.Roots, c.Interpreters, c.TunnelPorts = in.Roots, in.Interpreters, in.TunnelPorts
 		return nil
 	})
 	if err != nil {

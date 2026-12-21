@@ -109,6 +109,7 @@ echo "cwd $(pwd)"
 echo "mcp url $(jq -r .mcpServers.airlock.url .mcp.json) helper $(jq -r .mcpServers.airlock.headersHelper .mcp.json)"
 airlock mcp headers | jq -r 'keys[0]'
 airlock use
+printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | airlock tunnel open web-1 --port 8080 --stdio | grep 'hello from'
 echo "claude $(claude --version)"
 echo "statusline setting $(jq -r .statusLine.command /claude/settings.json)"
 echo '{"model":{"display_name":"Test Model"},"workspace":{"current_dir":"/work"}}' | airlock-dev-statusline
@@ -130,7 +131,7 @@ airlock whoami
 	if strings.Contains(out, "LEAK") {
 		t.Fatalf("the agent shell holds more than its token:\n%s", out)
 	}
-	for _, w := range []string{"cwd /work", "mcp url http://gateway:8443/mcp helper airlock mcp headers", "Authorization", "dev-agent", "(Claude Code)",
+	for _, w := range []string{"cwd /work", "mcp url http://gateway:8443/mcp helper airlock mcp headers", "Authorization", "dev-agent", "hello from web-1", "(Claude Code)",
 		"statusline setting /usr/local/bin/airlock-dev-statusline", "airlock AGENT", "token dev-agent @ gateway:8443 · Test Model · /work",
 		"web-2-bare", "tool uptime", "tool read_file", "--lines", "uptime ran", "errors: 6 lines", "disk data object untrusted true",
 		"missing param exit 1", "unknown target exit 4",

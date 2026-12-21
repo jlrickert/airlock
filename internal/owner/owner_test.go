@@ -86,6 +86,7 @@ func TestCode(t *testing.T) {
 	}{
 		{nil, ""},
 		{badRequest("no"), wire.CodeBadRequest},
+		{refuse(wire.CodeBusy, "full"), wire.CodeBusy},
 		{fmt.Errorf("saving: %w", &spec.ProblemError{Problems: []string{"x"}}), wire.CodeInvalid},
 		{fmt.Errorf("x: %w", store.ErrNotFound), wire.CodeNotFound},
 		{fmt.Errorf("x: %w", store.ErrExists), wire.CodeConflict},

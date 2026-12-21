@@ -16,6 +16,7 @@ airlock agent shell: what an agent gets. The agent token dev-agent, saved here
   airlock tool run tail_log --tag web -- --log errors --lines 5
                                  the same tools and scope as over MCP
   airlock mcp headers            the header Claude Code sends
+  printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | airlock tunnel open web-1 --port 8080 --stdio
 Owner commands are hidden from airlock --help and Tab here, and refused if run
 ("no permission").
 MSG

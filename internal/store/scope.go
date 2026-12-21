@@ -106,6 +106,19 @@ func (t *Token) ToolReason(name string, tags []string) string {
 // AllowsTool reports whether the token may call the tool.
 func (t *Token) AllowsTool(name string, tags []string) bool { return Allowed(t.ToolReason(name, tags)) }
 
+// AllowsTunnel reports whether an agent token may tunnel to port on the
+// connection: it reaches the connection and both list the port.
+func (t *Token) AllowsTunnel(c *Connection, port int) bool {
+	return t.Kind == TokenAgent && t.AllowsConnection(c) &&
+		slices.Contains(t.TunnelPorts, port) && slices.Contains(c.TunnelPorts, port)
+}
+
+// AllowsPort reports whether an agent token may tunnel to the loopback
+// port on the connection: through tunnel_ports on both.
+func (t *Token) AllowsPort(c *Connection, port int) bool {
+	return t.AllowsTunnel(c, port)
+}
+
 // UnmapPrefix masks p and writes an IPv4-mapped prefix (::ffff:10.0.0.0/104)
 // as the IPv4 prefix it covers, since addresses are unmapped before they
 // are matched.

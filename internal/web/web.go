@@ -38,7 +38,7 @@ const (
 // Config is what the GUI needs from airlockd.
 type Config struct {
 	// Owner makes the owner's changes and records them, and holds what
-	// the GUI reads: the store and vault. Its
+	// the GUI reads: the store and vault, what is open. Its
 	// Audit log receives the GUI's own records too (sign-ins, factors).
 	Owner *owner.Service
 	Log   *slog.Logger

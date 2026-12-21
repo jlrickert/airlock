@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -122,7 +123,7 @@ func tokenCmd(a *App) *cobra.Command {
 		},
 	})
 
-	var conns, tags, denyConns, denyTags, tools, toolTags, denyTools, denyToolTags, cidrs []string
+	var conns, tags, denyConns, denyTags, tools, toolTags, denyTools, denyToolTags, cidrs, tports []string
 	var allConns, allTools, save bool
 	var rate, expires string
 	create := &cobra.Command{
@@ -136,6 +137,9 @@ func tokenCmd(a *App) *cobra.Command {
 				CIDRs:       cidrs}
 			var err error
 			if err := checkCIDRs(cidrs); err != nil {
+				return err
+			}
+			if t.TunnelPorts, err = parsePorts(tports); err != nil {
 				return err
 			}
 			if rate != "" {
@@ -184,6 +188,7 @@ func tokenCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&denyTools, "deny-tool", nil, "never allow this tool; deny wins (repeatable)")
 	f.StringArrayVar(&denyToolTags, "deny-tool-tag", nil, "never allow tools with this tag, e.g. writes for read-only; deny wins (repeatable)")
 	f.StringArrayVar(&cidrs, "cidr", nil, "client address range allowed to use the token (repeatable)")
+	f.StringArrayVar(&tports, "tunnel-port", nil, "loopback port the token may tunnel to, on its connections that list it too (repeatable)")
 	f.StringVar(&rate, "rate", "", "rate limit, e.g. 60/min")
 	f.StringVar(&expires, "expires", "", "lifetime, e.g. 30d (default never)")
 	f.BoolVar(&save, "save", false, "keep the secret on this machine under the token's name instead of printing it (as airlock token save)")
@@ -204,7 +209,7 @@ func tokenCmd(a *App) *cobra.Command {
 		{flag: "deny-tool", what: "denied tool", get: func(t *store.Token) *[]string { return &t.Tools.DenyNames }},
 		{flag: "deny-tool-tag", what: "denied tool tag", get: func(t *store.Token) *[]string { return &t.Tools.DenyTags }},
 	}
-	var addCIDR, rmCIDR []string
+	var addCIDR, rmCIDR, addTP, rmTP []string
 	var uAllConns, uAll, uRate, uExpires string
 	update := &cobra.Command{
 		Use:   "update NAME",
@@ -230,6 +235,18 @@ func tokenCmd(a *App) *cobra.Command {
 			if t.CIDRs, err = editList(t.CIDRs, addCIDR, rmCIDR, "cidr"); err != nil {
 				return err
 			}
+			addPorts, err := parsePorts(addTP)
+			if err != nil {
+				return err
+			}
+			rmPorts, err := parsePorts(rmTP)
+			if err != nil {
+				return err
+			}
+			if t.TunnelPorts, err = editList(t.TunnelPorts, addPorts, rmPorts, "tunnel port"); err != nil {
+				return err
+			}
+			slices.Sort(t.TunnelPorts)
 			if cmd.Flags().Changed("all-connections") {
 				if t.Connections.All, err = strconv.ParseBool(uAllConns); err != nil {
 					return usagef("--all-connections must be true or false")
@@ -268,6 +285,8 @@ func tokenCmd(a *App) *cobra.Command {
 	uf.StringVar(&uAllConns, "all-connections", "", "true or false")
 	uf.StringArrayVar(&addCIDR, "add-cidr", nil, "client range to allow (repeatable)")
 	uf.StringArrayVar(&rmCIDR, "remove-cidr", nil, "client range to remove (repeatable)")
+	uf.StringArrayVar(&addTP, "add-tunnel-port", nil, "tunnel port to allow (repeatable)")
+	uf.StringArrayVar(&rmTP, "remove-tunnel-port", nil, "tunnel port to remove (repeatable)")
 	uf.StringVar(&uAll, "all-tools", "", "true or false")
 	uf.StringVar(&uRate, "rate", "", "new rate limit, e.g. 60/min, or none")
 	uf.StringVar(&uExpires, "expires", "", "new lifetime from now, e.g. 30d, or never")
@@ -337,6 +356,9 @@ func (a *App) showToken(t store.Token) {
 	fmt.Fprintf(a.Out, "connections: %s\n", scopeConns(t))
 	fmt.Fprintf(a.Out, "tools:       %s\n", scopeTools(t))
 	fmt.Fprintf(a.Out, "cidrs:       %s\n", orDash(strings.Join(t.CIDRs, ", ")))
+	if t.Kind == store.TokenAgent {
+		fmt.Fprintf(a.Out, "tunnels:     %s\n", orDash(joinPorts(t.TunnelPorts)))
+	}
 	rate := "-"
 	if t.RatePerMinute > 0 {
 		rate = strconv.Itoa(t.RatePerMinute) + "/min"

@@ -15,12 +15,15 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
+	"github.com/jlrickert/airlock/internal/tunnel"
 	"github.com/jlrickert/airlock/internal/vault"
 	"github.com/jlrickert/airlock/internal/wire"
 )
@@ -34,6 +37,12 @@ type Service struct {
 	Transport transport.Admin
 	// FetchHostKey reads a server's host key for pinning; nil cannot.
 	FetchHostKey func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
+	// Access issues the owner's grants; Live ends what is open.
+	Access *access.Authority
+	Live   *live.Registry
+	// Tunnels hold their limits; nil turns tunnels
+	// off.
+	Tunnels *tunnel.Service
 	// Audit receives one record per change; nil drops them.
 	Audit *audit.Log
 	// Limit slows wrong vault secrets; nil makes one.
@@ -87,6 +96,7 @@ func badRequest(format string, args ...any) error {
 // Refusals the front-ends name.
 var (
 	errNoTransport = badRequest("this gateway cannot reach servers")
+	errNoTunnels   = refuse(wire.CodeNotFound, "tunnels are not enabled on this gateway")
 )
 
 // Code classifies an error from a change: the wire code a front-end

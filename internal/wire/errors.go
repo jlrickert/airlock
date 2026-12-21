@@ -26,5 +26,8 @@ const (
 	CodeBreaker      = "breaker_open"
 	CodeRunner       = "runner_failed"
 	CodeInternal     = "internal"
-	CodeRateLimited  = "rate_limited"
+	// Limits and unreachable servers.
+	CodeBusy        = "busy"
+	CodeUnavailable = "target_unavailable"
+	CodeRateLimited = "rate_limited"
 )

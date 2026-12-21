@@ -30,8 +30,8 @@ func TestRedactions(t *testing.T) {
 			t.Errorf("not redacted: %q", got)
 		}
 	}
-	// Every kind of airlock secret.
-	prefixes := []string{}
+	// Every kind of airlock secret, and a single-use grant ("alt_").
+	prefixes := []string{"alt_"}
 	for _, p := range store.TokenPrefixes() {
 		prefixes = append(prefixes, p)
 	}

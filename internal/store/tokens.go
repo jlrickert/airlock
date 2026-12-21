@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,13 +60,17 @@ type Token struct {
 	// tools it may call on them. Tools are matched against each tool's
 	// tags including the automatic ones (spec.AutoTag): deny writes for
 	// read-only tools.
-	Connections   Scope     `json:"connections,omitzero"`
-	Tools         Scope     `json:"tools,omitzero"`
-	CIDRs         []string  `json:"cidrs,omitempty"`
-	RatePerMinute int       `json:"rate_per_minute,omitempty"`
-	Expires       time.Time `json:"expires,omitzero"`
-	Created       time.Time `json:"created"`
-	Updated       time.Time `json:"updated"`
+	Connections   Scope    `json:"connections,omitzero"`
+	Tools         Scope    `json:"tools,omitzero"`
+	CIDRs         []string `json:"cidrs,omitempty"`
+	RatePerMinute int      `json:"rate_per_minute,omitempty"`
+	// TunnelPorts are the loopback ports an agent token may open tunnels
+	// to, on connections it reaches whose own tunnel_ports also list them.
+	// Empty means no tunnels.
+	TunnelPorts []int     `json:"tunnel_ports,omitempty"`
+	Expires     time.Time `json:"expires,omitzero"`
+	Created     time.Time `json:"created"`
+	Updated     time.Time `json:"updated"`
 
 	// hash is the SHA-256 of the secret, set on tokens read from the
 	// store.
@@ -139,7 +144,7 @@ func checkToken(t *Token) error {
 	case TokenOwner, TokenCLI:
 		// The API does not apply address or rate limits, so a token
 		// must not claim them.
-		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
+		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
 			return invalid("%s tokens have no scope, address or rate limits", t.Kind)
 		}
 	default:
@@ -165,6 +170,12 @@ func checkToken(t *Token) error {
 	t.CIDRs = normalizeList(t.CIDRs)
 	if t.RatePerMinute < 0 {
 		return invalid("rate must not be negative")
+	}
+	t.TunnelPorts = slices.Compact(slices.Sorted(slices.Values(t.TunnelPorts)))
+	for _, p := range t.TunnelPorts {
+		if p < 1 || p > 65535 {
+			return invalid("tunnel port %d out of range", p)
+		}
 	}
 	return nil
 }

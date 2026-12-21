@@ -1,10 +1,14 @@
 // Package access decides who may do what. It turns a presented
-// credential (an agent token) into a Principal.
+// credential (an agent token, an owner's grant) into a Principal, and checks what the principal asks
+// for against the token's scope and the connection. One check does both
+// jobs: it runs when something opens, and again for as long as it stays
+// open.
 package access
 
 import (
 	"errors"
 	"net/netip"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/store"
@@ -13,7 +17,7 @@ import (
 // Kinds of principal.
 const (
 	KindAgent = "agent" // an agent token
-	KindOwner = "owner" // the owner: the API or the GUI
+	KindOwner = "owner" // the owner: a grant, the API or the GUI
 )
 
 // Why a credential is refused. A Refusal wraps one of them.
@@ -23,6 +27,10 @@ var (
 	// ErrGone means the credential is no longer accepted: revoked,
 	// replaced, expired, switched off, or used from another address.
 	ErrGone = errors.New("credential no longer accepted")
+	// ErrScope means the token or grant does not cover what was asked.
+	ErrScope = errors.New("outside the credential's scope")
+	// ErrNoDest means the connection does not offer what was asked.
+	ErrNoDest = errors.New("the connection does not offer that")
 )
 
 // Refusal says why a known principal was refused, for the audit log.
@@ -37,13 +45,64 @@ func (r *Refusal) Unwrap() error { return r.Kind }
 
 func refuse(kind error, why string) error { return &Refusal{Kind: kind, Why: why} }
 
+// Action is what a principal asks to do on a connection: reach one
+// loopback port.
+type Action struct {
+	Connection string
+	Port       int
+}
+
 // Principal is who is acting, as the audit log names them, and the
-// credential they stand on.
+// credential they stand on. The zero value's check always passes.
 type Principal struct {
 	audit.Actor
+	// Grant is the ID of the owner's grant the principal stands on.
+	Grant string
+	// Command is the ID an agent's CLI gave for the command it runs, so
+	// that the command's tunnels list together. It is the client's claim.
+	Command string
+	// Until is when the credential runs out; zero is never.
+	Until time.Time
+
+	auth *Authority
 	// agent is the agent token the principal acts as, used from addr.
 	agent *store.Token
 	addr  netip.Addr
+	// cred returns why the credential itself is no longer accepted.
+	cred func() error
+	// grant is what an owner's grant covers.
+	grant *grant
+	// act is what Allow let the principal do.
+	act Action
+	// also is an extra condition from With.
+	also func() bool
+}
+
+// Check runs the principal's check again: the credential still stands
+// and still covers what Allow let it do. It returns a *Refusal.
+func (p Principal) Check() error {
+	if p.auth != nil {
+		if _, err := p.auth.permits(&p, p.act); err != nil {
+			return err
+		}
+	}
+	if p.also != nil && !p.also() {
+		return refuse(ErrGone, "no longer allowed")
+	}
+	return nil
+}
+
+// Valid reports whether Check passes.
+func (p Principal) Valid() bool { return p.Check() == nil }
+
+// With returns p with a further condition on its check.
+func (p Principal) With(cond func() bool) Principal {
+	if prev := p.also; prev != nil {
+		p.also = func() bool { return prev() && cond() }
+	} else {
+		p.also = cond
+	}
+	return p
 }
 
 // Token is the agent token the principal acts as, if it does.
@@ -52,4 +111,24 @@ func (p Principal) Token() (store.Token, bool) {
 		return store.Token{}, false
 	}
 	return *p.agent, true
+}
+
+// Entry is where the command an owner's grant was issued to said it
+// takes the bytes in.
+func (p Principal) Entry() string {
+	if p.grant == nil {
+		return ""
+	}
+	return p.grant.Entry
+}
+
+// Parent names what the principal's tunnels belong to: the
+// owner's grant, or the agent's command.
+func (p Principal) Parent() string {
+	switch {
+	case p.Grant != "":
+		return p.Grant
+	default:
+		return p.Command
+	}
 }

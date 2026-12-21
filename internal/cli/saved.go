@@ -318,6 +318,16 @@ func (a *App) pickSaved(flag string) (name, pinned, source string, err error) {
 	return st.DefaultToken, "", "the default token", nil
 }
 
+// fallbackSaved is chosenSaved that also says on stderr which saved token
+// it picked.
+func (a *App) fallbackSaved(flag string) (p SavedToken, ok bool, err error) {
+	p, name, source, ok, err := a.chosenSaved(flag)
+	if ok && flag == "" {
+		fmt.Fprintf(a.Err, "using saved token %s (from %s)\n", name, source)
+	}
+	return p, ok, err
+}
+
 // chosenSaved is for commands that normally use the owner session:
 // with no --token-name and nobody logged in, it reads the saved token chosen
 // for this folder or the default one. ok is false when the session should be

@@ -32,7 +32,7 @@ const MaxBody = 4 << 20
 // Server serves the API.
 type Server struct {
 	// Owner makes every change, and holds what the API reads: the store
-	// and vault.
+	// and vault, grants, what is open.
 	Owner *owner.Service
 	// Tools runs a tool as the owner (airlock tool run).
 	Tools owner.ToolRunner
@@ -152,6 +152,11 @@ func (s *Server) Handler() http.Handler {
 
 	route("GET /audit", s.auditRecords)
 
+	route("GET /tunnels", s.listTunnels)
+	route("POST /tunnels", s.createTunnel)
+	route("DELETE /tunnels/{id}", s.deleteTunnel)
+	route("DELETE /tunnels/open/{id}", s.endTunnel)
+
 	route("GET /settings", s.getSettings)
 	route("PUT /settings", s.putSettings)
 
@@ -232,7 +237,7 @@ func Status(code string) int {
 		return http.StatusNotFound
 	case wire.CodeConflict, wire.CodeInUse, wire.CodeStale:
 		return http.StatusConflict
-	case wire.CodeRateLimited:
+	case wire.CodeBusy, wire.CodeRateLimited:
 		return http.StatusTooManyRequests
 	case wire.CodeSealed:
 		return http.StatusServiceUnavailable

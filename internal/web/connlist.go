@@ -27,10 +27,12 @@ type connFilter struct {
 	listFilter
 	// Runner is a runner mode; State is ready or blocked.
 	Runner, State string
+	// Tunnels keeps connections that have tunnel ports.
+	Tunnels bool
 }
 
 func connFilterOf(q url.Values) connFilter {
-	f := connFilter{listFilter: listFilterOf(q)}
+	f := connFilter{listFilter: listFilterOf(q), Tunnels: q.Get("tunnels") != ""}
 	switch r := q.Get("runner"); r {
 	case store.RunnerKept, store.RunnerEphemeral, store.RunnerNone:
 		f.Runner = r
@@ -52,6 +54,9 @@ func (f connFilter) values() url.Values {
 	f.put(q)
 	set("runner", f.Runner)
 	set("state", f.State)
+	if f.Tunnels {
+		q.Set("tunnels", "1")
+	}
 	return q
 }
 
@@ -68,7 +73,8 @@ func listURL(q url.Values) string {
 // matches reports whether c passes the filter.
 func (f connFilter) matches(c store.Connection, blocked bool) bool {
 	if f.Runner != "" && c.RunnerMode != f.Runner ||
-		f.State == "blocked" && !blocked || f.State == "ready" && blocked {
+		f.State == "blocked" && !blocked || f.State == "ready" && blocked ||
+		f.Tunnels && !c.HasTunnels() {
 		return false
 	}
 	return f.match(c.Tags, append([]string{c.Name, c.Description, c.Host, c.User}, c.Tags...)...)
@@ -108,6 +114,7 @@ func (d connectionsData) Bar() Filters {
 		Fields: []Field{
 			filterSelect("runner", "Runner", "Any", f.Runner, optionsOf([]string{"kept", "ephemeral", "none"})),
 			filterSelect("state", "State", "Any", f.State, optionsOf([]string{"ready", "blocked"})),
+			filterCheck("tunnels", "Has tunnel ports", f.Tunnels),
 		}}
 }
 
@@ -118,6 +125,9 @@ func (d connectionsData) Count() string { return countText(d.Filtered, d.Matched
 func (d connectionsData) Pager() Pager {
 	return Pager{Label: "Pages of connections", From: d.From, To: d.To, Of: d.Matched, Prev: d.Prev, Next: d.Next}
 }
+
+// HasTunnels reports whether the row's connection has tunnel ports.
+func (r connRow) HasTunnels() bool { return r.Connection.HasTunnels() }
 
 // blocks maps each blocked connection to its breaker.
 func (s *Server) blocks() (map[string]store.Breaker, error) {
@@ -199,6 +209,9 @@ func (s *Server) connectionsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if f.State != "" {
 		d.Active = append(d.Active, dropChip(f, f.State, func(x *connFilter) { x.State = "" }, link))
+	}
+	if f.Tunnels {
+		d.Active = append(d.Active, dropChip(f, "has tunnel ports", func(x *connFilter) { x.Tunnels = false }, link))
 	}
 
 	s.show(w, r, "connections", "Connections", "/connections", d, http.StatusOK)

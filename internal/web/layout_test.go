@@ -55,7 +55,7 @@ func TestConnectionFilters(t *testing.T) {
 	add(store.Connection{Name: "web-2", Host: "web-2.example.com",
 		Tags: []string{"dev"}, RunnerMode: store.RunnerEphemeral})
 	add(store.Connection{Name: "db-1", Host: "pg.internal.example.com",
-		Tags: []string{"prod"}, RunnerMode: store.RunnerNone})
+		Tags: []string{"prod"}, TunnelPorts: []int{5432}, RunnerMode: store.RunnerNone})
 	if _, _, err := rm.st.TripBreaker("web-2", "auth", 0); err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +89,7 @@ func TestConnectionFilters(t *testing.T) {
 		"?runner=bogus":      "db-1 web-1 web-2",
 		"?state=blocked":     "web-2",
 		"?state=ready":       "db-1 web-1",
+		"?tunnels=1":         "db-1",
 		"?tag=":              "db-1 web-1 web-2",
 	} {
 		if got := names(query); got != want {

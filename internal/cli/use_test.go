@@ -248,3 +248,39 @@ func TestUseGlobalAndShow(t *testing.T) {
 	h.wantComplete([]string{"acme", "other"}, "use", "")
 	h.wantComplete([]string{"other"}, "use", "o")
 }
+
+// Without a session, tunnel uses the chosen saved token; with one, it keeps
+// using the session.
+func TestUseFallbackForTunnel(t *testing.T) {
+	h := newHarness(t)
+	_, port := tunnelServer(t, h, nil)
+	secret := h.ok(fmt.Sprintf("token create ci --connection web-1 --tunnel-port %d", port), "")
+	h.ok("token save ci --token-stdin --server "+h.url, secret)
+	h.wd = h.dir
+	h.ok("use ci --global", "")
+	open := fmt.Sprintf("tunnel open web-1 --port %d --stdio", port)
+
+	// Logged in: the session is used, and nothing is said about a saved token.
+	code, out, errs := h.run(open, "ping")
+	if code != 0 || out != "ping|4" || strings.Contains(errs, "using saved token") {
+		t.Fatalf("tunnel with a session: exit %d out %q err %q", code, out, errs)
+	}
+
+	h.ok("logout", "")
+	code, out, errs = h.run(open, "ping")
+	if code != 0 || out != "ping|4" || !strings.Contains(errs, "using saved token ci (from the default token)") {
+		t.Fatalf("tunnel from the default saved token: exit %d out %q err %q", code, out, errs)
+	}
+	h.ok("use ci --no-mcp", "")
+	code, _, errs = h.run(open, "ping")
+	if code != 0 || !strings.Contains(errs, "using saved token ci (from "+filepath.Join(h.dir, ".airlock.json")+")") {
+		t.Fatalf("tunnel from the project saved token: exit %d err %q", code, errs)
+	}
+
+	// Nothing chosen and no session: the usual hint.
+	if err := os.Remove(filepath.Join(h.dir, ".airlock.json")); err != nil {
+		t.Fatal(err)
+	}
+	h.ok("use --global --unset", "")
+	h.fails(open, "", ExitError, "not logged in")
+}

@@ -2,6 +2,7 @@ package access
 
 import (
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,12 +14,15 @@ import (
 // Endpoints a bearer credential is presented at. The name is what a
 // token's "last used" says, and what an auth_failed record names.
 const (
-	EndpointMCP = "mcp"
+	EndpointMCP    = "mcp"
+	EndpointTunnel = "tunnel"
 )
 
 // Authority checks credentials against the store.
 type Authority struct {
 	Store *store.Store
+	// Grants are owners' tunnel grants.
+	Grants *Grants
 	// Audit receives an auth_failed record for an unknown credential.
 	// What a known principal is refused is recorded by whoever asked, on
 	// the record of what was tried.
@@ -30,9 +34,9 @@ type Authority struct {
 	failed map[string]failures
 }
 
-// New returns an Authority.
+// New returns an Authority with empty grant tables.
 func New(st *store.Store, log *audit.Log) *Authority {
-	return &Authority{Store: st, Audit: log}
+	return &Authority{Store: st, Grants: &Grants{}, Audit: log}
 }
 
 func (a *Authority) now() time.Time {
@@ -104,10 +108,121 @@ func (a *Authority) Agent(secret, addr, endpoint string) (Principal, error) {
 		return Principal{}, a.unknown(endpoint, addr)
 	}
 	p := Principal{Actor: audit.Actor{Name: tok.Name, Kind: KindAgent, Via: via(endpoint), Addr: addr},
-		agent: &tok}
+		Until: tok.Expires, auth: a, agent: &tok}
 	if p.addr, err = netip.ParseAddr(addr); err != nil || !tok.AllowsAddr(p.addr) {
 		return p, refuse(ErrGone, "address not allowed")
 	}
 	a.Store.NoteTokenUse(tok.Name, addr, endpoint)
 	return p, nil
+}
+
+// Bearer is the principal for the bearer credential of a tunnel
+// request: an agent token, or an owner's grant. Owner and CLI session
+// tokens themselves are unknown here, so what an owner opens always
+// passes the owner's approval.
+func (a *Authority) Bearer(secret, addr, endpoint string) (Principal, error) {
+	if !strings.HasPrefix(secret, GrantPrefix) {
+		return a.Agent(secret, addr, endpoint)
+	}
+	p := Principal{Actor: audit.Actor{Kind: KindOwner, Via: audit.ViaAPI, Addr: addr}, auth: a}
+	owner := func(tok store.Token) error {
+		if _, err := a.Store.CurrentToken(tok); err != nil {
+			return refuse(ErrGone, "the grant's token was revoked or has expired")
+		}
+		return nil
+	}
+	gr, ok := a.Grants.lookup(secret)
+	if ok && owner(gr.owner) != nil {
+		_, _ = a.Grants.Revoke(gr.ID)
+		ok = false
+	}
+	if !ok {
+		return Principal{}, a.unknown(endpoint, addr)
+	}
+	p.Name, p.Grant, p.Until, p.grant = gr.Token, gr.ID, gr.Expires, &gr
+	p.cred = func() error {
+		if !a.Grants.live(gr.ID) {
+			return refuse(ErrGone, "grant revoked or expired")
+		}
+		return owner(gr.owner)
+	}
+	return p, nil
+}
+
+// Allow checks that p may do act now. It returns the connection and p
+// held to act: its Check asks the same question again. When it refuses, p
+// comes back as it was, for the record of what was tried.
+func (a *Authority) Allow(p Principal, act Action) (Principal, store.Connection, error) {
+	held := p
+	held.auth, held.act = a, act
+	conn, err := a.permits(&held, act)
+	if err != nil {
+		return p, conn, err
+	}
+	return held, conn, nil
+}
+
+// permits is the one check: may p do act right now? A zero act asks only
+// whether the credential stands.
+func (a *Authority) permits(p *Principal, act Action) (store.Connection, error) {
+	var none store.Connection
+	if p.cred != nil {
+		if err := p.cred(); err != nil {
+			return none, err
+		}
+	}
+	var tok *store.Token
+	if p.agent != nil {
+		cur, err := a.Store.CurrentToken(*p.agent)
+		if err != nil {
+			return none, refuse(ErrGone, "token revoked, replaced or expired")
+		}
+		if !cur.AllowsAddr(p.addr) {
+			return none, refuse(ErrGone, "address not allowed")
+		}
+		tok = &cur
+	}
+	if act == (Action{}) {
+		return none, nil
+	}
+	conn, err := a.Store.GetConnection(act.Connection)
+	if err != nil {
+		return none, refuse(ErrNoDest, "no such connection")
+	}
+	if p.grant != nil && !p.grant.covers(act) {
+		return none, refuse(ErrScope, "the grant is for something else")
+	}
+	if why := offers(&conn, act); why != "" {
+		return none, refuse(ErrNoDest, why)
+	}
+	if tok != nil {
+		if why := covers(tok, &conn, act); why != "" {
+			return none, refuse(ErrScope, why)
+		}
+	}
+	return conn, nil
+}
+
+// offers says why conn does not offer what act asks for, or "".
+func offers(conn *store.Connection, act Action) string {
+	switch {
+	default:
+		if !conn.AllowsLoopbackPort(act.Port) {
+			return "port is not one of the connection's tunnel ports"
+		}
+	}
+	return ""
+}
+
+// covers says why tok's scope does not cover act on conn, or "".
+func covers(tok *store.Token, conn *store.Connection, act Action) string {
+	switch {
+	case !tok.AllowsConnection(conn):
+		return "token does not reach this connection"
+	default:
+		if !tok.AllowsPort(conn, act.Port) {
+			return "token does not list this port"
+		}
+	}
+	return ""
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,12 +47,13 @@ type Connection struct {
 	// Secrets are the names of the connection's secrets and when each was
 	// last set. Their values are sealed apart (secrets.go) and never read
 	// back; only SetConnectionSecret and DeleteConnectionSecret change them.
-	Secrets map[string]time.Time `json:"secrets,omitempty"`
-	Roots   map[string]string    `json:"roots,omitempty"` // root name -> absolute path
-	Rewrite []Rewrite            `json:"rewrite,omitempty"`
-	Arch    string               `json:"arch,omitempty"`
-	Created time.Time            `json:"created"`
-	Updated time.Time            `json:"updated"`
+	Secrets     map[string]time.Time `json:"secrets,omitempty"`
+	Roots       map[string]string    `json:"roots,omitempty"` // root name -> absolute path
+	Rewrite     []Rewrite            `json:"rewrite,omitempty"`
+	TunnelPorts []int                `json:"tunnel_ports,omitempty"`
+	Arch        string               `json:"arch,omitempty"`
+	Created     time.Time            `json:"created"`
+	Updated     time.Time            `json:"updated"`
 }
 
 var (
@@ -117,6 +119,12 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 	for _, r := range c.Rewrite {
 		if r.From == "" {
 			return invalid("rewrite: from must not be empty")
+		}
+	}
+	c.TunnelPorts = slices.Compact(slices.Sorted(slices.Values(c.TunnelPorts)))
+	for _, p := range c.TunnelPorts {
+		if p < 1 || p > 65535 {
+			return invalid("tunnel port %d out of range", p)
 		}
 	}
 	if tx.Bucket(bCredentials).Get([]byte(c.Credential)) == nil {

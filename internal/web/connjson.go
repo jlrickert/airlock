@@ -28,6 +28,7 @@ type connJSON struct {
 	Vars         map[string]string `json:"vars"`
 	Interpreters map[string]string `json:"interpreters"`
 	Rewrite      []store.Rewrite   `json:"rewrite"`
+	TunnelPorts  []int             `json:"tunnel_ports"`
 }
 
 // notInJSON are connection fields the JSON tab leaves out, and why.
@@ -43,7 +44,7 @@ var notInJSON = map[string]string{
 func jsonOf(c store.Connection) string {
 	j := connJSON{Description: c.Description, Host: c.Host, Port: c.Port, User: c.User, Credential: c.Credential,
 		RunnerMode: c.RunnerMode, Tags: c.Tags, Roots: c.Roots, Vars: c.Vars, Interpreters: c.Interpreters,
-		Rewrite: c.Rewrite}
+		Rewrite: c.Rewrite, TunnelPorts: c.TunnelPorts}
 	if j.Tags == nil {
 		j.Tags = []string{}
 	}
@@ -54,6 +55,9 @@ func jsonOf(c store.Connection) string {
 	}
 	if j.Rewrite == nil {
 		j.Rewrite = []store.Rewrite{}
+	}
+	if j.TunnelPorts == nil {
+		j.TunnelPorts = []int{}
 	}
 	b, _ := json.MarshalIndent(j, "", "  ")
 	return string(b) + "\n"
@@ -87,7 +91,7 @@ func readConnJSON(stored store.Connection, text string) (store.Connection, []str
 	c := stored
 	c.Description, c.Host, c.Port, c.User, c.Credential = j.Description, j.Host, j.Port, j.User, j.Credential
 	c.RunnerMode, c.Tags, c.Roots, c.Vars, c.Interpreters = j.RunnerMode, j.Tags, j.Roots, j.Vars, j.Interpreters
-	c.Rewrite = j.Rewrite
+	c.Rewrite, c.TunnelPorts = j.Rewrite, j.TunnelPorts
 	return c, nil
 }
 

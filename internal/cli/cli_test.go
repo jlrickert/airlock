@@ -273,8 +273,8 @@ func TestConnectionsTokens(t *testing.T) {
 	if err != nil || c.HostKey == "" || c.Roots["logs"] != "/var/log" {
 		t.Fatalf("connection %+v %v", c, err)
 	}
-	h.ok("connection update web-1 --add-tag ops --remove-tag prod --runner-mode ephemeral", "")
-	if c, _ = h.st.GetConnection("web-1"); !slices.Equal(c.Tags, []string{"ops"}) || c.RunnerMode != "ephemeral" || c.HostKey == "" {
+	h.ok("connection update web-1 --add-tag ops --remove-tag prod --add-tunnel-port 5432 --runner-mode ephemeral", "")
+	if c, _ = h.st.GetConnection("web-1"); !slices.Equal(c.Tags, []string{"ops"}) || c.RunnerMode != "ephemeral" || c.TunnelPorts[0] != 5432 || c.HostKey == "" {
 		t.Fatalf("after update: %+v", c)
 	}
 	h.fails("connection update web-1 --host web2.example.com", "", ExitUsage, "--host-key-fingerprint")
