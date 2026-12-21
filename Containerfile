@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM docker.io/library/debian:trixie-slim AS dev-client
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl jq openssh-client vim-tiny less postgresql-client \
+      bash-completion ca-certificates curl jq openssh-client vim-tiny less postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 # Claude Code for the dev shells (mise run shell:admin, shell:agent), from
 # Anthropic's native installer on the stable channel. It lands in

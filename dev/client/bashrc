@@ -1,4 +1,6 @@
 [ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -f /usr/share/bash-completion/bash_completion ] && . /usr/share/bash-completion/bash_completion
+command -v airlock >/dev/null && . <(airlock completion bash)
 if [ "${AIRLOCK_DEV_ROLE:-admin}" = agent ]; then
   PS1='\[\e[33m\]airlock-agent\[\e[0m\]:\w\$ '
   cd /work 2>/dev/null || true
@@ -14,7 +16,7 @@ airlock agent shell: what an agent gets. The agent token dev-agent, saved here
   airlock tool run tail_log --tag web -- --log errors --lines 5
                                  the same tools and scope as over MCP
   airlock mcp headers            the header Claude Code sends
-Owner commands are hidden from airlock --help here, and refused if run
+Owner commands are hidden from airlock --help and Tab here, and refused if run
 ("no permission").
 MSG
 else
@@ -26,6 +28,7 @@ airlock admin shell: logged in to http://gateway:8443 as the owner.
   airlock script list            airlock tool run uptime --connection web-1
   claude                         Claude Code; /login once, kept for this shell.
                                  Its status line reads "airlock ADMIN".
+Tab completes commands, flags and names (connections, scripts, tokens...).
 Fixtures are loaded from dev/fixtures with: mise run stack:seed on the host. /work is a scratch folder.
 Dev keys and tokens are in /dev-state. Targets: web-1, web-2 (ssh -i /dev-state/keys/id_ed25519 deploy@web-1).
 The agent's point of view: mise run shell:agent on the host.
