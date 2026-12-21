@@ -3,14 +3,70 @@
 {{- template "pagehead" (pagehead . "Security" (tabs "Security settings" $d.Tabs))}}
 <div class="unit-grid">
 {{- if eq $d.Tab "signin"}}
+{{- template "section" (section "passkeys" "Passkeys" "security-passkeys" . wide (count (len $d.Passkeys))
+  (help "Sign in with your device's screen lock or a security key instead of a password."))}}
+{{- template "section" (section "password-login" "Password sign-in" "security-password-login" .
+  (help "If you lose every passkey" "Lost every passkey? `airlockd owner reset-factors` on the gateway turns password sign-in back on.")
+  (optIf $d.PasswordLogin (badge "ok" "on")) (optIf (not $d.PasswordLogin) (badge "" "off")))}}
+{{- if $d.PasswordLogin}}
 {{- template "section" (section "password" "Password" "security-password" .)}}
 {{- template "section" (section "totp" "TOTP" "security-totp" .
   (help "If you lose the authenticator app" "Lost the app? `airlockd owner reset-factors` on the gateway turns TOTP off.")
   (optIf $d.TOTP (badge "ok" "on")) (optIf (not $d.TOTP) (badge "" "off")))}}
+{{- end}}
 {{- else}}
 {{- template "section" (section "sessions" "Sessions" "security-sessions" . wide (count (len $d.Sessions)))}}
 {{- end}}
 </div>
+{{end}}
+
+{{define "security-passkeys"}}
+{{- $d := .Data}}
+<div hidden data-passkey-sync data-passkey-rp-id="{{$d.RPID}}" data-passkey-user-id="{{$d.UserID}}" data-passkey-credential-ids="{{$d.CredentialIDs}}"></div>
+{{- template "table" (table "passkey-row" $d.Passkeys (cols "Name" "Added" "Last used" "") (ctx .CSRF))}}
+<p class="actions"><button type="button" class="button" data-passkey-register hidden>Add a passkey</button></p>
+<p class="hint" data-passkey-unsupported hidden>This browser cannot create passkeys.</p>
+<p class="error" data-passkey-status role="status"></p>
+{{end}}
+
+{{define "passkey-row"}}
+{{- $csrf := .Ctx}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Name">{{.Name}}</th>
+  <td data-label="Added">{{when .Created}}</td>
+  <td data-label="Last used">{{if .LastUsed.IsZero}}never{{else}}{{when .LastUsed}}{{end}}</td>
+  <td>
+    <button type="button" class="button quiet" commandfor="rename-{{.ID}}" command="show-modal">Rename</button>
+    <button type="button" class="button quiet danger" commandfor="remove-{{.ID}}" command="show-modal">Remove</button>
+    {{- template "confirm" (confirm $csrf (print "rename-" .ID) "Rename passkey" "/security/passkeys/rename" "Save" (hidden "id" .ID) (body "passkey-rename" .))}}
+    {{- template "confirm" (confirm $csrf (print "remove-" .ID) (print "Remove " .Name "?") "/security/passkeys/delete" "Remove" danger (hidden "id" .ID)
+      (text "It will no longer sign in to this gateway. Your password manager is told to forget it, where the browser supports that."))}}
+  </td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{define "passkey-rename"}}
+{{- template "field" (field "name" "Name" (id (print "name-" .ID)) (value .Name) (maxlength 64) required prose)}}
+{{- end}}
+
+{{define "security-password-login"}}
+{{- $d := .Data}}
+<form method="post" action="/security/password-login" class="stack">
+  {{- template "csrf" .CSRF}}
+  {{- if $d.PasswordLogin}}
+  <p>With password sign-in off, only a passkey signs in.</p>
+  <p class="actions"><button type="submit" class="button quiet danger"{{if not $d.Passkeys}} disabled aria-describedby="password-login-hint"{{end}}>Turn password sign-in off</button></p>
+  {{- if not $d.Passkeys}}
+  <p class="hint" id="password-login-hint">Add a passkey first.</p>
+  {{- end}}
+  {{- else}}
+  <input type="hidden" name="enabled" value="on">
+  <p>Only a passkey signs in. Turn password sign-in on to use the password{{if $d.TOTP}} and TOTP code{{end}} again.</p>
+  <p class="actions"><button type="submit" class="button">Turn password sign-in on</button></p>
+  {{- end}}
+</form>
 {{end}}
 
 {{define "security-password"}}

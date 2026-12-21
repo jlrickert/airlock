@@ -85,6 +85,22 @@ type Col struct {
 // Badge is a short state, such as ok or blocked; Class colors it.
 type Badge struct{ Class, Text string }
 
+// Confirm is a dialog that asks before a change: a title, a line or a
+// define of explanation, and Submit and Cancel. Without script it stays
+// closed and its opener does nothing, so a page offers the change some
+// other way or not at all.
+type Confirm struct {
+	CSRF, ID, Title, Action, Submit string
+	// Danger colors the submit button; Wide gives room for a form.
+	Danger, Wide bool
+	Text         string
+	Body         string
+	Data         any
+	Hidden       []hiddenField
+}
+
+type hiddenField struct{ Name, Value string }
+
 // Field is one form field: an input (Type text by default).
 type Field struct {
 	Name, Label, ID, Type, Value     string
@@ -155,6 +171,17 @@ func newSection(id, title, body string, data any, opts ...opt) (Section, error) 
 	return s, err
 }
 
+func newConfirm(csrf, id, title, action, submit string, opts ...opt) (Confirm, error) {
+	c := Confirm{CSRF: csrf, ID: id, Title: title, Action: action, Submit: submit}
+	if err := apply(&c, "confirm", opts); err != nil {
+		return c, err
+	}
+	if id == "" || action == "" || (csrf == "") {
+		return c, errors.New("confirm: needs an id, an action, and the CSRF token to post")
+	}
+	return c, nil
+}
+
 func newTable(row string, rows any, opts ...opt) (Table, error) {
 	if row == "" {
 		return Table{}, errors.New("table: needs a row define")
@@ -197,6 +224,7 @@ func fieldOpt(name string, set func(*Field)) opt {
 var uiFuncs = template.FuncMap{
 	"pagehead": newPageHead,
 	"section":  newSection,
+	"confirm":  newConfirm,
 	"table":    newTable,
 	"field": func(name, label string, opts ...opt) (Field, error) {
 		return newField(name, label, opts...)
@@ -262,6 +290,8 @@ var uiFuncs = template.FuncMap{
 			switch b := b.(type) {
 			case *Section:
 				b.Wide = true
+			case *Confirm:
+				b.Wide = true
 			default:
 				return false
 			}
@@ -285,6 +315,33 @@ var uiFuncs = template.FuncMap{
 			t, ok := b.(*Table)
 			if ok {
 				t.Ctx, t.HasCtx = ctx, true
+			}
+			return ok
+		}}
+	},
+	// Confirm options.
+	"danger": func() opt {
+		return opt{"danger", func(b any) bool { c, ok := b.(*Confirm); ok = ok && set(&c.Danger); return ok }}
+	},
+	"text": func(text string) opt {
+		return opt{"text", func(b any) bool { c, ok := b.(*Confirm); ok = ok && keep(&c.Text, text); return ok }}
+	},
+	"body": func(name string, data any) opt {
+		return opt{"body", func(b any) bool {
+			switch b := b.(type) {
+			case *Confirm:
+				b.Body, b.Data = name, data
+			default:
+				return false
+			}
+			return true
+		}}
+	},
+	"hidden": func(name, value string) opt {
+		return opt{"hidden", func(b any) bool {
+			c, ok := b.(*Confirm)
+			if ok {
+				c.Hidden = append(c.Hidden, hiddenField{name, value})
 			}
 			return ok
 		}}
@@ -314,8 +371,10 @@ var uiFuncs = template.FuncMap{
 	"prose":        func() opt { return fieldOpt("prose", func(f *Field) { f.Prose = true }) },
 }
 
-// keep sets a value, so an option
+// set turns a flag on; keep sets a value. Both answer true, so an option
 // reads as one expression.
+func set(b *bool) bool { *b = true; return true }
+
 func keep[T any](p *T, v T) bool { *p = v; return true }
 
 // partFunc renders the define called name of a page's set with data, for a

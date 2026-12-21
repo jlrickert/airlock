@@ -70,7 +70,7 @@ type Outputs struct {
 type Web struct {
 	Listen string `json:"listen"`
 	// BaseURL is where browsers reach the GUI. Its origin is checked on
-	// every change, and https
+	// every change, its host is the passkey relying party ID, and https
 	// marks cookies Secure.
 	BaseURL string `json:"base_url"`
 	TLS     *TLS   `json:"tls,omitempty"`
@@ -221,6 +221,8 @@ func (w *Web) check() []string {
 	switch {
 	case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil:
 		p = append(p, "web.base_url must be an origin such as https://airlock.example.com:8444")
+	case net.ParseIP(u.Hostname()) != nil:
+		p = append(p, "web.base_url must use a host name, not an IP address: passkeys need one (use localhost for local testing)")
 	case u.Scheme == "http" && !isLoopback(u.Hostname()):
 		p = append(p, "web.base_url must be https unless the host is localhost")
 	}

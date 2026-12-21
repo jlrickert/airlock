@@ -23,8 +23,12 @@ type pendingLogin struct {
 type loginData struct {
 	// NoPassword: no owner password is set yet.
 	NoPassword bool
+	// PasswordOff: the owner turned password sign-in off.
+	PasswordOff bool
 	// Code: the password was right; the page asks for the TOTP code.
 	Code bool
+	// Passkey: at least one passkey is registered.
+	Passkey bool
 }
 
 func (s *Server) loginView(r *http.Request) (view, error) {
@@ -33,7 +37,8 @@ func (s *Server) loginView(r *http.Request) (view, error) {
 	if err != nil {
 		return v, err
 	}
-	v.Data = loginData{NoPassword: o.PasswordHash == ""}
+	n, err := s.cfg.Owner.Store.CountPasskeys()
+	v.Data = loginData{NoPassword: o.PasswordHash == "", PasswordOff: !o.PasswordLogin, Passkey: n > 0}
 	return v, err
 }
 

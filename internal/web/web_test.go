@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -100,8 +101,10 @@ func setup(t *testing.T, mod func(*Config)) *harness {
 type req struct {
 	method, path string
 	form         url.Values
-	header       map[string]string
-	remote       string
+	// json is a JSON body, as passkey.js sends.
+	json   any
+	header map[string]string
+	remote string
 	// body and contentType are any other body, such as a multipart form.
 	body        io.Reader
 	contentType string
@@ -113,6 +116,13 @@ func (h *harness) do(r req) *httptest.ResponseRecorder {
 	if r.form != nil {
 		body = strings.NewReader(r.form.Encode())
 	}
+	if r.json != nil {
+		data, err := json.Marshal(r.json)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		body = bytes.NewReader(data)
+	}
 	if r.body != nil {
 		body = r.body
 	}
@@ -122,6 +132,9 @@ func (h *harness) do(r req) *httptest.ResponseRecorder {
 	}
 	if r.form != nil {
 		hr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if r.json != nil {
+		hr.Header.Set("Content-Type", "application/json")
 	}
 	if r.method != http.MethodGet {
 		hr.Header.Set("Origin", testOrigin)

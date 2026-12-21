@@ -69,13 +69,14 @@ func stylesheet(t *testing.T) string {
 	return string(b)
 }
 
-// TestPagesUseBlocks: a page draws its head, sections, fields and
+// TestPagesUseBlocks: a page draws its head, sections, fields, dialogs and
 // CSRF fields with the blocks, never by hand.
 func TestPagesUseBlocks(t *testing.T) {
 	byHand := map[string]string{
 		"(dict ":                    "dict is gone; blocks take typed values",
 		`class="unit"`:              "a section card: use section",
 		`class="unit `:              "a section card: use section",
+		"<dialog":                   "a dialog: use confirm",
 		`name="csrf"`:               `a CSRF field: use template "csrf"`,
 		`class="field`:              "a form field: use field",
 		`<header class="page-head"`: "a page head: use pagehead",

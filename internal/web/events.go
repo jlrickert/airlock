@@ -14,13 +14,17 @@ import (
 //
 //nolint:gosec // G101: event type names, not credentials
 const (
-	SignIn      = "web_signin"
-	SignOut     = "web_signout"
-	Reauth      = "web_reauth"
-	SessionsEnd = "web_sessions_end"
-	PasswordSet = "web_password_set"
-	TOTPOn      = "web_totp_on"
-	TOTPOff     = "web_totp_off"
+	SignIn        = "web_signin"
+	SignOut       = "web_signout"
+	Reauth        = "web_reauth"
+	SessionsEnd   = "web_sessions_end"
+	PasswordSet   = "web_password_set"
+	PasswordLogin = "web_password_login"
+	TOTPOn        = "web_totp_on"
+	TOTPOff       = "web_totp_off"
+	PasskeyAdd    = "web_passkey_add"
+	PasskeyRemove = "web_passkey_remove"
+	PasskeyRename = "web_passkey_rename"
 )
 
 // Why a sign-in was refused, for the record.
@@ -29,6 +33,7 @@ var (
 	errWrongCode     = errors.New("wrong code")
 	errTooMany       = errors.New("too many failures from this address")
 	errTooManyCodes  = errors.New("too many wrong codes from every address")
+	errUnknownKey    = errors.New("unknown passkey")
 )
 
 // who is the signed-in owner, for the audit record.
