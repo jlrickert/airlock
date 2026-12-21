@@ -194,7 +194,8 @@ func (g *Gateway) callTool(ctx context.Context, ts *tokenServer, name string, ra
 	return g.invoke(ctx, who, tok, name, raw)
 }
 
-// RunAsOwner runs a tool on one connection for the owner, through the same validation and output handling as an agent call.
+// RunAsOwner runs a tool on one connection for the owner (airlock tool
+// run), through the same validation and output handling as an agent call.
 // who is the owner as the audit log should name them. The result is the
 // JSON an agent would see.
 func (g *Gateway) RunAsOwner(ctx context.Context, who audit.Actor, tool, connection string, params map[string]json.RawMessage, dryRun bool) (isError bool, result json.RawMessage, err error) {

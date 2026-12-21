@@ -1,5 +1,5 @@
-// Package api is the owner's JSON API under /api/v1. It is used
-// to manage scripts, connections, credentials, tokens,
+// Package api is the owner's JSON API under /api/v1. It is used by the
+// airlock CLI to manage scripts, connections, credentials, tokens,
 // breakers and the vault. Only owner credentials are accepted; agent tokens
 // are refused. Owner credentials are owner tokens.
 package api
@@ -30,7 +30,7 @@ type Server struct {
 	// Owner makes every change, and holds what the API reads: the store
 	// and vault.
 	Owner *owner.Service
-	// Tools runs a tool as the owner.
+	// Tools runs a tool as the owner (airlock tool run).
 	Tools owner.ToolRunner
 	Log   *slog.Logger
 }

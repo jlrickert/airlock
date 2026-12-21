@@ -30,7 +30,7 @@ type Config struct {
 	// LogLevel is debug, info, warn or error.
 	LogLevel string `json:"log_level,omitempty"`
 
-	// API is the listener: /mcp and /api/v1.
+	// API is the listener for agents and the airlock CLI: /mcp and /api/v1.
 	API API `json:"api"`
 
 	// Tools bounds concurrent tool calls.

@@ -41,7 +41,7 @@ func Detail(err error) string {
 	case errors.Is(err, vault.ErrSealed):
 		return "the vault is sealed; unlock it first"
 	case errors.Is(err, ErrBreaker):
-		return "the connection is blocked after a rejected login"
+		return "the connection is blocked after a rejected login; see airlock connection unblock"
 	default:
 		return err.Error()
 	}

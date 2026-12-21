@@ -10,7 +10,7 @@ const (
 )
 
 // TagsMeta is the key in an MCP tool's _meta that carries the tool's
-// tags, so an agent can filter as a token does.
+// tags, so an agent (and airlock tool list) can filter as a token does.
 const TagsMeta = "airlock/tags"
 
 // Reserved reports whether a script may not use the name.

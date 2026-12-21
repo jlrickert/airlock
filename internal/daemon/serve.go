@@ -140,7 +140,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	secret, source, err := vault.LoadSecret()
 	switch {
 	case errors.Is(err, vault.ErrNoSecret):
-		log.Warn("no vault secret configured; starting sealed")
+		log.Warn("no vault secret configured; starting sealed (unlock with airlock vault unlock)")
 	case err != nil:
 		return d, err
 	default:
