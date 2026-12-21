@@ -14,6 +14,7 @@ import (
 type ScriptSave struct {
 	Definition spec.Definition `json:"definition"`
 	Body       string          `json:"body"`
+	Note       string          `json:"note,omitempty"`
 	Base       int             `json:"base,omitempty"`
 }
 
@@ -37,6 +38,7 @@ type ScriptVersion struct {
 	Definition spec.Definition `json:"definition"`
 	Body       string          `json:"body,omitempty"`
 	SHA256     string          `json:"sha256"`
+	Note       string          `json:"note,omitempty"`
 	Created    time.Time       `json:"created"`
 }
 
@@ -46,6 +48,11 @@ type ScriptView struct {
 	Current int           `json:"current"`
 	Latest  int           `json:"latest"`
 	Version ScriptVersion `json:"version"`
+}
+
+// RollbackRequest names the version to make current.
+type RollbackRequest struct {
+	Version int `json:"version"`
 }
 
 // ScriptType is a script type and its default interpreter.

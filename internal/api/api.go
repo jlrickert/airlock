@@ -79,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	route("GET /scripts/{name}", s.getScript)
 	route("PUT /scripts/{name}", s.updateScript)
 	route("DELETE /scripts/{name}", s.deleteScript)
+	route("GET /scripts/{name}/history", s.scriptHistory)
+	route("POST /scripts/{name}/rollback", s.rollbackScript)
 	route("GET /script-types", s.scriptTypes)
 
 	route("GET /builtins", s.listBuiltins)

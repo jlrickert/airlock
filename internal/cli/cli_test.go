@@ -176,7 +176,7 @@ func TestScriptLifecycle(t *testing.T) {
 	h.fails("script validate --def "+def+" --body "+h.file("nul.sh", "a\x00b"), "", ExitError, "NUL")
 	h.fails("script create uptime", "", ExitUsage, "--type is required")
 	h.fails("script create uptime --type shell", "", ExitUsage, "needs a terminal")
-	h.ok("script create uptime --def "+def+" --body "+body, "")
+	h.ok("script create uptime --def "+def+" --body "+body+" --note first", "")
 	h.fails("script create uptime --def "+def+" --body "+body, "", ExitError, "")
 
 	body2 := h.file("uptime2.sh", "uptime\nfree -m\n")
@@ -184,7 +184,7 @@ func TestScriptLifecycle(t *testing.T) {
 	if _, errs := h.okErr("script update uptime --body " + body2); !strings.Contains(errs, "unchanged") {
 		t.Fatalf("identical save: %s", errs)
 	}
-	if out := h.ok("script list", ""); !strings.Contains(out, "uptime") || !strings.Contains(out, "v2") {
+	if out := h.ok("script list", ""); !strings.Contains(out, "uptime") || !strings.Contains(out, "v2/2") {
 		t.Fatalf("list: %s", out)
 	}
 	exp := filepath.Join(h.dir, "export")
@@ -202,6 +202,20 @@ func TestScriptLifecycle(t *testing.T) {
 		t.Fatalf("after import: %+v %v", v, err)
 	}
 
+	if out := h.ok("script history uptime", ""); !strings.Contains(out, "first") {
+		t.Fatalf("history: %s", out)
+	}
+	diff := h.ok("script diff uptime --from 1 --to 2", "")
+	if !strings.Contains(diff, "+free -m") || !strings.Contains(diff, "--- uptime@1") {
+		t.Fatalf("diff:\n%s", diff)
+	}
+	if out := h.ok("script show uptime --version 1", ""); strings.Contains(out, "free") {
+		t.Fatalf("show v1: %s", out)
+	}
+	h.ok("script rollback uptime --to 1", "")
+	if err := json.Unmarshal([]byte(h.ok("--json script show uptime", "")), &v); err != nil || v.Current != 1 || v.Version.Body != "uptime\n" {
+		t.Fatalf("after rollback: %+v %v", v, err)
+	}
 	h.ok("script delete uptime", "")
 	h.fails("script show uptime", "", ExitNotFound, "")
 	h.ok("script import --dir "+exp, "")

@@ -119,7 +119,7 @@ func (e *env) doAs(token, method, path string, body any, wantStatus int, out any
 
 const scriptJSON = `{"definition": {"name": "uptime", "type": "shell", "description": "Load averages.",
   "params": {"type": "object", "additionalProperties": false, "properties": {}}},
-  "body": "uptime\n"}`
+  "body": "uptime\n", "note": "first"}`
 
 func TestAuth(t *testing.T) {
 	e := setup(t)
@@ -147,6 +147,19 @@ func TestScriptsFlow(t *testing.T) {
 	}
 	e.do("PUT", "/scripts/other", upd, http.StatusBadRequest, nil)
 
+	var hist []wire.ScriptVersion
+	e.do("GET", "/scripts/uptime/history", nil, http.StatusOK, &hist)
+	if len(hist) != 2 || hist[0].Body != "" {
+		t.Fatalf("history: %+v", hist)
+	}
+	e.do("GET", "/scripts/uptime?version=1", nil, http.StatusOK, &v)
+	if v.Version.Body != "uptime\n" || v.Current != 2 {
+		t.Fatalf("version 1: %+v", v)
+	}
+	e.do("POST", "/scripts/uptime/rollback", wire.RollbackRequest{Version: 1}, http.StatusOK, &v)
+	if v.Current != 1 {
+		t.Fatalf("rollback: %+v", v)
+	}
 	var list []wire.ScriptSummary
 	e.do("GET", "/scripts", nil, http.StatusOK, &list)
 	if len(list) != 1 || list[0].Type != "shell" {

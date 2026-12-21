@@ -8,8 +8,9 @@ import (
 
 // Script records: Subject is the script.
 const (
-	ScriptSave   = "script_save"
-	ScriptDelete = "script_delete"
+	ScriptSave     = "script_save"
+	ScriptRollback = "script_rollback"
+	ScriptDelete   = "script_delete"
 )
 
 // SaveScript saves a new version of a script and makes it current. An
@@ -24,7 +25,16 @@ func (s *Service) SaveScript(who audit.Actor, def spec.Definition, body []byte, 
 	return v, nil
 }
 
-// DeleteScript deletes a script.
+// RollbackScript makes an earlier version current again.
+func (s *Service) RollbackScript(who audit.Actor, name string, version int) error {
+	if err := s.Store.RollbackScript(name, version); err != nil {
+		return err
+	}
+	s.record(ScriptRollback, who, "", name, nil, "version", version)
+	return nil
+}
+
+// DeleteScript deletes a script with its history.
 func (s *Service) DeleteScript(who audit.Actor, name string) error {
 	if err := s.Store.DeleteScript(name); err != nil {
 		return err
