@@ -36,6 +36,10 @@ type Definition struct {
 	KeepOutput string  `json:"keep_output,omitempty"`
 	Stderr     string  `json:"stderr,omitempty"`
 	DryRun     *DryRun `json:"dry_run,omitempty"`
+	// Stream marks a script whose stdin and stdout are a byte stream. It
+	// is never a tool: it runs only as a connection's script service,
+	// with the service's fixed params. max_output does not apply.
+	Stream bool `json:"stream,omitempty"`
 	// Tags are the owner's words for the tool. A token may allow or deny
 	// tools by them, so a tag change is a new version like any other.
 	Tags []string `json:"tags,omitempty"`
@@ -85,8 +89,11 @@ const (
 
 // Defaults and limits.
 const (
-	DefaultTimeout   = Duration(30 * time.Second)
-	MaxTimeout       = Duration(10 * time.Minute)
+	DefaultTimeout = Duration(30 * time.Second)
+	MaxTimeout     = Duration(10 * time.Minute)
+	// StreamMaxTimeout is the longest, and the default, a stream script
+	// may run; the tunnel limits usually end it sooner.
+	StreamMaxTimeout = Duration(24 * time.Hour)
 	DefaultMaxOutput = Size(1 << 20)
 	MaxMaxOutput     = Size(8 << 20)
 	// MaxKeepOutput bounds what a run may print when airlockd keeps its
@@ -189,7 +196,7 @@ func FirstTag(have, want []string) string {
 	return ""
 }
 
-// ShortNameRe is the rule for names of a connection's roots.
+// ShortNameRe is the rule for names of a connection's roots and services.
 var ShortNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // VarNameRe is the rule for environment variable name suffixes.
@@ -200,8 +207,11 @@ var VarNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 func (d Definition) WithDefaults() Definition {
 	if d.Timeout == 0 {
 		d.Timeout = DefaultTimeout
+		if d.Stream {
+			d.Timeout = StreamMaxTimeout
+		}
 	}
-	if d.MaxOutput == 0 {
+	if d.MaxOutput == 0 && !d.Stream {
 		d.MaxOutput = DefaultMaxOutput
 	}
 	if d.Stderr == "" {
@@ -258,6 +268,12 @@ func (d *Definition) Validate() error {
 		p.add("%v", err)
 	}
 	maxTimeout := MaxTimeout
+	if d.Stream {
+		maxTimeout = StreamMaxTimeout
+		if d.Fanout || d.DryRun != nil || d.Output != nil || d.MaxOutput != 0 || d.KeepOutput != "" || len(d.Examples) > 0 {
+			p.add("a stream script takes no fanout, dry_run, output, max_output, keep_output or examples")
+		}
+	}
 	if d.Timeout < 0 || d.Timeout > maxTimeout {
 		p.add("timeout must be between 0 and %s", time.Duration(maxTimeout))
 	}

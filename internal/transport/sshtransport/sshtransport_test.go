@@ -36,6 +36,21 @@ func fakeRunner(tag string) []byte {
 case "$0" in
   .airlock-run-*/r|*/.airlock-run-*/r) d=$(dirname "$0"); rm -f "$0"; rmdir "$d" ;;
 esac
+if [ "$1" = stream ]; then
+  # The size, then exactly the request; the rest of stdin is the stream.
+  IFS= read -r n
+  req=$(dd bs=1 count="$n" 2>/dev/null)
+  case "$req" in
+    *refuse-me*) echo ` + protocol.Mark + ` >&2; echo '{"code":"invalid_params","message":"db is not allowed"}' >&2; exit 125 ;;
+  esac
+  echo ` + protocol.Mark + ` >&2
+  echo ` + protocol.Mark + `
+  echo "script says hello" >&2
+  cat
+  printf '|end'
+  case "$req" in *fail-me*) exit 4 ;; esac
+  exit 0
+fi
 in=$(cat)
 case "$in" in
   *'"op":"probe"'*) printf '{"v":1,"ok":true,"probe":{"version":"` + tag + `","arch":"x","builtins":[],"interpreters":[]}}' ;;
@@ -136,9 +151,10 @@ func init() {
 		re := strings.ReplaceAll(regexp.QuoteMeta(marked(c)), nonce, "[0-9a-f]{32}")
 		allowedCommands = append(allowedCommands, regexp.MustCompile("^"+re+"$"))
 	}
+	allowedCommands = append(allowedCommands, regexp.MustCompile("^"+strings.ReplaceAll(regexp.QuoteMeta(tmplEphExec+argStream), nonce, "[0-9a-f]{32}")+"$"))
 	// The shell commands of runner mode none take no nonce ("$@" is the
 	// shell's own). The run command places its own marks.
-	for _, c := range []string{marked(cmdShellSetup), marked(cmdShellCheck), cmdShellRun} {
+	for _, c := range []string{marked(cmdShellSetup), marked(cmdShellCheck), cmdShellRun, cmdShellStream, cmdKeptExec + argStream} {
 		allowedCommands = append(allowedCommands, regexp.MustCompile("^"+regexp.QuoteMeta(c)+"$"))
 	}
 }

@@ -113,9 +113,23 @@ func (t *Token) AllowsTunnel(c *Connection, port int) bool {
 		slices.Contains(t.TunnelPorts, port) && slices.Contains(c.TunnelPorts, port)
 }
 
+// AllowsService reports whether an agent token may open the named
+// service on the connection: it reaches the connection, lists the name,
+// and the connection has the service.
+func (t *Token) AllowsService(c *Connection, name string) bool {
+	_, has := c.Services[name]
+	return t.Kind == TokenAgent && has && t.AllowsConnection(c) && slices.Contains(t.Services, name)
+}
+
 // AllowsPort reports whether an agent token may tunnel to the loopback
-// port on the connection: through tunnel_ports on both.
+// port on the connection: through tunnel_ports on both, or through a
+// port service the token lists.
 func (t *Token) AllowsPort(c *Connection, port int) bool {
+	for name, svc := range c.Services {
+		if svc.Port == port && t.AllowsService(c, name) {
+			return true
+		}
+	}
 	return t.AllowsTunnel(c, port)
 }
 

@@ -128,7 +128,7 @@ func roundTrip(t *testing.T, lanes []io.ReadWriteCloser, msg string) {
 	}
 }
 
-func TestRelayJoinsLanesToTCP(t *testing.T) {
+func TestRelayJoinsLanesToTCPAndSocket(t *testing.T) {
 	home := shortHome(t)
 	r := startRelay(t, home)
 	if fi, err := os.Stat(filepath.Dir(r.socket)); err != nil || fi.Mode().Perm() != 0o700 {
@@ -145,6 +145,18 @@ func TestRelayJoinsLanesToTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	roundTrip(t, lanes, strings.Repeat("select * from big; ", 50000))
+
+	sock := filepath.Join(home, "pg.sock")
+	uln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echo(t, uln)
+	lanes, err = r.lanes(t, 2, "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTrip(t, lanes, "over a socket")
 }
 
 func TestRelayRefuses(t *testing.T) {
@@ -158,8 +170,8 @@ func TestRelayRefuses(t *testing.T) {
 	if _, err := r.lanes(t, 2, "tcp", addr); !errors.As(err, &re) || !strings.Contains(re.Msg, "refused") {
 		t.Errorf("closed port: %v", err)
 	}
-	// Only loopback ports.
-	for _, d := range [][2]string{{"tcp", "10.0.0.1:5432"}, {"tcp", "example.com:80"}, {"udp", "127.0.0.1:53"}} {
+	// Only loopback ports and absolute socket paths.
+	for _, d := range [][2]string{{"tcp", "10.0.0.1:5432"}, {"tcp", "example.com:80"}, {"unix", "rel/sock"}, {"udp", "127.0.0.1:53"}} {
 		if _, err := r.lanes(t, 1, d[0], d[1]); !errors.As(err, &re) {
 			t.Errorf("%s %s: %v, want refused", d[0], d[1], err)
 		}

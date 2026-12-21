@@ -21,7 +21,8 @@ type Hello struct {
 	ID     [16]byte
 	Lane   uint8
 	Lanes  uint8
-	// Network is "tcp" (Addr is 127.0.0.1:PORT).
+	// Network is "tcp" (Addr is 127.0.0.1:PORT) or "unix" (Addr is a
+	// socket path).
 	Network string
 	Addr    string
 }

@@ -5,6 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-server 
     && rm -rf /var/lib/apt/lists/* \
     && sed -i "s/^ssl = on/ssl = off/" /etc/postgresql/*/main/postgresql.conf \
     && grep -q "^host *all *all *127.0.0.1/32 *scram-sha-256" /etc/postgresql/*/main/pg_hba.conf \
+    && sed -i "0,/^local *all *all *peer/s//local all app scram-sha-256\nlocal all all peer/" /etc/postgresql/*/main/pg_hba.conf \
+    && grep -q "^local all app scram-sha-256" /etc/postgresql/*/main/pg_hba.conf \
     && rm -f /etc/ssh/ssh_host_* \
     && useradd --create-home --uid 1000 --shell /bin/bash deploy \
     && useradd --create-home --uid 1001 --shell /bin/bash pwuser \

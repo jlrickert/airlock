@@ -150,7 +150,7 @@ func TestCatalogPagesHaveNoInlineScript(t *testing.T) {
 	pages := map[string]string{}
 	for _, p := range []string{"/scripts", "/scripts/new?name=x_y&type=bash", "/scripts/new?name=X", "/scripts/uptime",
 		"/scripts/uptime?version=1", "/scripts/uptime/edit", "/scripts/uptime/diff", "/builtins/grep",
-		"/scripts/new", "/scripts/new?name=Bad", "/scripts/new?name=a_b&new_tags=x",
+		"/scripts/new", "/scripts/new?name=Bad", "/scripts/new?name=a_b&new_tags=x", "/scripts/new?name=s_s&type=bash&stream=1",
 		"/scripts/uptime/source", "/scripts/uptime/history", "/scripts/uptime/access", "/scripts?tag=script&type=shell&q=up"} {
 		pages[p] = h.do(req{method: "GET", path: p}).Body.String()
 	}

@@ -16,9 +16,11 @@ import (
 // connection's settings ever reaches a remote shell. Paths are relative:
 // sshd starts commands in the account's home folder.
 const (
-	cmdArch      = "uname -m"
-	cmdKeptHash  = "sha256sum .airlock/airlock-runner"
-	cmdKeptExec  = ".airlock/airlock-runner"
+	cmdArch     = "uname -m"
+	cmdKeptHash = "sha256sum .airlock/airlock-runner"
+	cmdKeptExec = ".airlock/airlock-runner"
+	// argStream follows a runner exec command to start a stream script.
+	argStream    = " stream"
 	cmdSweep     = "find . -maxdepth 1 -type d -name '.airlock-run-*' -mmin +10 -exec rm -rf {} +"
 	cmdUninstall = "rm -rf .airlock; find . -maxdepth 1 -type d -name '.airlock-run-*' -exec rm -rf {} +"
 
@@ -68,6 +70,12 @@ const (
 	// does, so nothing outlives the call or holds its output open. A value
 	// keeps its trailing newlines through the x suffix.
 	cmdShellRun = `exec /bin/sh -c 'r() { IFS= read -r l || exit 125; v=$(printf %s "$l" | base64 -d; echo x); v=${v%x}; }; r; t=$v; r; cd "$v" || exit 125; r; n=$v; set --; while [ "$n" -gt 0 ]; do r; set -- "$@" "$v"; n=$((n-1)); done; b=$(base64 -d; echo x); b=${b%x}; echo ` + shellMark + `; echo ` + shellMark + ` >&2; printf %s "$b" | { exec 3<&0 </dev/null; timeout -k 5 "$t" env -i "$@" & p=$!; wait "$p"; s=$?; kill -s KILL -- "-$p" 2>/dev/null; exit "$s"; }'`
+	// cmdShellStream is cmdShellRun for a stream script: the script is one
+	// more base64 line, and what follows on stdin is the script's own
+	// stdin. read takes a line a byte at a time, so nothing of the stream
+	// is lost. A shell without job control gives a background command
+	// /dev/null as stdin, so the saved stdin (4) is put back by name.
+	cmdShellStream = `exec /bin/sh -c 'r() { IFS= read -r l || exit 125; v=$(printf %s "$l" | base64 -d; echo x); v=${v%x}; }; r; t=$v; r; cd "$v" || exit 125; r; n=$v; set --; while [ "$n" -gt 0 ]; do r; set -- "$@" "$v"; n=$((n-1)); done; r; b=$v; echo ` + shellMark + `; echo ` + shellMark + ` >&2; exec 4<&0; printf %s "$b" | { exec 3<&0; timeout -k 5 "$t" env -i "$@" <&4 4<&- & p=$!; exec 4<&-; wait "$p"; s=$?; kill -s KILL -- "-$p" 2>/dev/null; exit "$s"; }'`
 )
 
 var nonceRe = regexp.MustCompile(`^[0-9a-f]{32}$`)

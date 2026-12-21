@@ -125,7 +125,7 @@ func targetNames(ctx context.Context, a *App) []string {
 	return names
 }
 
-// tunnelConnectionNames lists connections with tunnel ports.
+// tunnelConnectionNames lists connections with services or tunnel ports.
 func tunnelConnectionNames(ctx context.Context, a *App) []string {
 	var cs []store.Connection
 	if !a.completeGet(ctx, "/connections", &cs) {
@@ -135,6 +135,25 @@ func tunnelConnectionNames(ctx context.Context, a *App) []string {
 	for _, c := range cs {
 		if c.HasTunnels() {
 			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+// serviceNames lists the service names in use on any connection.
+func serviceNames(ctx context.Context, a *App) []string {
+	var cs []store.Connection
+	if !a.completeGet(ctx, "/connections", &cs) {
+		return nil
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, c := range cs {
+		for n := range c.Services {
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
 		}
 	}
 	return names
@@ -253,6 +272,7 @@ var flagNames = map[string]namer{
 	"deny-tag": tagNames(false), "add-deny-tag": tagNames(false), "remove-deny-tag": tagNames(false),
 	"tool-tag": tagNames(true), "add-tool-tag": tagNames(true), "remove-tool-tag": tagNames(true),
 	"deny-tool-tag": tagNames(true), "add-deny-tool-tag": tagNames(true), "remove-deny-tool-tag": tagNames(true),
+	"service": serviceNames, "add-service": serviceNames, "remove-service": serviceNames, "unset-service": serviceNames,
 	"token-name":  savedNames,
 	"target":      targetNames,
 	"runner-mode": fixed(store.RunnerKept, store.RunnerEphemeral, store.RunnerNone),

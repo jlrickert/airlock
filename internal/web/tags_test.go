@@ -121,6 +121,8 @@ func TestNewScriptModal(t *testing.T) {
 	if _, _, err := h.st.GetScript("ok_one"); err == nil {
 		t.Fatal("opening the editor saved the script")
 	}
+	// A stream script starts as one.
+	expect(t, h.do(req{method: "GET", path: "/scripts/new?name=pipe_it&type=bash&stream=1"}), 200, `&#34;stream&#34;: true`, "A stream script")
 }
 
 func TestScriptTabs(t *testing.T) {

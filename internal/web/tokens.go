@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jlrickert/airlock/internal/audit"
 
@@ -94,6 +95,7 @@ type tokenForm struct {
 	Reach        reach
 	CIDRs, Rate  string
 	TunnelPorts  string
+	Services     string
 	Lifetimes    []option
 	Problems     []string
 	Used         *store.TokenUse
@@ -172,6 +174,9 @@ func (s *Server) fillToken(f *tokenForm, expires string) error {
 			State: stateOf(c.Name, t.Connections.Names, t.Connections.DenyNames)})
 	}
 	for _, tl := range tools {
+		if tl.Stream {
+			continue // a stream script is a service, never a tool
+		}
 		f.Tools.Names = append(f.Tools.Names, pickRow{Value: tl.Name, Description: tl.Description, Tags: tl.Tags,
 			Writes: tl.Writes, Builtin: tl.Builtin, State: stateOf(tl.Name, t.Tools.Names, t.Tools.DenyNames)})
 	}
@@ -225,7 +230,7 @@ func (s *Server) tokenPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := tokenForm{Token: t, CIDRs: strings.Join(t.CIDRs, "\n"),
-		TunnelPorts: formatPorts(t.TunnelPorts)}
+		TunnelPorts: formatPorts(t.TunnelPorts), Services: strings.Join(t.Services, " ")}
 	if t.RatePerMinute > 0 {
 		f.Rate = strconv.Itoa(t.RatePerMinute)
 	}
@@ -238,7 +243,7 @@ func (s *Server) tokenFromForm(r *http.Request) (t store.Token, f tokenForm, exp
 	_ = r.ParseForm()
 	f = tokenForm{CIDRs: r.PostFormValue("cidrs"),
 		Rate:        strings.TrimSpace(r.PostFormValue("rate")),
-		TunnelPorts: r.PostFormValue("tunnel_ports")}
+		TunnelPorts: r.PostFormValue("tunnel_ports"), Services: r.PostFormValue("services")}
 	t = scopeFromForm(r.PostForm)
 	t.Name, t.Kind = strings.TrimSpace(r.PostFormValue("name")), store.TokenAgent
 	t.CIDRs = strings.Fields(f.CIDRs)
@@ -246,6 +251,7 @@ func (s *Server) tokenFromForm(r *http.Request) (t store.Token, f tokenForm, exp
 	if t.TunnelPorts, err = parsePorts(f.TunnelPorts); err != nil {
 		problems = append(problems, "The "+err.Error()+".")
 	}
+	t.Services = strings.FieldsFunc(f.Services, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	if f.Rate != "" {
 		n, err := strconv.Atoi(f.Rate)
 		if err != nil || n < 0 {

@@ -134,6 +134,42 @@ func TestPlanRunKeepOutput(t *testing.T) {
 	}
 }
 
+const streamDef = `{"name":"db_dump","type":"shell","description":"x","stream":true,
+  "args":["{db}"],
+  "params":{"type":"object","additionalProperties":false,"required":["db"],"properties":{
+    "db":{"type":"string","enum":["app","copy"]}}}}`
+
+func streamReq(t *testing.T, params, script string) Request {
+	t.Helper()
+	req := *runReq(t, streamDef, params, false)
+	req.Script = []byte(script)
+	return req
+}
+
+func TestPlanStream(t *testing.T) {
+	req := streamReq(t, `{"db":"app"}`, "cat")
+	plan, perr := PlanStream(&req, "/home/u", allowAll)
+	if perr != nil {
+		t.Fatal(perr.Message)
+	}
+	if plan.Argv[len(plan.Argv)-1] != "app" || plan.Timeout <= 0 {
+		t.Fatalf("plan = %+v", plan)
+	}
+	// The same script is refused as a tool, and a tool as a stream.
+	if _, perr := PlanRun(&req, "/home/u", allowAll); perr == nil {
+		t.Error("a stream script ran as a tool")
+	}
+	tool := *runReq(t, echoDef, `{"v":"x"}`, false)
+	tool.Script = []byte("true")
+	if _, perr := PlanStream(&tool, "/home/u", allowAll); perr == nil {
+		t.Error("a tool ran as a stream")
+	}
+	bad := streamReq(t, `{"db":"prod"}`, "cat")
+	if _, perr := PlanStream(&bad, "/home/u", allowAll); perr == nil || perr.Code != CodeInvalidParams {
+		t.Errorf("param outside the schema: %+v", perr)
+	}
+}
+
 func TestResultResponse(t *testing.T) {
 	for _, c := range []struct {
 		mode   string

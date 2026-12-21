@@ -47,6 +47,20 @@ func (r *Result) Response(def spec.Definition) Response {
 // account's home folder, and interpreter says whether an interpreter may
 // be run there.
 func PlanRun(req *Request, home string, interpreter func(path string) error) (*Plan, *Error) {
+	if req.Tool != nil && req.Tool.Stream {
+		return nil, bad("a stream script runs only as a service")
+	}
+	return plan(req, home, interpreter)
+}
+
+// PlanStream checks a stream request and turns it into a plan.
+func PlanStream(req *Request, home string, interpreter func(path string) error) (*Plan, *Error) {
+	if req.Tool == nil || !req.Tool.Stream {
+		return nil, bad("not a stream script")
+	}
+	if req.DryRun {
+		return nil, &Error{Code: CodeDryRunUnsupported, Message: "a stream has no dry run"}
+	}
 	return plan(req, home, interpreter)
 }
 

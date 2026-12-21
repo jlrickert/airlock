@@ -173,3 +173,31 @@ func TestEndTunnel(t *testing.T) {
 	}
 	e.doAs(e.agent, "DELETE", "/tunnels/open/"+tun.ID(), nil, http.StatusUnauthorized, nil)
 }
+
+// A grant binds to a named service as it does to a port.
+func TestTunnelGrantService(t *testing.T) {
+	e, s := tunnelEnv(t, false)
+	if _, err := e.st.UpdateConnection("web-1", func(c *store.Connection) error {
+		c.Services = map[string]store.Service{"sql": {Port: 6432}, "pg": {Socket: "/run/pg.sock"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var g wire.TunnelGrant
+	e.do("POST", "/tunnels", wire.TunnelRequest{Connection: "web-1", Service: "pg"}, http.StatusCreated, &g)
+	if g.Service != "pg" || g.Port != 0 || g.Connection != "web-1" {
+		t.Fatalf("grant: %+v", g)
+	}
+	if got, ok := held(s, g.ID); !ok || got.Service != "pg" {
+		t.Fatalf("held grant: %+v %v", got, ok)
+	}
+	// A port service is also granted by its number.
+	var byPort wire.TunnelGrant
+	e.do("POST", "/tunnels", wire.TunnelRequest{Connection: "web-1", Port: 6432}, http.StatusCreated, &byPort)
+	if byPort.Service != "" || byPort.Port != 6432 {
+		t.Fatalf("grant by port: %+v", byPort)
+	}
+	e.do("POST", "/tunnels", wire.TunnelRequest{Connection: "web-1", Service: "nosuch"}, http.StatusBadRequest, nil)
+	e.do("POST", "/tunnels", wire.TunnelRequest{Connection: "web-1", Service: "sql", Port: 6432}, http.StatusBadRequest, nil)
+	e.doAs(e.agent, "POST", "/tunnels", wire.TunnelRequest{Connection: "web-1", Service: "sql"}, http.StatusUnauthorized, nil)
+}

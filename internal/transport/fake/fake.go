@@ -26,6 +26,10 @@ type Transport struct {
 	// TunnelFunc answers Dial for a port. Nil refuses every tunnel with
 	// transport.ErrTunnel.
 	TunnelFunc func(ctx context.Context, conn store.Connection, port int) (net.Conn, error)
+	// SocketFunc answers Dial for a socket. Nil refuses with transport.ErrTunnel.
+	SocketFunc func(ctx context.Context, conn store.Connection, path string) (net.Conn, error)
+	// StreamFunc answers OpenStream. Nil refuses with transport.ErrRunner.
+	StreamFunc func(ctx context.Context, conn store.Connection, req protocol.Request) (transport.Stream, error)
 
 	mu    sync.Mutex
 	calls []Call
@@ -63,11 +67,42 @@ func (t *Transport) Uninstall(ctx context.Context, conn store.Connection) error 
 // Dial implements transport.Dialer.
 func (t *Transport) Dial(ctx context.Context, conn store.Connection, to transport.Dest) (net.Conn, error) {
 	switch {
-	case t.TunnelFunc != nil:
+	case to.Socket != "" && t.SocketFunc != nil:
+		return t.SocketFunc(ctx, conn, to.Socket)
+	case to.Socket == "" && t.TunnelFunc != nil:
 		return t.TunnelFunc(ctx, conn, to.Port)
 	}
 	return nil, transport.ErrTunnel
 }
+
+// OpenStream implements transport.Dialer.
+func (t *Transport) OpenStream(ctx context.Context, conn store.Connection, req protocol.Request) (transport.Stream, error) {
+	if t.StreamFunc == nil {
+		return nil, transport.ErrRunner
+	}
+	return t.StreamFunc(ctx, conn, req)
+}
+
+// ConnStream turns a connection into a Stream that reports the given
+// exit, for tests.
+func ConnStream(c net.Conn, code int, stderr string) transport.Stream {
+	return &connStream{Conn: c, code: code, stderr: stderr}
+}
+
+type connStream struct {
+	net.Conn
+	code   int
+	stderr string
+}
+
+func (c *connStream) CloseWrite() error {
+	if cw, ok := c.Conn.(wire.CloseWriter); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
+func (c *connStream) Exit() (int, string) { return c.code, c.stderr }
 
 // Calls returns the recorded Run calls.
 func (t *Transport) Calls() []Call {

@@ -8,7 +8,7 @@ import "time"
 const TunnelProtocol = "airlock-tunnel/1"
 
 // TunnelPath is where the endpoint is mounted: GET /tunnel/{connection}
-// with ?port=N.
+// with ?service=NAME or ?port=N.
 const TunnelPath = "/tunnel/"
 
 // Headers airlock tunnel open sends so the owner can tell its tunnels
@@ -26,10 +26,12 @@ const (
 	EntryPort  = "port"
 )
 
-// TunnelRequest asks for a grant to open tunnels to one port.
+// TunnelRequest asks for a grant to open tunnels to one port or one
+// named service.
 type TunnelRequest struct {
 	Connection string `json:"connection"`
 	Port       int    `json:"port,omitempty"`
+	Service    string `json:"service,omitempty"`
 	// Entry is where the command takes the bytes in ("stdio" or
 	// "listen ADDR"), shown to the owner beside the grant.
 	Entry string `json:"entry,omitempty"`
@@ -60,6 +62,10 @@ type TunnelInfo struct {
 	Addr       string `json:"addr,omitempty"`
 	Connection string `json:"connection"`
 	Port       int    `json:"port"`
+	// Service and ServiceKind are set for a tunnel to a named service;
+	// Port is then the service's port, or 0 for a socket or a script.
+	Service     string `json:"service,omitempty"`
+	ServiceKind string `json:"service_kind,omitempty"`
 	// Via is the way in: audit.ViaAPI for airlock tunnel
 	// open.
 	Via string `json:"via,omitempty"`
@@ -77,7 +83,7 @@ type TunnelInfo struct {
 	Lanes int `json:"lanes"`
 }
 
-// Grant lets an owner's CLI open tunnels to one port on
+// Grant lets an owner's CLI open tunnels to one port or one service on
 // one connection (airlock tunnel open). Its secret is shown once, when it
 // is issued.
 type Grant struct {
@@ -85,6 +91,9 @@ type Grant struct {
 	Token      string `json:"token"`
 	Connection string `json:"connection"`
 	Port       int    `json:"port"`
+	// Service, when set, is the named service the grant is for; Port is
+	// then that service's port, or 0.
+	Service string `json:"service,omitempty"`
 	// Entry is where the command that asked says it takes the bytes in
 	// ("stdio", "listen ADDR"): its claim, for the owner's lists.
 	Entry   string    `json:"entry,omitempty"`

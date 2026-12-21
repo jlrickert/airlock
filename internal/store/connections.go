@@ -51,9 +51,13 @@ type Connection struct {
 	Roots       map[string]string    `json:"roots,omitempty"` // root name -> absolute path
 	Rewrite     []Rewrite            `json:"rewrite,omitempty"`
 	TunnelPorts []int                `json:"tunnel_ports,omitempty"`
-	Arch        string               `json:"arch,omitempty"`
-	Created     time.Time            `json:"created"`
-	Updated     time.Time            `json:"updated"`
+	// Services are named things on the server a tunnel may end in: a
+	// loopback port, a unix socket, or a stream script. Agent tokens list
+	// service names; they never learn where a service ends.
+	Services map[string]Service `json:"services,omitempty"`
+	Arch     string             `json:"arch,omitempty"`
+	Created  time.Time          `json:"created"`
+	Updated  time.Time          `json:"updated"`
 }
 
 var (
@@ -126,6 +130,9 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 		if p < 1 || p > 65535 {
 			return invalid("tunnel port %d out of range", p)
 		}
+	}
+	if err := checkServices(tx, c); err != nil {
+		return err
 	}
 	if tx.Bucket(bCredentials).Get([]byte(c.Credential)) == nil {
 		return notFound("credential", c.Credential)

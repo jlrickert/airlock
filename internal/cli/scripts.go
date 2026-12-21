@@ -162,6 +162,9 @@ func scriptCmd(a *App) *cobra.Command {
 					if s.Fanout {
 						flags += "fanout "
 					}
+					if s.Stream {
+						flags += "stream"
+					}
 					rows = append(rows, []string{s.Name, s.Type, fmt.Sprintf("v%d/%d", s.Current, s.Latest), orDash(strings.TrimSpace(flags)), orDash(strings.Join(ownTags(s.Tags), " ")), firstLine(s.Description)})
 				}
 				a.table([]string{"NAME", "TYPE", "VERSION", "FLAGS", "TAGS", "DESCRIPTION"}, rows)

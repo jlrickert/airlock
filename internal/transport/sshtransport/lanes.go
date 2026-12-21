@@ -26,7 +26,7 @@ import (
 
 // Striped tunnels. One SSH channel moves at most its window (2 MiB) per
 // round trip, so a far server caps every tunnel at a few tens of MB/s. On a
-// connection with a runner, a port tunnel instead runs over
+// connection with a runner, a port or socket tunnel instead runs over
 // TunnelLanes channels, each on its own pooled SSH connection (one TCP
 // connection's send buffer would cap them again). "airlock-runner relay",
 // started once on the first tunnel client, joins the lanes on the server

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -133,6 +134,11 @@ func (s *Store) SaveScript(def spec.Definition, body []byte, e ScriptEdit) (Scri
 		case found && e.Base != 0 && sc.Latest != e.Base:
 			return fmt.Errorf("script %q: version %d was saved after version %d, where the edit began: %w", def.Name, sc.Latest, e.Base, ErrStale)
 		}
+		if found {
+			if err := checkScriptUse(tx, def); err != nil {
+				return err
+			}
+		}
 		vb, err := tx.Bucket(bScriptVersions).CreateBucketIfNotExists([]byte(def.Name))
 		if err != nil {
 			return err
@@ -164,6 +170,34 @@ func (s *Store) SaveScript(def spec.Definition, body []byte, e ScriptEdit) (Scri
 		s.notify()
 	}
 	return out, err
+}
+
+// checkScriptUse refuses a new version that no longer fits how the script
+// is used: a script behind a service must stay a stream script that takes
+// the service's params.
+func checkScriptUse(tx *bolt.Tx, def spec.Definition) error {
+	conns, err := listJSON[Connection](tx.Bucket(bConnections))
+	if err != nil {
+		return err
+	}
+	d := def
+	if err := d.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	for _, c := range conns {
+		for sname, svc := range c.Services {
+			if svc.Script != def.Name {
+				continue
+			}
+			if !def.Stream {
+				return invalid("script %q is behind service %s/%s and must stay a stream script", def.Name, c.Name, sname)
+			}
+			if _, err := d.Params.Validate(svc.Params); err != nil {
+				return invalid("service %s/%s gives this script params it would no longer take: %v", c.Name, sname, err)
+			}
+		}
+	}
+	return nil
 }
 
 // GetScript returns a script and its current version.
@@ -274,18 +308,38 @@ func (s *Store) RollbackScript(name string, version int) error {
 		if err != nil {
 			return err
 		}
+		if err := checkScriptUse(tx, v.Definition); err != nil {
+			return err
+		}
 		sc.Current = v.Version
 		sc.Updated = s.now()
 		return putJSON(scripts, []byte(name), sc)
 	})
 }
 
-// DeleteScript removes a script and all its versions.
+// DeleteScript removes a script and all its versions. It refuses while a
+// connection's service runs the script.
 func (s *Store) DeleteScript(name string) error {
 	return s.update(func(tx *bolt.Tx) error {
 		scripts := tx.Bucket(bScripts)
 		if scripts.Get([]byte(name)) == nil {
 			return notFound("script", name)
+		}
+		var users []string
+		conns, err := listJSON[Connection](tx.Bucket(bConnections))
+		if err != nil {
+			return err
+		}
+		for _, c := range conns {
+			for sname, svc := range c.Services {
+				if svc.Script == name {
+					users = append(users, c.Name+"/"+sname)
+				}
+			}
+		}
+		if len(users) > 0 {
+			slices.Sort(users)
+			return fmt.Errorf("script %q is behind services %v: %w", name, users, ErrInUse)
 		}
 		if err := tx.Bucket(bScriptVersions).DeleteBucket([]byte(name)); err != nil && !errors.Is(err, berrors.ErrBucketNotFound) {
 			return err

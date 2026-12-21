@@ -1,0 +1,15 @@
+{
+  "name": "db_dump",
+  "type": "shell",
+  "tags": ["db"],
+  "stream": true,
+  "description": "pg_dump (custom format) of one database, written to the stream.",
+  "params": {
+    "type": "object", "additionalProperties": false, "required": ["db"],
+    "properties": {
+      "db": {"type": "string", "enum": ["app", "app_copy"], "description": "Which database to dump."}
+    }
+  },
+  "args": ["{db}"],
+  "timeout": "2h"
+}

@@ -255,6 +255,24 @@ func TestDefinitionRules(t *testing.T) {
 			}
 		})
 	}
+	// A stream script may run for a day and has no tool-only settings.
+	st := mustDef(t, `{"name":"ok_name","type":"shell","stream":true,"timeout":"12h",`+params+`}`)
+	if err := st.Validate(); err != nil {
+		t.Fatalf("stream script rejected: %v", err)
+	}
+	if w := st.WithDefaults(); w.MaxOutput != 0 || w.Timeout != Duration(12*time.Hour) {
+		t.Fatalf("stream defaults: %+v", w)
+	}
+	if w := mustDef(t, `{"name":"ok_name","type":"shell","stream":true,`+params+`}`).WithDefaults(); w.Timeout != StreamMaxTimeout || w.Validate() != nil {
+		t.Fatalf("stream default timeout %v, valid %v", w.Timeout, w.Validate())
+	}
+	for name, extra := range map[string]string{"fanout": `"fanout":true`, "dry_run": `"dry_run":{"args":["-n"]}`, "output": `"output":{"format":"text"}`,
+		"max_output": `"max_output":"1MiB"`, "keep_output": `"keep_output":"always"`, "examples": `"examples":[{"description":"x"}]`, "timeout": `"timeout":"25h"`} {
+		d := mustDef(t, `{"name":"ok_name","type":"shell","stream":true,`+extra+`,`+params+`}`)
+		if err := d.Validate(); err == nil {
+			t.Errorf("stream script with %s accepted", name)
+		}
+	}
 	for _, k := range []string{KeepOverflow, KeepAlways, KeepNever} {
 		if d := mustDef(t, `{"name":"ok_name","type":"shell","keep_output":"`+k+`",`+params+`}`); d.Validate() != nil {
 			t.Errorf("keep_output %s rejected: %v", k, d.Validate())

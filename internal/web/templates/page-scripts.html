@@ -34,5 +34,6 @@
 {{- template "field" (field "name" "Name" (id "new-name") (value $n.Name) (pattern "[a-z][a-z0-9_]{1,63}") (maxlength 64) (capitalize "none") (autocomplete "off") required autofocus (error $n.Error) (hint "The tool's name for agents: lowercase letters, digits and underscores, starting with a letter. It cannot be changed later."))}}
 {{- template "field" (selectbox "type" "Type" (optionsOf .Types) (id "new-type") (selected $n.Type))}}
 {{- template "tagfield" (tagfield $n.TagPick "Tags (optional)" "Separate new tags with spaces or commas, such as db. Tokens can allow or refuse tools by tag.")}}
+{{- template "field" (checkbox "stream" "Stream script" (id "new-stream") (checked $n.Stream) (help "About stream scripts" "Not a tool: its stdin and stdout are a tunnel's bytes, and it runs only as a connection's service."))}}
 <p class="hint">This opens the editor. Nothing is saved, or offered to agents, until you save there.</p>
 {{end}}

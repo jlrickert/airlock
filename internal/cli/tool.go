@@ -498,7 +498,7 @@ func (a *App) ownerToolList(ctx context.Context, target string, tags []string) e
 	}
 	var items []item
 	for _, s := range scripts {
-		if hasAnyTag(s.Tags, tags) {
+		if !s.Stream && hasAnyTag(s.Tags, tags) {
 			items = append(items, item{s.Name, "script", s.Writes, s.Fanout, s.Tags, s.Description})
 		}
 	}

@@ -162,6 +162,25 @@ func setupLeak(t *testing.T) *leakEnv {
 		c.Credential, c.HostKey = canaryCred, hostKey.Public
 		must(t, func() error { _, err := st.CreateConnection(c); return err })
 	}
+	// Tunnel services: agents see their names and descriptions, never
+	// where they end.
+	stream := mustDef(t, `{"name":"canarystream","type":"shell","description":"canarystreamdesc","stream":true,"tags":["canarytag"],
+		"params":{"type":"object","additionalProperties":false,"properties":{"db":{"type":"string","enum":["canaryparam"]}}}}`)
+	must(t, func() error {
+		_, err := st.SaveScript(stream, []byte("cat canarystreambody\n"), store.ScriptEdit{Mode: store.SaveCreate})
+		return err
+	})
+	must(t, func() error {
+		_, err := st.UpdateConnection("web-1", func(c *store.Connection) error {
+			c.Services = map[string]store.Service{
+				"sql":  {Port: 47914, Description: "The shop database."},
+				"pg":   {Socket: "/run/canarysocket/pg.sock"},
+				"dump": {Script: "canarystream", Params: map[string]json.RawMessage{"db": json.RawMessage(`"canaryparam"`)}},
+			}
+			return nil
+		})
+		return err
+	})
 	// A secret: neither its name nor its value reaches an agent.
 	must(t, func() error {
 		_, err := st.SetConnectionSecret("web-1", "CANARYSECRETNAME", []byte("canarysecretvalue"), k)
@@ -181,7 +200,8 @@ func setupLeak(t *testing.T) *leakEnv {
 			canaryHost, canaryHost2, canaryUser, canaryUser2, fmt.Sprintf(":%d", canaryPort), fmt.Sprintf("port %d", canaryPort),
 			canaryCred, "canarykeycomment", "canaryhostkey", field(key.Public), key.Fingerprint,
 			field(hostKey.Public), hostKey.Fingerprint, "canaryroot", "canaryinterp", canaryVarValue,
-			canaryToken, "kept", "ephemeral", "airlock-runner", ".airlock",
+			"canarytag", canaryToken, "kept", "ephemeral", "airlock-runner", ".airlock",
+			"47914", "canarysocket", "canarystream", "canaryparam",
 			"canarydenied", "canarydenytag", "canaryoutside", "canaryouttag",
 			"canarysecretname", "canarysecretvalue",
 		},
@@ -264,7 +284,8 @@ func TestLeak(t *testing.T) {
 	le := setupLeak(t)
 	tok := func(tk store.Token) string { return le.token(tk) }
 
-	secret := tok(store.Token{Name: canaryToken, Connections: store.Scope{Tags: []string{"prod"}, DenyTags: []string{"canarydenytag"}}, Tools: store.Scope{All: true}})
+	secret := tok(store.Token{Name: canaryToken, Connections: store.Scope{Tags: []string{"prod"}, DenyTags: []string{"canarydenytag"}}, Tools: store.Scope{All: true},
+		Services: []string{"sql", "pg", "dump"}})
 
 	le.cap.set("initialize")
 	cs := le.connect(secret)

@@ -19,7 +19,8 @@ type TagUse struct {
 }
 
 // TagIndex lists every tag in use on connections and tools, sorted.
-// Tools are the built-in tools and the current scripts.
+// Tools are the built-in tools and the current scripts that are not
+// stream scripts.
 func (s *Store) TagIndex() ([]TagUse, error) {
 	conns, err := s.ListConnections()
 	if err != nil {
@@ -45,7 +46,9 @@ func (s *Store) TagIndex() ([]TagUse, error) {
 	tools := map[string][]string{}
 	maps.Copy(tools, builtin.AllTags())
 	for name, v := range scripts {
-		tools[name] = v.Definition.ToolTags()
+		if !v.Definition.Stream {
+			tools[name] = v.Definition.ToolTags()
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(tools)) {
 		for _, t := range tools[name] {

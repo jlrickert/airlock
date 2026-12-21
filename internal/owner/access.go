@@ -32,8 +32,13 @@ func (s *Service) GrantTunnel(who audit.Actor, tok store.Token, in wire.TunnelRe
 	if err != nil {
 		return wire.TunnelGrant{}, err
 	}
+	svc, isService := conn.Services[in.Service]
 	switch {
-	case !conn.AllowsLoopbackPort(in.Port):
+	case in.Service != "" && in.Port != 0:
+		return wire.TunnelGrant{}, badRequest("give a service or a port, not both")
+	case in.Service != "" && !isService:
+		return wire.TunnelGrant{}, badRequest("%s has no service %q; see airlock connection show %s", conn.Name, in.Service, conn.Name)
+	case in.Service == "" && !conn.AllowsLoopbackPort(in.Port):
 		return wire.TunnelGrant{}, badRequest("port %d is not one of %s's tunnel ports; add it with airlock connection update %s --add-tunnel-port %d",
 			in.Port, conn.Name, conn.Name, in.Port)
 	}
@@ -41,7 +46,10 @@ func (s *Service) GrantTunnel(who audit.Actor, tok store.Token, in wire.TunnelRe
 	if !tok.Expires.IsZero() && tok.Expires.Before(expires) {
 		expires = tok.Expires
 	}
-	want := wire.Grant{Connection: conn.Name, Port: in.Port, Entry: tunnel.CleanEntry(in.Entry), Expires: expires}
+	want := wire.Grant{Connection: conn.Name, Port: in.Port, Service: in.Service, Entry: tunnel.CleanEntry(in.Entry), Expires: expires}
+	if isService {
+		want.Port = svc.Port
+	}
 	secret, g, err := s.Access.Grants.Issue(tok, want)
 	if errors.Is(err, access.ErrFull) {
 		return wire.TunnelGrant{}, errBusy(err)
@@ -49,7 +57,7 @@ func (s *Service) GrantTunnel(who audit.Actor, tok store.Token, in wire.TunnelRe
 	if err != nil {
 		return wire.TunnelGrant{}, err
 	}
-	s.record(GrantIssue, who, conn.Name, g.ID, nil, "port", g.Port, "expires", g.Expires)
+	s.record(GrantIssue, who, conn.Name, g.ID, nil, "port", g.Port, "service", g.Service, "expires", g.Expires)
 	return wire.TunnelGrant{Grant: g, Secret: secret}, nil
 }
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+# A stream script: stdout is the tunnel. The password is a connection
+# secret, so whoever opens the service never holds it.
+PGPASSWORD="$AIRLOCK_SECRET_PGPASSWORD" exec /usr/bin/pg_dump -h 127.0.0.1 -U app -Fc -Z0 "$1"

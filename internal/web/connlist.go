@@ -126,7 +126,8 @@ func (d connectionsData) Pager() Pager {
 	return Pager{Label: "Pages of connections", From: d.From, To: d.To, Of: d.Matched, Prev: d.Prev, Next: d.Next}
 }
 
-// HasTunnels reports whether the row's connection has tunnel ports.
+// HasTunnels reports whether the row's connection has tunnel ports or
+// services.
 func (r connRow) HasTunnels() bool { return r.Connection.HasTunnels() }
 
 // blocks maps each blocked connection to its breaker.

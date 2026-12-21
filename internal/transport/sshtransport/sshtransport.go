@@ -49,7 +49,7 @@ type Config struct {
 	// MaxResponse bounds the runner's JSON response. Default 64 MiB.
 	MaxResponse int
 	// TunnelLanes is how many SSH channels, each on its own pooled
-	// connection, carry one port tunnel on a connection with a
+	// connection, carry one port or socket tunnel on a connection with a
 	// runner. One channel moves at most 2 MiB a round trip; lanes add up.
 	// 0 or 1: one channel, as on connections without a runner.
 	TunnelLanes int
@@ -528,6 +528,9 @@ func (t *Transport) Uninstall(ctx context.Context, conn store.Connection) error 
 // The client stays in the pool while any tunnel is open.
 func (t *Transport) Dial(ctx context.Context, conn store.Connection, to transport.Dest) (net.Conn, error) {
 	network, addr, what := "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(to.Port)), to.String()
+	if to.Socket != "" {
+		network, addr = "unix", to.Socket
+	}
 	cl, err := t.acquireKey(ctx, conn, conn.Name+tunnelPool)
 	if err != nil {
 		return nil, err

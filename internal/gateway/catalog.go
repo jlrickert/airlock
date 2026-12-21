@@ -33,9 +33,12 @@ type entry struct {
 type catalog struct {
 	conns map[string]store.Connection
 	tools map[string]*entry
+	// services are the tunnel services the token may open, by connection.
+	services map[string][]TargetService
 }
 
-// buildCatalog computes a token's tools: every current script, on every connection the token reaches, filtered by the
+// buildCatalog computes a token's tools: every current script that is not
+// a stream script, on every connection the token reaches, filtered by the
 // token's tools (all, names or tags, minus what it denies). Built-ins are offered
 // on connections that declare roots and have a runner.
 func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
@@ -51,6 +54,9 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 	var allowed, builtins []*entry
 	for _, sname := range slices.Sorted(maps.Keys(scripts)) {
 		v := scripts[sname]
+		if v.Definition.Stream {
+			continue // a stream script runs only as a service
+		}
 		tags := v.Definition.ToolTags()
 		if !tok.AllowsTool(sname, tags) {
 			continue
@@ -80,6 +86,15 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 			continue
 		}
 		c.conns[conn.Name] = conn
+		for _, sname := range slices.Sorted(maps.Keys(conn.Services)) {
+			if tok.AllowsService(&conn, sname) {
+				if c.services == nil {
+					c.services = map[string][]TargetService{}
+				}
+				c.services[conn.Name] = append(c.services[conn.Name],
+					TargetService{Name: sname, Description: conn.Services[sname].Description})
+			}
+		}
 		for _, e := range allowed {
 			c.tools[e.name] = e
 			e.targets = append(e.targets, conn.Name)
@@ -225,6 +240,16 @@ type Target struct {
 	Description string   `json:"description,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 	Tools       []string `json:"tools"`
+	// Services are byte streams the token may open on the target with
+	// airlock tunnel open --service, by name. Where a service ends (a
+	// port, a socket, a script) is never included.
+	Services []TargetService `json:"services,omitempty"`
+}
+
+// TargetService is one service of a target, as an agent sees it.
+type TargetService struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
 }
 
 func (c *catalog) targets(tags []string) []Target {
@@ -233,7 +258,8 @@ func (c *catalog) targets(tags []string) []Target {
 		if !conn.HasAnyTag(tags) {
 			continue
 		}
-		t := Target{Name: conn.Name, Description: conn.Description, Tags: conn.Tags, Tools: []string{}}
+		t := Target{Name: conn.Name, Description: conn.Description, Tags: conn.Tags, Tools: []string{},
+			Services: c.services[conn.Name]}
 		for name, e := range c.tools {
 			if slices.Contains(e.targets, conn.Name) {
 				t.Tools = append(t.Tools, name)

@@ -662,3 +662,50 @@ func TestAuditRecords(t *testing.T) {
 		t.Errorf("owner's records: %+v", mine)
 	}
 }
+
+// TestServicesInTargets: a token sees the names and descriptions of the
+// services it may open, and a stream script is never a tool.
+func TestServicesInTargets(t *testing.T) {
+	e := setup(t)
+	stream := mustDef(t, `{"name":"db_dump","type":"shell","description":"Dump a database.","stream":true,
+		"params":{"type":"object","additionalProperties":false,"properties":{}}}`)
+	must(t, func() error {
+		_, err := e.st.SaveScript(stream, []byte("cat\n"), store.ScriptEdit{Mode: store.SaveCreate})
+		return err
+	})
+	must(t, func() error {
+		_, err := e.st.UpdateConnection("db-1", func(c *store.Connection) error {
+			c.Services = map[string]store.Service{
+				"sql":  {Port: 5432, Description: "The shop database."},
+				"dump": {Script: "db_dump"},
+				"mail": {Port: 25},
+			}
+			return nil
+		})
+		return err
+	})
+	cs := e.connect(e.token(store.Token{Name: "db", Connections: store.Scope{Tags: []string{"prod"}}, Tools: store.Scope{All: true}, Services: []string{"sql", "dump", "ftp"}}), nil)
+	if got := toolNames(t, cs); slices.Contains(got, "db_dump") {
+		t.Fatalf("a stream script is listed as a tool: %v", got)
+	}
+	res, body := call(t, cs, "list_targets", map[string]any{})
+	if res.IsError {
+		t.Fatalf("list_targets: %v", body)
+	}
+	raw, _ := json.Marshal(body)
+	for _, want := range []string{`"services":[{"name":"dump"},{"description":"The shop database.","name":"sql"}]`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("list_targets lacks %s:\n%s", want, raw)
+		}
+	}
+	for _, bad := range []string{"5432", "db_dump", "mail", "ftp"} {
+		if strings.Contains(string(raw), bad) {
+			t.Errorf("list_targets shows %q:\n%s", bad, raw)
+		}
+	}
+	// The owner cannot run it as a tool either.
+	isErr, out, err := e.gw.RunAsOwner(context.Background(), ownerAPI, "db_dump", "db-1", nil, false)
+	if err != nil || !isErr || !strings.Contains(string(out), "unknown tool") {
+		t.Fatalf("stream script as a tool: %v %s %v", isErr, out, err)
+	}
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/jlrickert/airlock/internal/bundle"
 	"github.com/jlrickert/airlock/internal/owner"
 	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -207,10 +208,21 @@ func TestResourcesFlow(t *testing.T) {
 	e.do("POST", "/connections", conn, http.StatusCreated, nil)
 	conn.Port = 2222
 	conn.Tags = []string{"staging"}
+	conn.Services = map[string]store.Service{"sql": {Port: 5432, MaxDuration: spec.Duration(200 * time.Hour)}}
+	e.do("PUT", "/connections/web-1", conn, http.StatusBadRequest, nil)
+	conn.Services = map[string]store.Service{"sql": {Port: 5432, IdleTimeout: spec.Duration(3 * time.Hour), MaxDuration: spec.Duration(72 * time.Hour)}}
 	var got store.Connection
 	e.do("PUT", "/connections/web-1", conn, http.StatusOK, &got)
-	if got.Port != 2222 || got.RunnerMode != store.RunnerKept {
+	if got.Port != 2222 || got.RunnerMode != store.RunnerKept ||
+		got.Services["sql"].IdleTimeout != spec.Duration(3*time.Hour) || got.Services["sql"].MaxDuration != spec.Duration(72*time.Hour) {
 		t.Fatalf("connection: %+v", got)
+	}
+	var raw struct {
+		Services map[string]map[string]any `json:"services"`
+	}
+	e.do("GET", "/connections/web-1", nil, http.StatusOK, &raw)
+	if s := raw.Services["sql"]; s["idle_timeout"] != "3h" || s["max_duration"] != "72h" {
+		t.Fatalf("service JSON: %v", s)
 	}
 	var cs []store.Connection
 	e.do("GET", "/connections?tag=prod", nil, http.StatusOK, &cs)

@@ -216,7 +216,7 @@ func (r *relay) expire(id [16]byte) {
 	}
 }
 
-// checkDest allows a loopback TCP port: the
+// checkDest allows a loopback TCP port or an absolute socket path: the
 // destinations airlockd tunnels to.
 func checkDest(network, addr string) string {
 	switch network {
@@ -224,6 +224,10 @@ func checkDest(network, addr string) string {
 		host, _, err := net.SplitHostPort(addr)
 		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 			return "the relay reaches only loopback ports"
+		}
+	case "unix":
+		if !filepath.IsAbs(addr) || filepath.Clean(addr) != addr {
+			return "the relay needs an absolute socket path"
 		}
 	default:
 		return "unknown network " + network

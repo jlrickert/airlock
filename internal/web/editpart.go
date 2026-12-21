@@ -25,7 +25,7 @@ var editParts = map[string]editPart{
 		c.Roots, c.Interpreters = in.Roots, in.Interpreters
 	}},
 	"tunnels": {"tunnels", "Tunnels to", "tunnels", "conn-tunnel-fields", func(c *store.Connection, in store.Connection) {
-		c.TunnelPorts = in.TunnelPorts
+		c.TunnelPorts, c.Services = in.TunnelPorts, in.Services
 	}},
 }
 
@@ -113,7 +113,7 @@ func mergeForm(saved, sent connForm, part string) connForm {
 	case "roots":
 		f.Roots, f.Interpreters = sent.Roots, sent.Interpreters
 	case "tunnels":
-		f.TunnelPorts = sent.TunnelPorts
+		f.TunnelPorts, f.Services = sent.TunnelPorts, sent.Services
 	}
 	return f
 }
