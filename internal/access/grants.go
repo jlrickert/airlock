@@ -170,12 +170,13 @@ func (g *Grants) List() []wire.Grant {
 	return out
 }
 
-// Pass is a single-use grant for one subject: a shell on a connection.
+// Pass is a single-use grant for one subject: a shell on a connection,
+// or one read of a recording.
 type Pass struct {
 	ID string `json:"id"`
 	// Token is the owner or CLI session token it was issued to.
 	Token string `json:"token"`
-	// Subject is what it is good for: a connection.
+	// Subject is what it is good for: a connection or a recording.
 	Subject string    `json:"subject"`
 	Expires time.Time `json:"expires"`
 

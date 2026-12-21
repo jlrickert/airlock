@@ -2,25 +2,31 @@ package owner
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/live"
+	"github.com/jlrickert/airlock/internal/recording"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/tunnel"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // Grant and session records. A grant's Subject is its ID, an ended
-// session's its ID with class tunnel, shell or login.
+// session's its ID with class tunnel, shell or login; a recording read's
+// the recording.
 const (
-	GrantIssue  = "grant_issue"
-	GrantRevoke = "grant_revoke"
-	SessionEnd  = "session_end"
+	GrantIssue    = "grant_issue"
+	GrantRevoke   = "grant_revoke"
+	SessionEnd    = "session_end"
+	RecordingRead = "recording_read"
 )
 
-// PassFor is how long the owner has to use a shell grant once it is issued (after approval). Each is good for one use.
+// PassFor is how long the owner has to use a shell grant or a recording
+// pass once it is issued (after approval). Each is good for one use.
 const PassFor = 2 * time.Minute
 
 func errBusy(err error) error { return refuse(wire.CodeBusy, "%v", err) }
@@ -115,4 +121,64 @@ func (s *Service) End(who audit.Actor, class live.Class, id string) error {
 	}
 	s.record(SessionEnd, who, conn, id, nil, "class", string(class))
 	return nil
+}
+
+func (s *Service) openRecording(id string) (*os.File, recording.Info, error) {
+	if s.Recordings == nil {
+		return nil, recording.Info{}, errNoShells
+	}
+	if !recording.ValidID(id) {
+		return nil, recording.Info{}, refuse(wire.CodeNotFound, "no such recording")
+	}
+	f, info, err := s.Recordings.Open(id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, info, refuse(wire.CodeNotFound, "no such recording")
+	}
+	return f, info, err
+}
+
+// RecordingInfo describes one recording, without reading it.
+func (s *Service) RecordingInfo(id string) (recording.Info, error) {
+	f, info, err := s.openRecording(id)
+	if err != nil {
+		return info, err
+	}
+	_ = f.Close()
+	return info, nil
+}
+
+// RecordingPass hands out a single-use pass to read a recording through
+// the API, bound to tok. A recording may hold anything typed in a
+// session, passwords included, so the pass is asked for with a change
+// (which waits for approval) and spent by a read.
+func (s *Service) RecordingPass(who audit.Actor, tok store.Token, id string) (wire.RecordingAccess, error) {
+	if _, err := s.RecordingInfo(id); err != nil {
+		return wire.RecordingAccess{}, err
+	}
+	secret, pass, err := s.recPasses.Issue(tok, id, s.now().Add(PassFor))
+	if errors.Is(err, access.ErrFull) {
+		return wire.RecordingAccess{}, errBusy(err)
+	}
+	if err != nil {
+		return wire.RecordingAccess{}, err
+	}
+	s.record(GrantIssue, who, "", pass.ID, nil, "recording", id, "expires", pass.Expires)
+	return wire.RecordingAccess{ID: id, Secret: secret, Expires: pass.Expires}, nil
+}
+
+// ReadRecording opens a recording for who to read. With a pass (from the
+// API) it must be tok's pass for this recording. how says what the read is for: api.
+func (s *Service) ReadRecording(who audit.Actor, id, how string, tok *store.Token, pass string) (*os.File, recording.Info, error) {
+	if tok != nil {
+		if p, ok := s.recPasses.Take(pass); !ok || p.Subject != id || p.Token != tok.Name {
+			return nil, recording.Info{}, refuse(wire.CodeAccessRequired,
+				"reading a recording needs a pass from POST /recordings/{id}/access (airlock recording show does this)")
+		}
+	}
+	f, info, err := s.openRecording(id)
+	if err != nil {
+		return nil, info, err
+	}
+	s.record(RecordingRead, who, info.Connection, id, nil, "how", how)
+	return f, info, nil
 }

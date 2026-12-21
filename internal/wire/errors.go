@@ -26,6 +26,8 @@ const (
 	CodeBreaker      = "breaker_open"
 	CodeRunner       = "runner_failed"
 	CodeInternal     = "internal"
+	// CodeAccessRequired is a recording read without its pass.
+	CodeAccessRequired = "access_required"
 	// Limits and unreachable servers.
 	CodeBusy        = "busy"
 	CodeUnavailable = "target_unavailable"

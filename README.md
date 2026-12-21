@@ -1313,7 +1313,14 @@ fails or the file passes `recordings.max_size` the session ends.
   hold.
 - A command records the command line, then stdout and stderr.
 
-Each `shell_open` and `shell_close` audit record names its
+```sh
+airlock recording list --connection web-1 --since 24h
+airlock recording show rec_20261218T101502_4f1c2a9e            # print what it printed
+airlock recording show rec_20261218T101502_4f1c2a9e --file s.cast   # save; play with asciinema
+```
+
+Reading one is treated like a change: from the CLI it waits for your passkey
+(when approval is on). Each `shell_open` and `shell_close` audit record names its
 recording. Files older than
 `recordings.retention` (`90d`) are deleted daily.
 
@@ -1520,7 +1527,8 @@ Code, so the first `mise run stack` and `mise run itest` need the network.
 Fixtures use the CLI's own import formats (`dev/fixtures/credentials.json`,
 `connections.json`, `tools/<name>/{tool.json,script}`), so editing them is
 also a way to try those formats. In `mise run shell:admin`, try
-`airlock shell web-1`.
+`airlock shell web-1`
+and `airlock recording list`.
 
 ### Integration tests
 

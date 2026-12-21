@@ -169,3 +169,14 @@ type ShellInfo struct {
 	Opened     time.Time `json:"opened"`
 	LastActive time.Time `json:"last_active"`
 }
+
+// RecordingAccess is a single-use pass to read one recording.
+type RecordingAccess struct {
+	ID      string    `json:"id"`
+	Secret  string    `json:"secret"`
+	Expires time.Time `json:"expires"`
+}
+
+// RecordingAccessHeader carries a RecordingAccess secret on
+// GET /recordings/{id}.
+const RecordingAccessHeader = "Airlock-Recording-Access"

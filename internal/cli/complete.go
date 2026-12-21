@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/jlrickert/airlock/internal/recording"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
@@ -192,6 +193,18 @@ func shellConnectionNames(ctx context.Context, a *App) []string {
 	return names
 }
 
+func recordingIDs(ctx context.Context, a *App) []string {
+	var l []recording.Info
+	if !a.completeGet(ctx, "/recordings?limit=50", &l) {
+		return nil
+	}
+	ids := make([]string, 0, len(l))
+	for _, r := range l {
+		ids = append(ids, r.ID)
+	}
+	return ids
+}
+
 func openTunnelIDs(ctx context.Context, a *App) []string {
 	var st wire.TunnelStatus
 	if !a.completeGet(ctx, "/tunnels", &st) {
@@ -260,14 +273,15 @@ var nounNames = map[string]namer{
 
 // verbNames covers commands whose NAME is not the noun's own resource.
 var verbNames = map[string]namer{
-	"tool run":      runnableNames,
-	"tool show":     runnableNames,
-	"tunnel open":   tunnelConnectionNames,
-	"tunnel end":    openTunnelIDs,
-	"tunnel revoke": grantIDs,
-	"airlock shell": shellConnectionNames,
-	"airlock use":   savedNames,
-	"token forget":  savedNames,
+	"tool run":       runnableNames,
+	"tool show":      runnableNames,
+	"tunnel open":    tunnelConnectionNames,
+	"tunnel end":     openTunnelIDs,
+	"tunnel revoke":  grantIDs,
+	"airlock shell":  shellConnectionNames,
+	"airlock use":    savedNames,
+	"token forget":   savedNames,
+	"recording show": recordingIDs,
 }
 
 // newNameVerbs take a name that does not exist yet.

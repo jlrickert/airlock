@@ -68,7 +68,7 @@ func statusOf(code string) int {
 	switch code {
 	case wire.CodeBadRequest, wire.CodeInvalid:
 		return http.StatusUnprocessableEntity
-	case wire.CodeUnauthorized:
+	case wire.CodeUnauthorized, wire.CodeAccessRequired:
 		return http.StatusForbidden
 	case wire.CodeNotFound:
 		return http.StatusNotFound
