@@ -270,3 +270,25 @@ func TestUnlockAdmin(t *testing.T) {
 		t.Fatalf("records %d", len(recs))
 	}
 }
+
+// Setting the password from the admin socket ends
+// every web session.
+func TestSetPassword(t *testing.T) {
+	e := setup(t)
+	now := time.Now()
+	if err := e.Store.PutWebSession(store.WebSession{ID: "s1", Created: now, LastSeen: now}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetPassword(viaAdmin, "short"); Code(err) != wire.CodeBadRequest {
+		t.Fatalf("weak password: %v", err)
+	}
+	if err := e.SetPassword(viaAdmin, "correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := e.Store.ListWebSessions(); len(ws) != 0 {
+		t.Fatalf("sessions left: %+v", ws)
+	}
+	if recs := e.records(PasswordSet); len(recs) != 1 || recs[0].Str(audit.KeyVia) != audit.ViaAdmin {
+		t.Fatalf("records %+v", recs)
+	}
+}

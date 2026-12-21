@@ -1,0 +1,992 @@
+/* airlock web UI. One stylesheet, no build step.
+ *
+ * Layers, lowest first: reset, tokens (fonts, sizes, colors), base
+ * (bare elements), blocks (one section per building block, in the order of
+ * templates/blocks/*.html, with the layout first), pages (what only one
+ * page needs). A later layer wins over an earlier one whatever the
+ * specificity, so a page's rule always holds over a block's. Each block's
+ * narrow-screen and motion rules sit at the end of its own section.
+ *
+ * Every color, size and space is a token. The two widths at
+ * which the page changes shape (45rem for the screen, 34rem for a unit) are
+ * written out where they are used, because a query cannot read a token. A
+ * block is one class; a variant is a second class on the same element.
+ * blocks_test.go checks that every class here is used and every class used
+ * is here.
+ */
+
+@layer reset, tokens, base, blocks, pages;
+
+
+/* ======================================================================
+ * Reset
+ */
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+}
+
+
+/* ======================================================================
+ * Tokens
+ *
+ * Fonts, then the sizes, spaces and times, then colors.
+ */
+
+@layer tokens {
+  @font-face {
+    font-family: "Instrument Sans";
+    src: url("/static/fonts/instrument-sans.woff2") format("woff2");
+    font-weight: 400 700;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: "Commit Mono";
+    src: url("/static/fonts/commit-mono-400.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+  }
+
+  @font-face {
+    font-family: "Commit Mono";
+    src: url("/static/fonts/commit-mono-700.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+  }
+
+  /* Tokens. The sizes, spaces and times are here; the colors are below. */
+
+  :root {
+    color-scheme: light dark;
+
+    --line-strong: color-mix(in oklab, var(--line), var(--ink) 45%);
+    --shadow: light-dark(#16202a55, #000000a6);
+
+    --sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Commit Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+    --t-small: 0.75rem;
+    --t-body: 0.875rem;
+    --t-lead: 1rem;
+    --t-display: 1.75rem;
+
+    --s1: 0.25rem;
+    --s2: 0.5rem;
+    --s3: 0.75rem;
+    --s4: 1rem;
+    --s5: 1.5rem;
+    --s6: 2.5rem;
+
+    --rail: 12rem;
+    --bar: 3.25rem;
+    --prose: 68ch;
+    --form: 24rem;
+    --dialog: 28rem;
+    --label: 7rem;
+    --mark: 1.5rem;
+    --drop: 10vh;
+    --radius: 6px;
+    --radius-card: 10px;
+    --pill: 999px;
+    --edge: 3px;
+    --underline: 0.2em;
+    --lift: 0 0.75rem 2rem -0.75rem;
+    --quick: 120ms;
+  }
+
+  :root {
+    --surface: light-dark(#faf3ee, #160c10);
+    --surface-raised: light-dark(#ffffff, #221318);
+    --surface-high: light-dark(#f5e5dd, #2e1a22);
+    --line: light-dark(#e5d2c8, #3d232c);
+    --ink: light-dark(#2d1f1f, #f2dfd8);
+    --ink-dim: light-dark(#7a5c5c, #aa8d88);
+    --accent: light-dark(#c9485a, #e47587);
+    --link: light-dark(#a82f47, #f4a0ab);
+    --action-ink: light-dark(#ffffff, #160c10);
+    --ok: light-dark(#467954, #7bc58a);
+    --warn: light-dark(#9e6018, #e6b35a);
+    --err: light-dark(#b23a4c, #e66878);
+  }
+}
+
+
+/* ======================================================================
+ * Base
+ *
+ * Bare elements, before any block.
+ */
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--surface);
+    color: var(--ink);
+    font: var(--t-body) / 1.5 var(--sans);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: var(--t-display);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: var(--t-body);
+    font-weight: 600;
+  }
+
+  small {
+    font-size: var(--t-small);
+    color: var(--ink-dim);
+  }
+
+  p {
+    margin: 0 0 var(--s3);
+    max-width: var(--prose);
+  }
+
+  a {
+    color: var(--link);
+  }
+
+  a,
+  .link {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+    text-underline-offset: var(--underline);
+  }
+
+  a:hover,
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  code,
+  pre {
+    font-family: var(--mono);
+    font-size: 0.93em;
+  }
+
+  code {
+    overflow-wrap: break-word;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  input[type="search"],
+  input[type="url"],
+  input[type="tel"],
+  input[type="number"],
+  select,
+  textarea {
+    width: 100%;
+    padding: var(--s2) var(--s2);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+  }
+
+  input[type="text"],
+  input[type="password"],
+  input[type="search"],
+  input[type="url"],
+  input[type="tel"],
+  input[type="number"] {
+    font-family: var(--mono);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent);
+  }
+
+  input:user-invalid {
+    border-color: var(--err);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  form {
+    margin: 0;
+  }
+}
+
+
+/* ======================================================================
+ * Utilities
+ *
+ * Hidden from sight but not from a screen reader, the skip link, and
+ * what shows only with or without script.
+ */
+
+@layer blocks {
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .skip {
+    position: absolute;
+    top: var(--s2);
+    left: var(--s2);
+    z-index: 3;
+    padding: var(--s2) var(--s4);
+    background: var(--link);
+    color: var(--action-ink);
+    border-radius: var(--radius);
+    font-weight: 600;
+  }
+
+  .skip:not(:focus) {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+
+/* ======================================================================
+ * Shell (layout.html)
+ *
+ * A bar across the top; under it a rail and a stack of units for signed-in
+ * pages, and one narrow column for the rest.
+ */
+
+@layer blocks {
+  /* Layout: a bar across the top; under it a rail and a stack of units for
+   * signed-in pages, and one narrow column for the rest. */
+
+  .shell {
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    min-height: 100dvh;
+  }
+
+  .shell > .topbar {
+    grid-column: 1 / -1;
+  }
+
+  .rail {
+    position: sticky;
+    top: var(--bar);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+    height: calc(100dvh - var(--bar));
+    padding: var(--s4) var(--s2);
+    overflow-y: auto;
+    background: var(--surface-raised);
+    border-right: 1px solid var(--line);
+  }
+
+  .rail h2 {
+    padding: 0 var(--s2);
+    font-size: var(--t-small);
+    font-weight: 400;
+    color: var(--ink-dim);
+  }
+
+  .rail ul {
+    display: grid;
+    gap: var(--s1);
+    margin: var(--s1) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rail li a {
+    display: block;
+    padding: var(--s1) var(--s2);
+    border-radius: var(--radius);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .rail li a:hover {
+    background: var(--surface-high);
+  }
+
+  .rail li a[aria-current] {
+    background: var(--surface-high);
+    font-weight: 600;
+  }
+
+  /* The rail's lists, which htmx replaces as one when the page changes. They
+   * take the room there is, so the foot sits at the bottom. */
+  .rail-nav {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--s4);
+  }
+
+  .rail-foot {
+    padding: var(--s3) var(--s2) 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .shell > main {
+    min-width: 0;
+    padding-bottom: var(--s6);
+    /* A part of the page is replaced by putting the new one in before the
+     * old one is taken out. A browser that holds the page still by what is
+     * on screen would follow the old one down the page as that happens. */
+    overflow-anchor: none;
+  }
+
+  /* The bar across the top of every page: the brand, and at its end the
+   * sign-out button. */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s4);
+    min-height: var(--bar);
+    padding: var(--s2) var(--s4);
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .topbar a,
+  .topbar .link {
+    color: inherit;
+  }
+
+  .topbar > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s4);
+    margin-left: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font-size: var(--t-lead);
+    font-weight: 700;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .solo {
+    width: 100%;
+    max-width: var(--form);
+    margin: var(--drop) auto var(--s6);
+    padding: var(--s5);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+
+  .solo h1 {
+    margin-bottom: var(--s4);
+  }
+
+  .solo .unit {
+    margin-inline: 0;
+  }
+
+  /* A page of one column has its heading in line with what is under it. */
+  .solo .page-head {
+    padding-inline: 0;
+  }
+
+  .solo .page-head h1 {
+    margin-bottom: 0;
+  }
+
+  /* Narrow screens: the bar is no longer held at the top, and the rail lies
+   * across the page under it. */
+  @media (max-width: 45rem) {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+    }
+
+    .topbar {
+      position: static;
+    }
+
+    .rail {
+      position: static;
+      flex-flow: row wrap;
+      align-items: baseline;
+      gap: var(--s2) var(--s4);
+      height: auto;
+      padding: var(--s2) var(--s4);
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .rail h2 {
+      padding: 0;
+    }
+
+    .rail-nav,
+    .rail nav,
+    .rail ul {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--s1) var(--s2);
+      margin: 0;
+    }
+
+    .rail-nav {
+      flex-basis: 100%;
+    }
+
+    .rail-foot {
+      width: 100%;
+      padding: var(--s2) 0 0;
+    }
+
+    .solo {
+      margin-top: var(--s5);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .rail li a {
+      transition: background-color var(--quick), border-color var(--quick);
+    }
+  }
+}
+
+
+/* ======================================================================
+ * pagehead (page.html)
+ *
+ * The head of every page: title.
+ */
+
+@layer blocks {
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--s3);
+    padding: var(--s5) var(--s5) var(--s4);
+  }
+
+  @media (max-width: 45rem) {
+    .page-head {
+      padding: var(--s4);
+    }
+  }
+}
+
+
+/* ======================================================================
+ * flashes (page.html)
+ *
+ * A flash is a message in the page.
+ */
+
+@layer blocks {
+  .flash {
+    max-width: none;
+    margin: 0 var(--s5) var(--s4);
+    padding: var(--s2) var(--s3);
+    background: var(--surface-high);
+    border: 1px solid var(--line);
+    border-left: var(--edge) solid var(--line-strong);
+    border-radius: var(--radius);
+  }
+
+  .flash.ok {
+    border-left-color: var(--ok);
+  }
+
+  .flash.warn {
+    border-left-color: var(--warn);
+  }
+
+  .flash.err {
+    border-left-color: var(--err);
+  }
+
+  .flash > p {
+    max-width: none;
+    margin: 0;
+  }
+
+  .solo .flash,
+  .unit-body .flash {
+    margin: 0 0 var(--s4);
+  }
+
+  @media (max-width: 45rem) {
+    .flash {
+      margin: 0 var(--s4) var(--s4);
+    }
+  }
+}
+
+
+/* ======================================================================
+ * section, empty (page.html)
+ *
+ * A unit is a titled card; its body holds stacks, hints, states.
+ */
+
+@layer blocks {
+  .unit {
+    margin: 0 var(--s5) var(--s4);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+  }
+
+  .unit-body {
+    min-width: 0;
+    padding: var(--s4);
+    container-type: inline-size;
+  }
+
+  .unit-body > * + form,
+  .unit-body > [id$="-rows"] > * + form {
+    margin-top: var(--s4);
+  }
+
+  .unit-body > :last-child {
+    margin-bottom: 0;
+  }
+
+  .unit-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s1) var(--s3);
+    padding: var(--s3) var(--s4);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .unit-label > .hint {
+    margin: 0;
+  }
+
+  .count {
+    padding: 0 var(--s2);
+    border: 1px solid var(--line);
+    border-radius: var(--pill);
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    font-weight: 400;
+    color: var(--ink-dim);
+  }
+
+  /* A block of form fields under a table keeps the width of a form. */
+  .unit-body > table + form,
+  .unit-body > .empty + form {
+    margin-top: var(--s5);
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s3);
+    max-width: var(--form);
+  }
+
+  .hint {
+    max-width: var(--prose);
+    margin: 0;
+    font-size: var(--t-small);
+    color: var(--ink-dim);
+  }
+
+  .solo > .hint,
+  .unit-body > .hint {
+    margin-top: var(--s3);
+  }
+
+  .empty {
+    margin: 0;
+    color: var(--ink-dim);
+  }
+
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .state::before {
+    content: "";
+    flex: none;
+    width: var(--s2);
+    height: var(--s2);
+    border: 1px solid var(--ink-dim);
+    border-radius: 50%;
+  }
+
+  .state.ok::before {
+    background: var(--ok);
+    border-color: var(--ok);
+  }
+
+  .state.warn::before {
+    background: var(--warn);
+    border-color: var(--warn);
+  }
+
+  .state.err::before {
+    background: var(--err);
+    border-color: var(--err);
+  }
+
+  @media (max-width: 45rem) {
+    .unit {
+      margin: 0 var(--s4) var(--s4);
+    }
+  }
+}
+
+
+/* ======================================================================
+ * help (page.html)
+ *
+ * A "?" beside a title or a label, and the explanation it opens.
+ */
+
+@layer blocks {
+  /* help: a "?" beside a heading, and the explanation it opens over the
+   * page. The explanation is a popover, so the browser closes it on Escape
+   * and on a press anywhere else. Where the browser can place one thing by
+   * another it opens beside its button, and otherwise near the top. */
+  .help {
+    display: inline-flex;
+    align-self: center;
+    /* The button is taller than the heading's line, which it must not grow. */
+    margin-block: calc((1lh - var(--mark)) / 2);
+  }
+
+  .help > button {
+    display: inline-grid;
+    place-items: center;
+    inline-size: var(--mark);
+    block-size: var(--mark);
+    padding: 0;
+    background: none;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--pill);
+    color: var(--ink-dim);
+    font: 600 var(--t-small) / 1 var(--sans);
+    cursor: pointer;
+  }
+
+  /* Hover opens the explanation after a short pause, so passing over a "?"
+   * does not flash it. */
+  .help > button {
+    interest-delay-start: 0.3s;
+  }
+
+  .help > button:hover,
+  .help > button:focus-visible,
+  .help:has(:popover-open) > button {
+    background: var(--surface-high);
+    border-color: var(--ink-dim);
+    color: var(--ink);
+  }
+
+  .help > [popover] {
+    inline-size: min(var(--dialog), calc(100vw - var(--s6)));
+    max-block-size: calc(100dvh - var(--s6));
+    margin-block: var(--drop) auto;
+    padding: var(--s3) var(--s4);
+    overflow: auto;
+    background: var(--surface-raised);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--lift) var(--shadow);
+    font-size: var(--t-body);
+    font-weight: 400;
+  }
+
+  .help > [popover] {
+    /* What sits beside a title must not dress the explanation as one. */
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-transform: none;
+    white-space: normal;
+    text-align: start;
+  }
+
+  /* A browser without popovers shows none of them rather than all. */
+  @supports not selector(:popover-open) {
+    .help > [popover] {
+      display: none;
+    }
+  }
+
+  @supports (position-area: block-end) and (anchor-scope: --help) {
+    .help {
+      anchor-scope: --help;
+    }
+
+    .help > button {
+      anchor-name: --help;
+    }
+
+    .help > [popover] {
+      position-anchor: --help;
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+      inset: auto;
+      margin-block: var(--s1);
+      /* Kept off the edge of a narrow screen, where it is moved to fit. */
+      margin-inline: 0 var(--s3);
+    }
+  }
+
+  /* titled: a title and the "?" that explains it; field-head: a field's
+   * label and its "?". One row each. */
+  .titled,
+  .field-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .titled > :is(h1, h2, h3) {
+    margin: 0;
+  }
+}
+
+
+/* ======================================================================
+ * field and friends (form.html)
+ *
+ * A labeled control, sets of choices, buttons.
+ */
+
+@layer blocks {
+  .field {
+    display: grid;
+    gap: var(--s1);
+    width: 100%;
+  }
+
+  .field label {
+    font-weight: 600;
+  }
+
+  .button {
+    display: inline-block;
+    padding: var(--s2) var(--s4);
+    background: var(--link);
+    color: var(--action-ink);
+    border: 1px solid var(--link);
+    border-radius: var(--radius);
+    font-weight: 600;
+    line-height: 1.25;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .button:hover {
+    background: color-mix(in oklab, var(--link), var(--ink) 18%);
+    border-color: color-mix(in oklab, var(--link), var(--ink) 18%);
+  }
+
+  .button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .link {
+    padding: 0;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .button {
+      transition: background-color var(--quick), border-color var(--quick);
+    }
+  }
+}
+
+
+/* ======================================================================
+ * data (data.html)
+ *
+ * Tables, facts.
+ */
+
+@layer blocks {
+  .data {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .data th,
+  .data td {
+    padding: var(--s2) var(--s4) var(--s2) 0;
+    font-weight: 400;
+    text-align: left;
+    vertical-align: baseline;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .data th:last-child,
+  .data td:last-child {
+    padding-right: 0;
+  }
+
+  .data thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-raised);
+    font-size: var(--t-small);
+    color: var(--ink-dim);
+    border-bottom-color: var(--line);
+  }
+
+  .data tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .data .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  /* A link that names a row stands alone, not in a sentence, so it is a target
+     of its own: at least 24px each way, even for a name of two letters. */
+  .data tbody th[scope="row"] a {
+    display: inline-block;
+    min-inline-size: 24px;
+    min-block-size: 24px;
+  }
+
+  /* The heading of a group of rows, in a table that is shown in groups. */
+  .data th[scope="rowgroup"] {
+    padding-top: var(--s4);
+    font-weight: 600;
+    color: var(--ink-dim);
+  }
+
+  .data tbody:first-of-type th[scope="rowgroup"] {
+    padding-top: var(--s2);
+  }
+
+  .data tbody + tbody tr:first-child > * {
+    border-top: 0;
+  }
+
+  /* Narrow units: a table marked .collapse turns each row into a labeled block
+   * when its unit is too narrow for columns. Each cell names its column in
+   * data-label. */
+  @container (max-width: 34rem) {
+    .data.collapse thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .data.collapse tr {
+      display: block;
+      padding: var(--s2) 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .data.collapse tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    .data.collapse tbody th,
+    .data.collapse td {
+      display: flex;
+      gap: var(--s3);
+      padding: 0;
+      border: 0;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    /* A long unbroken value (a fingerprint, a public key) wraps inside its
+     * row instead of widening the page. */
+    .data.collapse tbody th > *,
+    .data.collapse td > * {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .data.collapse tbody th[data-label]::before,
+    .data.collapse td[data-label]::before {
+      content: attr(data-label);
+      flex: none;
+      width: var(--label);
+      color: var(--ink-dim);
+    }
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--s1) var(--s5);
+    margin: 0;
+  }
+
+  .facts dt {
+    color: var(--ink-dim);
+  }
+
+  .facts dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+}

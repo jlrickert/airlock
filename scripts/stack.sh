@@ -3,6 +3,7 @@
 # Keys, the vault key and tokens live in .dev/ (gitignored).
 #
 # AIRLOCK_STACK_PROJECT (default airlock-dev), AIRLOCK_STACK_PORT (8443),
+# AIRLOCK_STACK_WEB_PORT (8445)
 # and AIRLOCK_STACK_DIR (.dev) select another stack; the integration tests use
 # them to run beside the dev stack.
 set -eu
@@ -10,6 +11,7 @@ unset CDPATH
 cd "$(dirname "$0")/.."
 project="${AIRLOCK_STACK_PROJECT:-airlock-dev}"
 export AIRLOCK_STACK_PORT="${AIRLOCK_STACK_PORT:-8443}"
+export AIRLOCK_STACK_WEB_PORT="${AIRLOCK_STACK_WEB_PORT:-8445}"
 export AIRLOCK_STACK_DIR="${AIRLOCK_STACK_DIR:-./.dev}"
 dir="$AIRLOCK_STACK_DIR"
 compose() { scripts/engine.sh compose -p "$project" "$@"; }
@@ -69,6 +71,16 @@ owner_token() {
   mv "$dir/owner.token.new" "$dir/owner.token"
 }
 
+# owner_password sets a generated GUI password the first time, and again
+# after a reset. It is kept in .dev/owner.password.
+owner_password() {
+  [ -s "$dir/owner.password" ] && return
+  umask 077
+  openssl rand -base64 18 > "$dir/owner.password.new"
+  compose exec -T gateway airlockd owner set-password --password-stdin < "$dir/owner.password.new" >/dev/null
+  mv "$dir/owner.password.new" "$dir/owner.password"
+}
+
 case "${1:-}" in
   up)
     keys
@@ -78,10 +90,12 @@ case "${1:-}" in
     wait_healthy
     wait_targets
     owner_token
+    owner_password
     cat <<MSG
 
 airlock dev stack is up.
   gateway   $url   (MCP: $url/mcp)
+  web GUI   http://localhost:$AIRLOCK_STACK_WEB_PORT   (password in $dir/owner.password)
   targets   web-1, web-2 (only reachable inside the stack)
 
 Next:
@@ -94,7 +108,7 @@ MSG
   down) compose --profile tools down ;;
   reset)
     compose --profile tools down -v
-    rm -f "$dir/owner.token" "$dir/agent.token"
+    rm -f "$dir/owner.token" "$dir/agent.token" "$dir/owner.password"
     echo "stack removed with its data and the shells' Claude sign-ins; keys in .dev/ kept. Start again with: mise run stack"
     ;;
   logs) compose logs -f ;;

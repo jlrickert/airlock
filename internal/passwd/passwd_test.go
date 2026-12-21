@@ -2,9 +2,40 @@ package passwd
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
+
+// fast keeps tests quick; the format is the same.
+var fast = Params{Memory: 64, Time: 1, Threads: 1}
+
+func TestHashVerify(t *testing.T) {
+	h, err := Hash("correct horse battery", fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(h, "$argon2id$v=19$m=64,t=1,p=1$") {
+		t.Fatalf("hash %s", h)
+	}
+	if ok, stale := Verify(h, "correct horse battery", fast); !ok || stale {
+		t.Fatalf("verify ok=%v stale=%v", ok, stale)
+	}
+	if ok, stale := Verify(h, "correct horse battery", Default); !ok || !stale {
+		t.Fatalf("other params: ok=%v stale=%v", ok, stale)
+	}
+	if ok, _ := Verify(h, "wrong horse battery", fast); ok {
+		t.Fatal("wrong password accepted")
+	}
+	for _, bad := range []string{"", "$argon2id$v=19$m=999999999,t=1,p=1$c2FsdA$a2V5", "$bcrypt$x$y$z$w", strings.Replace(h, "t=1", "t=99", 1)} {
+		if ok, _ := Verify(bad, "correct horse battery", fast); ok {
+			t.Fatalf("malformed hash %q accepted", bad)
+		}
+	}
+	if Check("short") == nil || Check(strings.Repeat("x", 300)) == nil || Check("long enough pw") != nil {
+		t.Fatal("password rules")
+	}
+}
 
 func TestLimiter(t *testing.T) {
 	now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)

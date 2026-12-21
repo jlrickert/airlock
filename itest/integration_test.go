@@ -32,6 +32,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("full output and paging", testFullOutput)
 	t.Run("connection secrets reach scripts and never the agent", testSecrets)
 	t.Run("agent sees no connection details", testNoLeaks)
+	t.Run("web GUI sign-in", testWebSignIn)
 	t.Run("footprint", func(t *testing.T) { testFootprint(t, before) })
 }
 

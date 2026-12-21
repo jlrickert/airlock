@@ -1,0 +1,10 @@
+// After htmx swaps a page into the main region, moves the keyboard's focus
+// there, as a full page load would move it to the top of the page. A page
+// that asks for the focus itself, with autofocus, keeps it.
+document.addEventListener("htmx:after:settle", ({ target }) => {
+  const main = document.getElementById("main");
+  if (target !== main || main.querySelector("[autofocus]")) {
+    return;
+  }
+  main.focus({ preventScroll: true });
+});

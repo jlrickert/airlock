@@ -98,4 +98,8 @@ func TestCheckCerts(t *testing.T) {
 	if len(out) != 1 || !strings.Contains(out[0], "tls certificate: airlock.example.com, expires ") {
 		t.Fatalf("out = %q", out)
 	}
+	cfg.Web = &Web{TLS: &TLS{Cert: filepath.Join(dir, "nope.pem"), Key: filepath.Join(dir, "nope.key")}}
+	if _, err := cfg.checkCerts(); err == nil || !strings.HasPrefix(err.Error(), "web.tls: ") {
+		t.Fatalf("err = %v", err)
+	}
 }

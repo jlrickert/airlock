@@ -24,6 +24,7 @@ import (
 	"github.com/jlrickert/airlock/internal/transport"
 	"github.com/jlrickert/airlock/internal/transport/sshtransport"
 	"github.com/jlrickert/airlock/internal/vault"
+	"github.com/jlrickert/airlock/internal/web"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
@@ -34,6 +35,8 @@ type Options struct {
 	Stderr io.Writer
 	// Ready, if set, receives the bound address once listening.
 	Ready func(addr string)
+	// WebReady, if set, receives the GUI's bound address once listening.
+	WebReady func(addr string)
 	// Transport reaches servers; nil is SSH. FetchHostKey reads a
 	// server's host key for pinning; nil reads it over SSH.
 	Transport    transport.Transport
@@ -63,18 +66,20 @@ type airlockd struct {
 	opts Options
 	log  *slog.Logger
 
-	auditF  *auditFile
-	certs   []*certFiles
-	apiCert *certFiles
-	ring    *audit.Ring
+	auditF           *auditFile
+	certs            []*certFiles
+	apiCert, webCert *certFiles
+	ring             *audit.Ring
 
 	st        *store.Store
 	vs        *vault.State
 	authority *access.Authority
 	gw        *gateway.Gateway
 	own       *owner.Service
-	// api serves /api/v1 and /mcp.
+	// api serves /api/v1 and /mcp; gui is nil
+	// when the web GUI is off.
 	api http.Handler
+	gui *web.Server
 
 	// closers run in reverse when airlockd stops.
 	closers []func()
@@ -113,6 +118,13 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			return d, err
 		}
 		d.apiCert, d.certs = c, append(d.certs, c)
+	}
+	if cfg.Web != nil && cfg.Web.TLS != nil {
+		c, err := loadCert(cfg.Web.TLS)
+		if err != nil {
+			return d, fmt.Errorf("web: %w", err)
+		}
+		d.webCert, d.certs = c, append(d.certs, c)
 	}
 	// The ring keeps recent records for airlock audit tail.
 	d.ring = audit.NewRing(2000)
@@ -196,6 +208,15 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	})
 	d.api = mux
 
+	if cfg.Web != nil {
+		if d.gui, err = web.New(web.Config{
+			Owner: d.own, Log: log, BaseURL: cfg.Web.BaseURL,
+			AllowedCIDRs: prefixes(cfg.Web.AllowedCIDRs), TrustedProxies: prefixes(cfg.Web.TrustedProxies),
+			Version: opts.Version,
+		}); err != nil {
+			return d, fmt.Errorf("web: %w", err)
+		}
+	}
 	return d, nil
 }
 
@@ -209,13 +230,13 @@ func (d *airlockd) close() {
 	d.closers = nil
 }
 
-// listeners is what run listens on.
+// listeners is what run listens on; each is nil when its part is off.
 type listeners struct {
-	api, admin net.Listener
+	api, admin, web net.Listener
 }
 
 func (l *listeners) close() {
-	for _, ln := range []net.Listener{l.api, l.admin} {
+	for _, ln := range []net.Listener{l.api, l.admin, l.web} {
 		if ln != nil {
 			_ = ln.Close()
 		}
@@ -240,6 +261,11 @@ func (d *airlockd) listen(ctx context.Context) (*listeners, error) {
 	}
 	if l.admin, err = listenAdmin(cfg.SocketPath()); err != nil {
 		return fail("", err)
+	}
+	if d.gui != nil {
+		if l.web, err = lc.Listen(ctx, "tcp", cfg.Web.Listen); err != nil {
+			return fail("web", err)
+		}
 	}
 	return &l, nil
 }
@@ -283,6 +309,13 @@ func (d *airlockd) run(ctx context.Context) error {
 		srv.TLSConfig = d.apiCert.tlsConfig()
 	}
 	admSrv := &http.Server{Handler: adminHandler(admin{st: d.st, vs: d.vs, own: d.own, log: log}), ReadHeaderTimeout: 10 * time.Second}
+	var webSrv *http.Server
+	if d.gui != nil {
+		webSrv = httpServer(d.gui.Handler(), 30*time.Second, 64<<10)
+		if d.webCert != nil {
+			webSrv.TLSConfig = d.webCert.tlsConfig()
+		}
+	}
 
 	// One slot per server that can fail, so none blocks after the first.
 	errc := make(chan error, 4)
@@ -299,6 +332,13 @@ func (d *airlockd) run(ctx context.Context) error {
 	if opts.Ready != nil {
 		opts.Ready(l.api.Addr().String())
 	}
+	if webSrv != nil {
+		go serve(webSrv, l.web, cfg.Web.TLS != nil)
+		log.Info("web GUI listening", "addr", l.web.Addr().String(), "base_url", cfg.Web.BaseURL, "tls", cfg.Web.TLS != nil)
+		if opts.WebReady != nil {
+			opts.WebReady(l.web.Addr().String())
+		}
+	}
 	notifySystemd("READY=1")
 
 	select {
@@ -311,7 +351,7 @@ func (d *airlockd) run(ctx context.Context) error {
 	notifySystemd("STOPPING=1")
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, s := range []*http.Server{srv, admSrv} {
+	for _, s := range []*http.Server{srv, admSrv, webSrv} {
 		if s != nil {
 			_ = s.Shutdown(sctx)
 		}

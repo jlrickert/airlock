@@ -79,8 +79,8 @@ There are two kinds of credentials, and they must never mix:
 
 | | Agent token (`alk_…`) | Owner credentials |
 |---|---|---|
-| What it is | `airlock token create` | `airlockd owner token` (`alo_…`) |
-| What it reaches | `/mcp`, limited to the token's connections and tools | `/api`: scripts, connections, credentials, tokens, vault |
+| What it is | `airlock token create` | GUI sign-in, `airlockd owner token` (`alo_…`) |
+| What it reaches | `/mcp`, limited to the token's connections and tools | `/api` and the GUI: scripts, connections, credentials, tokens, vault |
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
 Anything running as the same OS user as an agent can read what that user can.
@@ -112,7 +112,7 @@ the gateway's certificate and key as `cert.pem` and `key.pem` beside it:
 sudo useradd --system --home-dir /var/lib/airlock --shell /usr/sbin/nologin airlock
 sudo install -m 755 airlockd /usr/local/bin/
 sudo install -d -m 755 /etc/airlock
-sudo install -m 644 deploy/airlockd.json /etc/airlock/   # edit api with its tls
+sudo install -m 644 deploy/airlockd.json /etc/airlock/   # edit api and web, each with its tls
 sudo install -d -m 750 -g airlock /etc/airlock/tls
 sudo install -m 644 cert.pem /etc/airlock/tls/            # your certificate chain
 sudo install -m 640 -g airlock key.pem /etc/airlock/tls/  # its key, readable by airlock
@@ -152,6 +152,7 @@ a new secret.
 | `audit_log` | File for JSON audit records; stderr if empty. |
 | `log_level` | `debug`, `info`, `warn` or `error`. |
 | `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); and `session_timeout`, after which an idle MCP session is closed (1h). |
+| `web` | The optional web GUI; see below. Without it the GUI is off. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
@@ -160,6 +161,43 @@ Durations are Go durations such as `90s` or `1h30m`, or whole days such as
 `30d`. Sizes are bytes, or a number with `KiB`, `MiB` or `GiB`.
 
 `airlockd config check` validates a file.
+
+### Web GUI
+
+The GUI has its own listener, so it can sit on another address or network
+than `/mcp`:
+
+```json
+"web": {
+  "listen": "0.0.0.0:8444",
+  "base_url": "https://airlock.example.com:8444",
+  "tls": {"cert": "/etc/airlock/tls.crt", "key": "/etc/airlock/tls.key"},
+  "allowed_cidrs": ["10.0.0.0/8"],
+  "trusted_proxies": []
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `listen` | Address of the GUI. Without `tls` it must be loopback unless `allow_plain_http` is set (behind a TLS-terminating proxy). |
+| `base_url` | Where browsers reach the GUI. Only changes from this origin are accepted, and with `https` the session cookie is `Secure` and `__Host-` prefixed. It must be `https` unless the host is `localhost`. |
+| `allowed_cidrs` | Client addresses allowed to reach the GUI; empty allows any. |
+| `trusted_proxies` | Proxies whose `X-Forwarded-For` names the client, for `allowed_cidrs` and sign-in throttling. |
+
+Set the owner's password on the gateway, then sign in at `base_url`:
+
+```sh
+sudo -u airlock airlockd owner set-password --config /etc/airlock/airlockd.json
+```
+
+Passwords are hashed with argon2id. Five wrong passwords from one
+address within ten minutes hold that address back. A session ends after two
+idle hours, twelve hours after sign-in, on sign-out, and whenever the password
+is set again.
+
+Pages carry a strict Content-Security-Policy (only the GUI's own scripts and
+styles, nothing inline, no framing), refuse cross-site requests, and check a
+CSRF token on every change.
 
 ### Hardening
 
@@ -489,16 +527,16 @@ When a server rejects airlock's login, the connection is blocked for
 ### Audit
 
 Everything airlockd does for someone writes one JSON record to `audit_log`:
-tool calls, and
-every owner change, whether it came from the API, or the admin
+tool calls, sign-ins, and
+every owner change, whether it came from the API, the web GUI or the admin
 socket. A record's `msg` is its type (`tool_call`,
-`connection_update`, `token_revoke`, …), and every record uses
+`connection_update`, `token_revoke`, `web_signin`, …), and every record uses
 the same keys:
 
 | Key | Meaning |
 | --- | --- |
 | `actor`, `actor_kind` | Who did it (a token name, or `owner`) and what they are. |
-| `via`, `addr` | How they came in (`mcp`, `api`, `admin`) and from where. |
+| `via`, `addr` | How they came in (`mcp`, `api`, `web`, `admin`) and from where. |
 | `target` | The connection it happened on. |
 | `subject` | What was acted on when that is not the connection: a script, token, secret, switch. |
 | `tool` | The tool called. |
@@ -585,10 +623,12 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 | Service | Where | Notes |
 |---|---|---|
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
+| web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
 | web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`). |
 
-Keys, the vault key and tokens are generated into `.dev/`
-(gitignored) on the first `mise run stack`. To point Claude Code at the stack after seeding:
+Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
+(gitignored) on the first `mise run stack`. Open the GUI at `localhost`, not
+`127.0.0.1`: it accepts only its `base_url` origin. To point Claude Code at the stack after seeding:
 
 ```sh
 claude mcp add --transport http airlock-dev http://127.0.0.1:8443/mcp \
@@ -617,11 +657,12 @@ mise run itest         # builds, then runs ./itest against its own stack
 ```
 
 The tests start a separate stack (project `airlock-itest` on
-`127.0.0.1:18443`, state in `.itest/`), so the dev stack keeps running. They
+`127.0.0.1:18443` and `18444`, state in `.itest/`), so the dev stack keeps running. They
 cover tools end to end (all three runner modes, password logins, fan-out, built-ins),
 big output (`read_output` pages and the resource compared by SHA-256, another token refused) and `find`/`grep` paging,
 live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
+GUI sign-in and sign-out,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one, nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

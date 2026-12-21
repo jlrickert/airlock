@@ -1,0 +1,12 @@
+{{define "content"}}
+{{- if .SignedIn}}
+{{- template "pagehead" (pagehead . .Title)}}
+<p><a href="/">Go to the overview</a></p>
+{{- else}}
+<main class="solo" id="main" tabindex="-1">
+  <h1>{{.Title}}</h1>
+  {{- template "flashes" .}}
+  <p><a href="/login">Sign in</a></p>
+</main>
+{{- end}}
+{{end}}

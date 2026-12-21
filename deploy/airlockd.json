@@ -6,6 +6,12 @@
     "listen": "0.0.0.0:8443",
     "tls": {"cert": "/etc/airlock/tls/cert.pem", "key": "/etc/airlock/tls/key.pem"}
   },
+  "web": {
+    "listen": "0.0.0.0:8444",
+    "base_url": "https://airlock.example.com:8444",
+    "tls": {"cert": "/etc/airlock/tls/cert.pem", "key": "/etc/airlock/tls/key.pem"},
+    "allowed_cidrs": ["10.0.0.0/8"]
+  },
   "tools": {"per_connection": 4, "total": 32},
   "servers": {"breaker_for": "1h"}
 }

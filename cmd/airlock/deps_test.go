@@ -22,6 +22,7 @@ func TestClientDependencies(t *testing.T) {
 		"owner",
 		"runner",
 		"transport",
+		"web",
 	}
 	for _, dep := range strings.Fields(string(out)) {
 		for _, s := range server {
