@@ -28,6 +28,9 @@
   <dt><a href="/connections">Connections</a></dt><dd>{{.Connections}}</dd>
   <dt><a href="/credentials">Credentials</a></dt><dd>{{.Credentials}}</dd>
   <dt><a href="/tokens">Tokens</a></dt><dd>{{.Tokens}}</dd>
+  {{- if .Tunnels}}
+  <dt><a href="/tunnels">Open tunnels</a></dt><dd>{{.OpenTunnels}}</dd>
+  {{- end}}
 </dl>
 {{end}}
 

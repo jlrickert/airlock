@@ -47,6 +47,12 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"ssh-keys-off":         "Registered keys can no longer log in to the SSH endpoint. Their open sessions end within a few seconds.",
 	"ssh-key-removed":      "SSH key removed. Its open tunnels close within a few seconds.",
 	"approval-off":         "CLI changes no longer wait for your passkey.",
+	"tunnel-ended":         "Tunnel ended. Its client sees the connection close.",
+	"tunnel-gone":          "That tunnel had already closed.",
+	"grant-revoked":        "Grant revoked. Tunnels opened with it close within a few seconds.",
+	"grant-gone":           "That grant had already ended.",
+	"ssh-session-ended":    "SSH session ended, with everything open on it.",
+	"ssh-session-gone":     "That SSH session had already ended.",
 	"script-rolled-back":   "Done. That version is live now.",
 	"script-deleted":       "Script deleted.",
 }

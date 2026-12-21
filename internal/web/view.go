@@ -60,6 +60,7 @@ var nav = []navItem{
 	{Title: "Connections", URL: "/connections"},
 	{Title: "Credentials", URL: "/credentials"},
 	{Title: "Tokens", URL: "/tokens"},
+	{Title: "Tunnels", URL: "/tunnels"},
 	{Title: "Audit", URL: "/audit"},
 	{Title: "Vault", URL: "/vault"},
 	{Title: "Security", URL: "/security"},
@@ -75,6 +76,9 @@ func (s *Server) newView(r *http.Request, title, path string) view {
 		v.SignedIn, v.CSRF = true, ws.CSRF
 		v.Nav = make([]navItem, 0, len(nav)+1)
 		for _, n := range nav {
+			if n.URL == "/tunnels" && s.cfg.Owner.Tunnels == nil {
+				continue
+			}
 			n.Current = n.URL == path
 			v.Nav = append(v.Nav, n)
 			if n.URL == "/" && s.cfg.Approvals != nil {
@@ -154,6 +158,13 @@ func (s *Server) renderFragment(w http.ResponseWriter, page, name string, data a
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	_, _ = w.Write(buf.Bytes())
+}
+
+// csrfOf is the CSRF token of the request's session, for data that is also
+// rendered as a fragment, without the page's view.
+func csrfOf(r *http.Request) string {
+	ws, _ := sessionFrom(r.Context())
+	return ws.CSRF
 }
 
 // show writes the page called name, titled title, under the rail entry

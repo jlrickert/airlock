@@ -1,0 +1,124 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Tunnels" (help "Who is connected to servers' services and loopback ports: direct, with no local listener, or forwarded from a local port; and who is logged in to the SSH endpoint. The lists refresh every few seconds."))}}
+{{- if eq $d.Tab "about"}}
+{{- template "tabs" (tabbar "Tunnels" $d.Tabs)}}
+{{- template "section" (section "words" "What the words mean" "tunnel-words" nil)}}
+{{- else}}
+<div id="tunnel-lists" hx-get="/tunnels/lists?tab={{$d.Tab}}" hx-trigger="poll" hx-swap="innerHTML" data-poll="3000">
+  {{- template "lists" $d}}
+</div>
+{{- end}}
+{{end}}
+
+{{define "tunnel-words"}}
+<dl class="facts">
+  <dt>Way in</dt><dd>How a client reaches airlock: the <strong>SSH endpoint</strong> (one address for every connection; Navicat, DBeaver, <code>ssh</code>, siphon) or <strong>HTTPS</strong> (<code>airlock tunnel open</code>).</dd>
+  <dt>Entry</dt><dd>Where the client hands over its bytes, and so which tab a tunnel is on: <strong>direct</strong>, with no listener (a program holding the stream itself, as <code>ssh -W</code>, siphon and <code>airlock tunnel open --stdio</code> do), or a <strong>local port</strong> on its own machine, which is forwarded (<code>ssh -L</code>, a database client's SSH tab, <code>airlock tunnel open</code> with a port). <code>airlock tunnel open</code> says which. An SSH client does not, so airlock goes by the origin port the client sends with each forward: none (0), or the 65535 OpenSSH sends for <code>ssh -W</code>, is direct; any other is a local port. Either way it is the client's word, only shown.</dd>
+  <dt>Exit</dt><dd>Where the bytes come out on the server: one of the connection's services (a port, a socket or a script) or a listed loopback port. Never anywhere else.</dd>
+  <dt>Lanes</dt><dd>How many SSH channels carry a tunnel from airlock to the server. One channel moves at most 2 MiB per round trip, so a far server is slow over one; where the connection has a runner, a port or socket tunnel uses several (<code>tunnels.lanes</code> in airlockd's config) and the runner joins them on the server.</dd>
+</dl>
+{{end}}
+
+{{/* lists: the tab bar and the tab shown, re-rendered on each refresh. */}}
+{{define "lists"}}
+{{- template "tabs" (tabbar "Tunnels" .Tabs)}}
+{{- if eq .Tab "ssh"}}
+{{- template "section" (section "ssh" "SSH endpoint" "tunnel-ssh" . stackwide (count (len .Logins)))}}
+{{- else if eq .Tab "direct"}}
+{{- template "section" (section "direct" "Direct tunnels" "tunnel-groups" . stackwide
+  (help "No listener on the client's machine: a program holds the stream itself, as `ssh -W`, siphon and `airlock tunnel open --stdio` do."))}}
+{{- else}}
+{{- template "section" (section "forwarded" "Forwarded tunnels" "tunnel-groups" . stackwide
+  (help "From a local port on the client's machine: `ssh -L`, a database client's SSH tab, `airlock tunnel open` with a port. A tunnel whose client did not say how it takes the bytes in is here too."))}}
+{{- end}}
+{{end}}
+
+{{define "tunnel-ssh"}}
+{{- with .Endpoint}}
+<dl class="facts">
+  <dt>Address</dt><dd><code>{{.Host}}</code> port <code>{{.Port}}</code>{{if not .HostKnown}} <small>(GATEWAY is this server's name as clients reach it; set <code>api.public_url</code> in airlockd.json to show it)</small>{{end}}</dd>
+  <dt>State</dt><dd>{{if .Off}}<span class="state warn">off</span>{{else}}<span class="state ok">on</span>, accepts {{.Accepts}}{{end}} · <a href="/security/ssh">Security → SSH access</a></dd>
+  <dt>Host key</dt><dd><code>{{.Fingerprint}}</code></dd>
+  <dt>Connect with</dt><dd>user = the connection's name, destination = <code>localhost:PORT</code> or <code>SERVICE:1</code><br>
+    <code>ssh -N -L 15432:localhost:5432 -p {{.Port}} CONNECTION@{{.Host}}</code><br>
+    <small>In a database client's SSH tab: host <code>{{.Host}}</code>, port <code>{{.Port}}</code>, user <code>CONNECTION</code>; the database host is then <code>localhost</code> or a service name. The port is <code>ssh_endpoint.listen</code> in airlockd.json; changing it needs a restart.</small></dd>
+</dl>
+{{- else}}
+<p>The SSH endpoint is not configured, so tunnels come in only through <code>airlock tunnel open</code>. To give SSH clients one address for every connection, add to airlockd.json and restart:</p>
+<pre class="code"><code>"ssh_endpoint": {"listen": "0.0.0.0:2222", "allowed_cidrs": ["192.0.2.0/24"]}</code></pre>
+{{- end}}
+{{- template "table" (table "login-row" .Logins (cols "Login" "Connection" "From" "For" "Direct:num" "Forwarded:num" "") (ctx .)
+  (optIf .Endpoint (empty "Nobody is logged in to the SSH endpoint.")))}}
+{{end}}
+
+{{define "login-row"}}
+{{- $d := .Ctx}}
+{{- with .It}}
+<tr{{with .ID}} id="{{.}}"{{end}}>
+  <th scope="row" data-label="Login"><code>{{.Name}}</code> <small>{{.Kind}}</small>{{with .Client}} <small>{{.}}</small>{{end}}</th>
+  <td data-label="Connection"><a href="/connections/{{.Connection}}"><code>{{.Connection}}</code></a></td>
+  <td data-label="From">{{with .Addr}}<code>{{.}}</code>{{end}}</td>
+  <td data-label="For">{{.Age}}</td>
+  <td data-label="Direct" class="num">{{if .Direct}}<a href="/tunnels">{{.Direct}}</a>{{else}}0{{end}}</td>
+  <td data-label="Forwarded" class="num">{{if .Forwarded}}<a href="/tunnels/forwarded">{{.Forwarded}}</a>{{else}}0{{end}}</td>
+  <td>{{if .ID}}{{template "end-login" (row .Login $d)}}{{end}}</td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{define "tunnel-groups"}}
+{{- $d := .}}
+{{- range .Groups}}
+<article class="session"{{with .LoginID}} id="{{.}}"{{else}}{{with .GrantID}} id="{{.}}"{{end}}{{end}}>
+  <header class="session-head">
+    <h3><code>{{.Name}}</code> <small>{{.Kind}}</small> → <a href="/connections/{{.Connection}}"><code>{{.Connection}}</code></a>{{if eq .Via "api"}} {{template "dest" .Dest}}{{end}}</h3>
+    <p class="session-facts">{{if eq .Via "ssh"}}SSH endpoint{{else}}<code>airlock tunnel open</code>{{end}} · {{with .Addr}}from <code>{{.}}</code> · {{end}}{{with .Client}}client <code>{{.}}</code> · {{end}}entry: {{.Entry}} · since {{.Since}} · {{len .Tunnels}} open</p>
+    {{- if .LoginID}}
+    {{- template "end-login" (row .Login $d)}}
+    {{- else if .GrantID}}
+    <button type="button" class="button quiet danger" commandfor="revoke-{{.GrantID}}" command="show-modal">Revoke</button>
+    {{- template "confirm" (confirm $d.CSRF (print "revoke-" .GrantID) (print "Revoke this command's grant for " .Connection "?") "/tunnels/revoke" "Revoke" danger
+      (hidden "id" .GrantID) (hidden "tab" $d.Tab) (text "Its connections close within a few seconds, and that `airlock tunnel open` can open no more."))}}
+    {{- end}}
+  </header>
+  {{- template "table" (table "tunnel-row" .Tunnels (cols "Exit" "Lanes:num" "Open for:num" "Up:num" "Down:num" "Idle:num" "") (ctx $d) (empty "Waiting, nothing connected right now."))}}
+</article>
+{{- else}}
+{{- template "empty" (print "No " .Tab " tunnel is open.")}}
+{{- end}}
+<p class="hint">Limits: {{.PerConnection}} at once per connection; each connection closes after {{.Idle}} without traffic and {{.Max}} at most.</p>
+{{end}}
+
+{{define "tunnel-row"}}
+{{- $d := .Ctx}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Exit">{{template "dest" .Dest}}</th>
+  <td data-label="Lanes" class="num">{{.Lanes}}</td>
+  <td data-label="Open for" class="num">{{.Age}}</td>
+  <td data-label="Up" class="num">{{.Up}}</td>
+  <td data-label="Down" class="num">{{.Down}}</td>
+  <td data-label="Idle" class="num">{{.Idle}}</td>
+  <td>
+    <button type="button" class="button quiet danger" commandfor="end-{{.ID}}" command="show-modal">End</button>
+    {{- template "confirm" (confirm $d.CSRF (print "end-" .ID) (print "End this connection to " .Connection "?") "/tunnels/end" "End connection" danger
+      (hidden "id" .ID) (hidden "tab" $d.Tab) (text "The connection closes at once; anything it was transferring stops. The credential that opened it can open another."))}}
+  </td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{/* dest: a destView. Where a tunnel or command goes on its connection. */}}
+{{define "dest"}}{{if .Service}}<code>{{.Service}}</code>{{with .Kind}} <small>{{.}}{{if $.Port}} 127.0.0.1:{{$.Port}}{{end}}</small>{{end}}{{else}}<code>127.0.0.1:{{.Port}}</code>{{end}}{{end}}
+
+{{/* end-login: a TableRow of a loginRef and the tunnelsData. Ends an SSH
+     login, with its button. */}}
+{{define "end-login"}}
+{{- $d := .Ctx}}
+{{- with .It}}
+<button type="button" class="button quiet danger" commandfor="end-{{.ID}}" command="show-modal">End session</button>
+{{- template "confirm" (confirm $d.CSRF (print "end-" .ID) (print "End " .Name "'s SSH session on " .Connection "?") "/tunnels/ssh/end" "End session" danger
+  (hidden "id" .ID) (hidden "tab" $d.Tab) (text "The login closes with everything open on it. The same key can log in again; to keep it out, remove it under Security → SSH access."))}}
+{{- end}}
+{{- end}}

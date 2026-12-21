@@ -55,7 +55,7 @@ func sessionID(value string) string {
 // background lists the pages a tab fetches by itself (polls and
 // long-polls). They do not count as use, so a tab left open still lets
 // the session go idle.
-var background = map[string]bool{"/audit/wait": true}
+var background = map[string]bool{"/tunnels/lists": true, "/audit/wait": true}
 
 // loadSession returns the session the request's cookie names, if it is
 // still open. It ends one that has expired and records use at most once a
