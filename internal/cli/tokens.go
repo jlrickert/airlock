@@ -59,7 +59,10 @@ func checkCIDRs(cs []string) error {
 func tokenCmd(a *App) *cobra.Command {
 	c := noun("token", "Agent tokens: what each AI client may see and call")
 	c.Long = "An agent token is what an AI client presents to the gateway; its scope decides what the client may see and call.\n\n" +
-		"On the gateway, as the owner: create, list, show, update, revoke.\n"
+		"On the gateway, as the owner: create, list, show, update, revoke.\n" +
+		"On this machine, where an agent runs: save keeps a token's secret under its name, saved lists what is kept " +
+		"here, forget deletes one. airlock use NAME then points a project at a saved token."
+	c.AddCommand(savedCmds(a)...)
 
 	c.AddCommand(&cobra.Command{
 		Use:   "list",
@@ -120,11 +123,11 @@ func tokenCmd(a *App) *cobra.Command {
 	})
 
 	var conns, tags, denyConns, denyTags, tools, toolTags, denyTools, denyToolTags, cidrs []string
-	var allConns, allTools bool
+	var allConns, allTools, save bool
 	var rate, expires string
 	create := &cobra.Command{
 		Use:   "create NAME",
-		Short: "On the gateway: create an agent token (the secret is printed once)",
+		Short: "On the gateway: create an agent token (the secret is printed once, or kept with --save)",
 		Args:  nameArg(resourceNameRe, "token"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t := store.Token{Name: args[0], Kind: store.TokenAgent,
@@ -146,6 +149,20 @@ func tokenCmd(a *App) *cobra.Command {
 			var out wire.TokenCreated
 			if err := a.call(cmd.Context(), "POST", "/tokens", t, &out); err != nil {
 				return err
+			}
+			if save {
+				// The secret goes into the saved file and is not printed.
+				var sess Session
+				_ = a.readJSON("session.json", &sess)
+				server, err := checkServer(a.serverURL(&sess))
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(a.Err, "created token %s\n", out.Token.Name)
+				if err := a.saveToken(out.Token.Name, SavedToken{Server: server, Token: out.Secret}); err != nil {
+					return fmt.Errorf("the token was created but not saved: %w; revoke it and create it again", err)
+				}
+				return a.show(out.Token, func() {})
 			}
 			if a.jsonOut {
 				return a.printJSON(out)
@@ -169,6 +186,7 @@ func tokenCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&cidrs, "cidr", nil, "client address range allowed to use the token (repeatable)")
 	f.StringVar(&rate, "rate", "", "rate limit, e.g. 60/min")
 	f.StringVar(&expires, "expires", "", "lifetime, e.g. 30d (default never)")
+	f.BoolVar(&save, "save", false, "keep the secret on this machine under the token's name instead of printing it (as airlock token save)")
 	c.AddCommand(create)
 
 	// Each list the token holds, with its --add-X and --remove-X flags.

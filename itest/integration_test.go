@@ -33,8 +33,10 @@ func TestIntegration(t *testing.T) {
 	t.Run("connection secrets reach scripts and never the agent", testSecrets)
 	t.Run("agent sees no connection details", testNoLeaks)
 	t.Run("web GUI sign-in", testWebSignIn)
+	t.Run("mcp headers from a saved token", testMCPHeaders)
 	t.Run("device login approved in the GUI", testDeviceLogin)
 	t.Run("GUI: connection filters", testConnectionFilters)
+	t.Run("a token is saved, used, seen in the GUI and revoked", testTokenUse)
 	t.Run("footprint", func(t *testing.T) { testFootprint(t, before) })
 }
 
@@ -387,6 +389,49 @@ func testFootprint(t *testing.T, before map[string][]string) {
 	cli(t, "connection", "uninstall", "web-1")
 	if got := diff("web-1"); len(got) != 0 {
 		t.Errorf("uninstall left %v in web-1's home", got)
+	}
+}
+
+// testMCPHeaders saves the seeded agent token as a saved token in the client
+// container, gets the header the way Claude Code's headersHelper would
+// (from a nested project folder), and opens an MCP session with it.
+func testMCPHeaders(t *testing.T) {
+	script := `set -eu
+if airlock token save owner --server http://gateway:8443 --token-stdin < /dev-state/owner.token 2>/dev/null; then
+  echo "owner token accepted as a saved token"; exit 1
+fi
+airlock token save itest --server http://gateway:8443 --token-stdin < /dev-state/agent.token
+mkdir -p /tmp/proj/src/pkg
+# airlock use writes both project files; nothing is hand-written.
+cd /tmp/proj
+printf '{"mcpServers":{"other":{"command":"other"}}}' > .mcp.json
+if airlock use nobody 2>/dev/null; then echo "use took an unknown token"; exit 1; fi
+test ! -e .airlock.json
+airlock use itest
+jq -e '.url == "http://gateway:8443/mcp" and .token == "itest"' .airlock.json >/dev/null
+jq -e '.mcpServers.other.command == "other" and .mcpServers.airlock.type == "http"
+  and .mcpServers.airlock.url == "http://gateway:8443/mcp"
+  and .mcpServers.airlock.headersHelper == "airlock mcp headers"' .mcp.json >/dev/null
+cd /tmp/proj/src/pkg
+airlock use --json | jq -e '.active.token == "itest" and .active.source == "/tmp/proj/.airlock.json"' >/dev/null
+# The default token serves folders without a project file.
+(cd /tmp && ! airlock mcp headers >/dev/null 2>&1)
+airlock use itest --global
+(cd /tmp && airlock mcp headers | jq -e 'keys == ["Authorization"]' >/dev/null)
+airlock use --global --unset
+if CLAUDE_CODE_MCP_SERVER_URL=http://elsewhere:8443/mcp airlock mcp headers >/dev/null 2>&1; then
+  echo "token handed out for another server"; exit 1
+fi
+h=$(CLAUDE_CODE_MCP_SERVER_URL=http://gateway:8443/mcp airlock mcp headers)
+airlock token forget itest
+printf '%s' "$h" | jq -e 'keys == ["Authorization"]' >/dev/null
+curl -sf http://gateway:8443/mcp -H "Authorization: $(printf '%s' "$h" | jq -r .Authorization)" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"itest","version":"1"}}}'
+`
+	out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", script)
+	if !strings.Contains(out, `"serverInfo"`) {
+		t.Fatalf("initialize with the helper's header:\n%s", out)
 	}
 }
 

@@ -36,7 +36,7 @@ func NewCommand(a *App) *cobra.Command {
 	root.AddCommand(
 		loginCmd(a), logoutCmd(a), whoamiCmd(a), statusCmd(a), versionCmd(a),
 		scriptCmd(a), builtinCmd(a), tagCmd(a), connectionCmd(a), secretCmd(a), credentialCmd(a),
-		tokenCmd(a), toolCmd(a), vaultCmd(a), auditCmd(a),
+		tokenCmd(a), toolCmd(a), vaultCmd(a), auditCmd(a), useCmd(a), mcpCmd(a),
 		settingsCmd(a),
 	)
 	// A noun alone prints help; unknown subcommands are usage errors.
@@ -98,7 +98,7 @@ func loginCmd(a *App) *cobra.Command {
 			if err := a.writeJSON("session.json", sess); err != nil {
 				return err
 			}
-			// Keep the rest of the settings.
+			// Keep the rest of the settings, such as the default token.
 			var st Settings
 			_ = a.readJSON("config.json", &st)
 			st.Server = server

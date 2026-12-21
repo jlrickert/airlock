@@ -574,13 +574,25 @@ func TestTokenPages(t *testing.T) {
 		t.Fatal("the list shows the secret")
 	}
 
+	// The created page hands over the command to save the token where the
+	// agent runs, with a placeholder until public_url is set.
+	if !strings.Contains(body, "airlock token save agent --server https://GATEWAY --token-stdin") || !strings.Contains(body, "api.public_url") {
+		t.Fatalf("created page:\n%s", body)
+	}
 	// Last use: none since the start, then the time, address and way in.
 	expect(t, page, 200, "Last used", "not since airlockd started")
 	rm.st.NoteTokenUse("agent", "10.0.0.5", "mcp")
 	expect(t, rm.do(req{method: "GET", path: "/tokens"}), 200, "from <code>10.0.0.5</code> (mcp)")
 	one := rm.do(req{method: "GET", path: "/tokens/agent"})
-	expect(t, one, 200, "from <code>10.0.0.5</code> (mcp)")
+	expect(t, one, 200, "from <code>10.0.0.5</code> (mcp)", "airlock token save agent --server https://GATEWAY")
 	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/activity"}), 200, `href="/audit?actor=agent"`)
+	rm.srv.cfg.PublicURL = "https://airlock.example.com:8443"
+	one = rm.do(req{method: "GET", path: "/tokens/agent"})
+	expect(t, one, 200, "airlock token save agent --server https://airlock.example.com:8443 --token-stdin")
+	if strings.Contains(one.Body.String(), "GATEWAY") {
+		t.Fatal("placeholder shown with public_url set")
+	}
+	rm.srv.cfg.PublicURL = ""
 
 	// The audit page filters by who did it.
 	alog := audit.NewLog(rm.ring.Handler(slog.NewTextHandler(io.Discard, nil)))

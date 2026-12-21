@@ -3,6 +3,7 @@
 {{- template "pagehead" (pagehead . $d.Token.Name mono (crumbs (crumb "/tokens" "Tokens")))}}
 <div class="unit-grid">
 {{- template "section" (section "secret" "Copy it now" "token-secret" $d (badge "warn" "shown once") stack)}}
+{{- template "section" (section "save" "Or save it where the agent runs" "token-save" $d stackwide)}}
 </div>
 {{end}}
 
@@ -15,3 +16,10 @@
 <p class="actions"><a class="button" href="/tokens/{{.Token.Name}}">Done</a></p>
 {{end}}
 
+{{define "token-save"}}
+<p>The <code>airlock</code> CLI on that machine can keep the secret under the token's name, so no project file holds it. This gateway decides what the token may do; the machine only keeps a copy of the secret.</p>
+<pre class="code" tabindex="0" aria-label="Commands">airlock token save {{.Token.Name}} --server {{.Help.Gateway}} --token-stdin   # paste the token
+cd your-project
+airlock use {{.Token.Name}}   # writes .airlock.json and the .mcp.json entry</pre>
+<p class="hint">{{if not .Help.Known}}Replace <code>GATEWAY</code> with the address agents reach this gateway at, or set <code>api.public_url</code> in <code>airlockd.json</code> and this page fills it in. {{end}}<code>airlock token saved</code> lists what a machine has saved. Revoking the token here makes every copy useless.</p>
+{{end}}

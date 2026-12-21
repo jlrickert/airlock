@@ -19,7 +19,9 @@ func TestHelpButtons(t *testing.T) {
 	saveTagged(t, h.st, "uptime", "shell", false, "ops")
 	expect(t, h.do(req{method: "GET", path: "/tokens"}), 200,
 		`<div class="titled"><h1>Tokens</h1><span class="help"><button type="button" interestfor="help-page" popovertarget="help-page" popovertargetaction="show" aria-expanded="false" aria-label="About tokens">?</button>`,
-		`<span id="help-page" popover="hint" role="tooltip">`)
+		`<span id="help-page" popover="hint" role="tooltip">`,
+		// backquoted words come out as code
+		`(<code>airlock token save</code>)`)
 	for _, path := range []string{
 		"/", "/connections", "/connections/new", "/credentials", "/credentials/new", "/tokens", "/tokens/new",
 		"/scripts", "/scripts/uptime", "/scripts/uptime/access", "/scripts/uptime/edit", "/security",

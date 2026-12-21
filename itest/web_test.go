@@ -96,6 +96,39 @@ func testConnectionFilters(t *testing.T) {
 	}
 }
 
+// testTokenUse follows one token through both places it lives: created on
+// the gateway and saved in the client in one step, used, seen as used in
+// the GUI, then revoked on the gateway and found refused from the client.
+func testTokenUse(t *testing.T) {
+	out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", `set -eu
+airlock token create seen --connection web-1 --all-tools --save 2>/tmp/create.err
+if grep -q alk_ /tmp/create.err; then echo "the secret was printed"; exit 1; fi
+airlock token saved --check --json | jq -e '.[] | select(.name == "seen") | .check == "ok" and .server == "http://gateway:8443"' >/dev/null
+echo used`)
+	if !strings.Contains(out, "used") {
+		t.Fatalf("create, save and use:\n%s", out)
+	}
+	web := signInWeb(t)
+	status, page := web.send("GET", "/tokens", nil)
+	if status != 200 || !regexp.MustCompile(`(?s)/tokens/seen.*?from <code>[0-9a-f.:]+</code> \(mcp\)`).MatchString(page) {
+		t.Fatalf("tokens list does not show the use: %d\n%.3000s", status, page)
+	}
+	status, page = web.send("GET", "/tokens/seen", nil)
+	if status != 200 || !strings.Contains(page, "airlock token save seen --server http://gateway:8443 --token-stdin") ||
+		!strings.Contains(page, `href="/audit?actor=seen"`) || strings.Contains(page, "GATEWAY") {
+		t.Fatalf("token page: %d\n%.3000s", status, page)
+	}
+	out = compose(t, "run", "--rm", "-T", "client", "sh", "-c", `set -eu
+airlock token revoke seen
+airlock token saved --check --json | jq -e '.[] | select(.name == "seen") | .check == "refused"' >/dev/null
+airlock token forget seen
+! airlock token saved | grep -q seen
+echo gone`)
+	if !strings.Contains(out, "gone") {
+		t.Fatalf("revoke, check and forget:\n%s", out)
+	}
+}
+
 // webClient is a signed-in GUI session over plain HTTP.
 type webClient struct {
 	t      *testing.T

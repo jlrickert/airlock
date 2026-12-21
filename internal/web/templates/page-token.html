@@ -39,6 +39,7 @@
 {{- template "section" (section "about" "Token" "token-about" $d (optIf $d.Expired (badge "err" "expired")))}}
 {{- if eq $t.Kind "agent"}}
 {{- template "section" (section "scope" "What it reaches" "token-scope" $d)}}
+{{- template "section" (section "use" "Where it is used" "token-use" $d stackwide)}}
 {{- else if eq $t.Kind "owner"}}
 <p class="flash warn" role="status">An owner token reaches the whole API. It has no scope to change; revoke it when it is no longer needed.</p>
 {{- end}}
@@ -108,6 +109,14 @@
   {{- with $t.CIDRs}}<dt>Addresses</dt><dd>{{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</dd>{{end}}
 </dl>
 <p class="actions"><a class="button quiet" href="/tokens/{{$t.Name}}/settings">Change</a></p>
+{{end}}
+
+{{define "token-use"}}
+{{- $t := .Token}}
+<p>A machine where an agent runs keeps a copy of the secret under this name. The secret was shown once, when the token was created; with it:</p>
+<pre class="code" tabindex="0" aria-label="Commands">airlock token save {{$t.Name}} --server {{.Help.Gateway}} --token-stdin   # paste the token
+airlock use {{$t.Name}}   # in the project folder</pre>
+<p class="hint">{{if not .Help.Known}}Replace <code>GATEWAY</code> with the address agents reach this gateway at (or set <code>api.public_url</code> in <code>airlockd.json</code>). {{end}}Secret lost? Create a new token with the same scope and revoke this one. <code>airlock token saved --check</code> on that machine says whether its copy still works.</p>
 {{end}}
 
 {{define "token-form"}}
