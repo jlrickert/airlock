@@ -72,7 +72,7 @@ web-1. Compare:
 dev-agent may open the services sql and dump_app on web-1 (airlock target list
 shows the names), not restore_copy or pg.
 
-dev-agent has no shell: agents get shells only from a token
+dev-agent has no shell: agents get shells and run_command only from a token
 made with --shell, and only on connections with allow_shell.
 
 Connect Claude Code (on the host) with the dev agent token:

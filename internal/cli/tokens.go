@@ -192,7 +192,7 @@ func tokenCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&svcs, "service", nil, "connection service the token may open, by name, on its connections that have it (repeatable)")
 	f.StringVar(&rate, "rate", "", "rate limit, e.g. 60/min")
 	f.StringVar(&expires, "expires", "", "lifetime, e.g. 30d (default never)")
-	f.BoolVar(&shell, "shell", false, "allow shells on its connections that allow shells (recorded)")
+	f.BoolVar(&shell, "shell", false, "allow shells and run_command on its connections that allow shells (recorded)")
 	f.BoolVar(&save, "save", false, "keep the secret on this machine under the token's name instead of printing it (as airlock token save)")
 	c.AddCommand(create)
 
@@ -301,7 +301,7 @@ func tokenCmd(a *App) *cobra.Command {
 	uf.StringVar(&uAll, "all-tools", "", "true or false")
 	uf.StringVar(&uRate, "rate", "", "new rate limit, e.g. 60/min, or none")
 	uf.StringVar(&uExpires, "expires", "", "new lifetime from now, e.g. 30d, or never")
-	uf.BoolVar(&uShell, "shell", false, "allow shells (--shell=false turns them off)")
+	uf.BoolVar(&uShell, "shell", false, "allow shells and run_command (--shell=false turns them off)")
 	c.AddCommand(update)
 
 	c.AddCommand(&cobra.Command{

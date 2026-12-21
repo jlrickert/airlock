@@ -27,9 +27,10 @@ import (
 
 // Kinds of session.
 const (
-	KindShell     = "shell"     // interactive login shell
-	KindExec      = "exec"      // one command
-	KindSubsystem = "subsystem" // sftp: metadata and byte counts only
+	KindShell      = "shell"       // interactive login shell
+	KindExec       = "exec"        // one command
+	KindSubsystem  = "subsystem"   // sftp: metadata and byte counts only
+	KindRunCommand = "run_command" // an agent's MCP run_command call
 )
 
 // ErrLimit means a transcript reached its size limit.

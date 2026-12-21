@@ -428,3 +428,37 @@ func (s *syncBuf) Len() int {
 	defer s.mu.Unlock()
 	return s.b.Len()
 }
+
+func TestRunCommand(t *testing.T) {
+	e := setup(t, live.Limits{})
+	conn, _ := e.st.GetConnection("web-1")
+	who := access.Principal{Actor: audit.Actor{Kind: access.KindAgent, Name: "agent"}}
+	res, err := e.svc.RunCommand(context.Background(), who, conn, "uptime", time.Minute, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Exit.Code != 3 || string(res.Stdout) != "ran: uptime\n" || string(res.Stderr) != "warn\n" || res.TimedOut || res.Truncated {
+		t.Fatalf("result %+v", res)
+	}
+	e.mu.Lock()
+	if !e.reqs[0].DropStartup || e.reqs[0].PTY != nil {
+		t.Fatalf("request %+v", e.reqs[0])
+	}
+	e.mu.Unlock()
+	if tr := transcript(t, e.rec, res.Recording); !strings.Contains(tr, `"kind":"run_command"`) {
+		t.Fatalf("transcript:\n%s", tr)
+	}
+
+	res, _ = e.svc.RunCommand(context.Background(), who, conn, "big", time.Minute, 100)
+	if !res.Truncated || len(res.Stdout) != 100 {
+		t.Fatalf("truncation: %+v", res)
+	}
+	res, _ = e.svc.RunCommand(context.Background(), who, conn, "hang", 100*time.Millisecond, 100)
+	if !res.TimedOut || res.Exit.Signal != "TERM" {
+		t.Fatalf("timeout: %+v", res)
+	}
+	noshell, _ := e.st.GetConnection("noshell")
+	if _, err := e.svc.RunCommand(context.Background(), who, noshell, "uptime", time.Minute, 100); !errors.Is(err, shell.ErrNotAllowed) {
+		t.Fatalf("noshell: %v", err)
+	}
+}

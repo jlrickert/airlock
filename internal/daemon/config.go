@@ -47,13 +47,13 @@ type Config struct {
 	Servers Servers `json:"servers"`
 	// Tunnels bounds tunnels to servers' loopback ports.
 	Tunnels Tunnels `json:"tunnels"`
-	// Shells bounds shells. Shells are only ever opened on
+	// Shells bounds shells and run_command. Shells are only ever opened on
 	// connections that allow them.
 	Shells Shells `json:"shells"`
 	// Recordings says where shell recordings go and how long they stay.
 	Recordings Recordings `json:"recordings"`
 	// Outputs bounds output kept for agents to read later (read_output),
-	// when a tool prints more than it may return.
+	// when a tool or run_command prints more than it may return.
 	Outputs Outputs `json:"outputs"`
 }
 
@@ -115,11 +115,12 @@ type Outputs struct {
 }
 
 // Shells bounds shells. Zero fields take the defaults: 4 per connection,
-// 30m idle, 12h at most.
+// 30m idle, 12h at most, and 1MiB of run_command output per stream.
 type Shells struct {
 	PerConnection int           `json:"per_connection,omitempty"`
 	IdleTimeout   spec.Duration `json:"idle_timeout,omitempty"`
 	MaxDuration   spec.Duration `json:"max_duration,omitempty"`
+	MaxOutput     spec.Size     `json:"max_output,omitempty"`
 }
 
 // Recordings places shell recordings. Zero fields take the defaults:
@@ -250,7 +251,7 @@ func (c *Config) check() error {
 	if c.Tunnels.Lanes < 0 || c.Tunnels.Lanes > stripe.MaxLanes {
 		p = append(p, fmt.Sprintf("tunnels.lanes must be between 1 and %d (0 for the default, %d)", stripe.MaxLanes, DefaultTunnelLanes))
 	}
-	if sh := c.Shells; sh.PerConnection < 0 {
+	if sh := c.Shells; sh.PerConnection < 0 || sh.MaxOutput < 0 {
 		p = append(p, "shells limits must not be negative")
 	}
 	if r := c.Recordings; r.MaxSize < 0 {

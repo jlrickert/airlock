@@ -1,7 +1,8 @@
 // Package shell runs shells and commands on a connection's server for the
 // owner and for agent tokens allowed to, records each one (package
 // recording) and audits it. It runs sftp sessions too. The HTTPS endpoint
-// (Handler) uses Service, and so do the SSH endpoint (package sshd).
+// (Handler) uses Service, and so do the SSH endpoint (package sshd) and the
+// run_command MCP tool.
 package shell
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/recording"
 	"github.com/jlrickert/airlock/internal/store"
@@ -36,6 +38,7 @@ const (
 	ReasonShutdown  = live.ReasonShutdown
 	ReasonRevoked   = live.ReasonRevoked
 	ReasonRecording = "recording" // the transcript could not be written, or is full
+	ReasonTimeout   = "timeout"   // run_command's own timeout
 )
 
 // Errors from Start.
@@ -98,13 +101,17 @@ func (s *Service) Limits() live.Limits { return s.cfg.Limits }
 const maxAuditCommand = 4096
 
 // audit records a session opening (or being refused, with err) or
-// closing. mode is the kind of session.
+// closing. mode is the kind of session; run_command's are named for the
+// tool that opened them.
 func (s *Service) audit(typ string, who access.Principal, conn, mode string, err error, extra ...any) {
 	attrs := []any{"mode", mode}
 	if who.Grant != "" {
 		attrs = append(attrs, "grant", who.Grant)
 	}
 	e := audit.Event{Type: typ, Actor: who.Actor, Target: conn, Err: err, Attrs: append(attrs, extra...)}
+	if mode == recording.KindRunCommand {
+		e.Tool = builtin.RunCommand
+	}
 	s.cfg.Audit.Record(e)
 }
 
@@ -267,7 +274,7 @@ func (r recWriter) Write(p []byte) (int, error) {
 }
 
 // Run pipes the session until it ends: in to the server (recorded as
-// input), the server's stdout and stderr to out and
+// input; nil sends nothing), the server's stdout and stderr to out and
 // errOut (recorded as output). Sftp sessions record byte counts only.
 func (ss *Session) Run(in io.Reader, out, errOut io.Writer) Result {
 	record := ss.kind != recording.KindSubsystem
@@ -278,29 +285,33 @@ func (ss *Session) Run(in io.Reader, out, errOut io.Writer) Result {
 	}
 	go ss.watch(deadline, lim.IdleTimeout)
 
-	go func() {
-		buf := make([]byte, 32<<10)
-		for {
-			n, err := in.Read(buf)
-			if n > 0 {
-				ss.touch()
-				ss.up.Add(int64(n))
-				if record {
-					if rerr := ss.rec.Input(buf[:n]); rerr != nil {
-						ss.recordFailed(rerr)
+	if in == nil {
+		_ = ss.ts.Stdin().Close()
+	} else {
+		go func() {
+			buf := make([]byte, 32<<10)
+			for {
+				n, err := in.Read(buf)
+				if n > 0 {
+					ss.touch()
+					ss.up.Add(int64(n))
+					if record {
+						if rerr := ss.rec.Input(buf[:n]); rerr != nil {
+							ss.recordFailed(rerr)
+							return
+						}
+					}
+					if _, werr := ss.ts.Stdin().Write(buf[:n]); werr != nil {
 						return
 					}
 				}
-				if _, werr := ss.ts.Stdin().Write(buf[:n]); werr != nil {
+				if err != nil {
+					_ = ss.ts.Stdin().Close()
 					return
 				}
 			}
-			if err != nil {
-				_ = ss.ts.Stdin().Close()
-				return
-			}
-		}
-	}()
+		}()
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() { _, _ = io.Copy(recWriter{ss, out, record}, ss.ts.Stdout()) })
 	wg.Go(func() { _, _ = io.Copy(recWriter{ss, errOut, record}, ss.ts.Stderr()) })

@@ -242,6 +242,9 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 	if name == builtin.ReadOutput {
 		return g.readOutput(who, tok, raw, reqID, start)
 	}
+	if name == builtin.RunCommand && g.cfg.Shells != nil {
+		return g.runCommand(ctx, who, tok, cat, raw, reqID, start)
+	}
 	e := cat.tools[name]
 	if e == nil {
 		g.audit(who, name, "", reqID, start, errors.New("tool not in catalog"))

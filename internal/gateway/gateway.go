@@ -18,6 +18,7 @@ import (
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/builtin"
+	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -38,6 +39,11 @@ type Config struct {
 	SessionTimeout time.Duration
 	// Access checks the tokens presented at /mcp. Nil makes one.
 	Access *access.Authority
+	// Shells runs run_command; nil never offers it.
+	Shells *shell.Service
+	// CommandOutput bounds run_command's stdout and stderr each. Default
+	// 1MiB.
+	CommandOutput int
 	// Outputs bounds output kept for agents to read later.
 	Outputs OutputsConfig
 	Version string
@@ -95,6 +101,9 @@ func New(cfg Config) *Gateway {
 	}
 	if cfg.Version == "" {
 		cfg.Version = "dev"
+	}
+	if cfg.CommandOutput <= 0 {
+		cfg.CommandOutput = 1 << 20
 	}
 	g := &Gateway{cfg: cfg, slots: newSlots(cfg.Total, cfg.PerConnection), limiter: newLimiter(),
 		outputs: newOutputs(cfg.Outputs), servers: map[string]*tokenServer{}, sessions: map[string]string{}}
@@ -250,6 +259,10 @@ func (g *Gateway) refresh(ts *tokenServer) error {
 		keeps := false
 		for _, e := range cat.tools {
 			keeps = keeps || (!e.builtin && e.def.KeepOutput != spec.KeepNever)
+		}
+		if len(cat.shell) > 0 && g.cfg.Shells != nil {
+			want[builtin.RunCommand] = runCommandTool(cat.shell)
+			keeps = true
 		}
 		if keeps {
 			want[builtin.ReadOutput] = readOutputTool()
