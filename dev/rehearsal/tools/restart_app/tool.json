@@ -1,0 +1,10 @@
+{
+  "name": "restart_app",
+  "type": "shell",
+  "description": "Restart the app (the rehearsal's stand-in: it only says what it did). A dry run says what it would do.",
+  "params": {"type": "object", "additionalProperties": false, "properties": {}},
+  "dry_run": {"args": ["--dry-run"]},
+  "output": {"format": "text", "description": "One line."},
+  "writes": true,
+  "timeout": "10s"
+}

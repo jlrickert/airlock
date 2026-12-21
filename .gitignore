@@ -12,3 +12,4 @@ graphify-out/
 go.work
 go.work.sum
 /.itest/
+/.rehearsal/

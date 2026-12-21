@@ -1644,6 +1644,9 @@ Then, with the connection in kept mode:
    nothing: `authorized_keys` untouched, nothing left in home, nothing
    running.
 
+`mise run rehearse` runs this whole list against throwaway hosts first; see
+[Rehearsal](#rehearsal).
+
 ## Development
 
 Requirements: [mise](https://mise.jdx.dev) and Podman (or Docker).
@@ -1753,6 +1756,34 @@ metrics, `airlockd status` and a backup, and the footprint on the servers: `auth
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up
 for a look afterwards. CI runs them on Docker and Podman.
+
+### Rehearsal
+
+```sh
+mise run rehearse      # builds the release, then installs and checks it on systemd hosts
+```
+
+The rehearsal (`rehearsal/`, `scripts/rehearse.sh`) installs airlock the
+way this README says, on hosts that behave like VMs: systemd as PID 1, the
+release tarball, the setup commands above run verbatim (extracted from this
+file, so they cannot drift), the hardened `deploy/` unit, TLS from a
+throwaway CA. The servers are Debian and AlmaLinux with `authorized_keys`
+under `/etc/ssh`, owned by root, and a `.bashrc` that prints a banner. It
+checks the unit's sandbox (`systemd-analyze security`, no syscall-filter
+kills), TLS 1.3 only, GUI sign-in over HTTPS, the acceptance list above with
+`scripts/footprint.sh`, both kinds of tunnel (striped through the relay under
+a real sshd, then uninstalled), recorded commands over HTTPS
+and SSH with transcripts private to the service, certificate logins set up
+both ways (`TrustedUserCAKeys` on AlmaLinux, a `cert-authority` line on
+Debian) with a source address, logrotate and reload, a
+certificate renewal by reload, the backup timer's unit and a restore, and a
+vault that starts sealed without its credential. The hosts use
+`127.0.0.1:19443`, `19444`, `19422` and `19464` and the `airlock-rehearsal`
+network; `AIRLOCK_REHEARSE_KEEP=1` leaves them up (`scripts/rehearse.sh on
+client bash` for a shell, `scripts/rehearse.sh down` to remove them). The
+`deploy/` units run as shipped; in a container systemd cannot give the
+backup unit its own network namespace and says so, which is the one setting
+the rehearsal does not exercise. It is not part of CI.
 
 ## License
 
