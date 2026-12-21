@@ -1,7 +1,35 @@
 {{define "content"}}
 {{- $d := .Data}}
-{{- template "pagehead" (pagehead . "Settings" (help "Saved on the gateway, so every browser you sign in with looks the same.") (tabs "Settings" $d.Tabs))}}
+{{- template "pagehead" (pagehead . "Settings" (help "Saved on the gateway, so every browser you sign in with looks the same and starts new connections the same way.") (tabs "Settings" $d.Tabs))}}
+{{- if eq $d.Tab "connections"}}
+{{- template "section" (section "new-connections" "New connections" "settings-connections" .
+  (help "About new connection defaults" "The New connection form starts from all of these. A connection created with the CLI or the API takes the runner mode, user, port and credential when it leaves them out; its tags and roots only ever come from what it gives."))}}
+{{- else}}
 {{- template "section" (section "appearance" "Appearance" "settings-appearance" .)}}
+{{- end}}
+{{end}}
+
+{{define "settings-connections"}}
+{{- $d := .Data}}
+{{- $f := $d.Conn}}
+<form method="post" action="/settings/connections" class="stack">
+  {{- template "csrf" .CSRF}}
+  {{- with $d.Problem}}
+  <p class="error" role="alert">{{.}}</p>
+  {{- end}}
+  {{- template "field" (radios "runner_mode" "Runner mode" ($f.RunnerChoices true) (id "nc-mode") (selected $f.RunnerMode))}}
+  <div class="row">
+    {{- template "field" (field "user" "User (optional)" (id "nc-user") (value $f.User) (maxlength 64) (capitalize "none") (autocomplete "off"))}}
+    {{- template "field" (field "port" "Port (optional)" (id "nc-port") (type "number") (value $f.Port) (inputmode "numeric") (hint "Empty for 22."))}}
+  </div>
+  {{- template "field" (selectbox "credential" "Credential (optional)" $f.CredentialOptions (id "nc-credential") (selected $f.Credential) (blank "None"))}}
+  {{- template "tagfield" (tagfield $f.TagPick "Tags (optional)" "Separate new tags with spaces or commas. Only the New connection form starts with them.")}}
+  {{- template "kvfield" ($f.KV "roots")}}
+  <p class="actions">
+    <button type="submit" class="button">Save</button>
+    <a class="button quiet" href="/connections/new">New connection</a>
+  </p>
+</form>
 {{end}}
 
 {{define "settings-appearance"}}

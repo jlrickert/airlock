@@ -130,7 +130,8 @@ type newScriptForm struct {
 	TagPick tagPick
 }
 
-// filterView is a filtered list of tools with its filter bar.
+// filterView is a filtered list of tools with its filter bar, shared by
+// Scripts and the Tools tabs of a connection and a token.
 type filterView struct {
 	// Base is the list's own address; Swap the id of the part a filter
 	// change replaces.
@@ -148,6 +149,7 @@ type filterView struct {
 
 var (
 	scriptKinds = []option{{Value: "script", Label: "tools from scripts"}, {Value: "builtin", Label: "built-ins"}}
+	toolKinds   = []option{{Value: "script", Label: "tools from scripts"}, {Value: "builtin", Label: "built-ins"}}
 )
 
 // Bar is the list's filter bar.

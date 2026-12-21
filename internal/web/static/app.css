@@ -339,7 +339,8 @@
     white-space: nowrap;
   }
 
-  /* A control that needs script, and its stand-in without. */
+  /* A control that needs script, and its stand-in without: an Edit button
+   * that opens a dialog, or a link to the page with the dialog open. */
   @media (scripting: none) {
     .needs-script {
       display: none !important;
@@ -662,6 +663,31 @@
     border-block-end: var(--edge) solid var(--accent);
   }
 
+  /* small: tabs inside a unit, under a field's label. */
+  .tabs.small {
+    margin: 0;
+    font-size: var(--t-small);
+  }
+
+  .tabs.small[role="tablist"] {
+    gap: var(--s3);
+  }
+
+  .tabs.small :is(a, button) {
+    padding: var(--s1);
+  }
+
+  /* subtabs: a second row of tabs inside a tab, smaller, with a line on
+   * what switching does. */
+  .subtabs > .tabs {
+    margin-bottom: var(--s2);
+    font-size: var(--t-small);
+  }
+
+  .subtabs > .hint {
+    margin: 0 var(--s5) var(--s4);
+  }
+
   @media (max-width: 45rem) {
     .page-head {
       padding: var(--s4);
@@ -702,6 +728,10 @@
   .flash > p {
     max-width: none;
     margin: 0;
+  }
+
+  .flash > .secret {
+    margin-top: var(--s2);
   }
 
   .confirm .flash,
@@ -905,6 +935,17 @@
   .unit-body > table + form,
   .unit-body > .empty + form {
     margin-top: var(--s5);
+  }
+
+  .page-actions {
+    padding: 0 var(--s5) var(--s5);
+  }
+
+  /* The buttons of a form laid out as a grid of units go under all of it. */
+  .unit-grid > .page-actions {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0;
   }
 
   .actions {
@@ -1256,6 +1297,19 @@
     overflow-wrap: anywhere;
   }
 
+  .secret {
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    font-family: var(--mono);
+    font-size: var(--t-lead);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
   textarea.source {
     font-family: var(--mono);
     font-size: var(--t-small);
@@ -1277,6 +1331,39 @@
     padding-inline-start: var(--s4);
     color: var(--err);
     font-size: var(--t-small);
+  }
+
+  /* kv: a NAME=value list as rows or text, switched by small tabs. */
+
+  .kv {
+    container-type: inline-size;
+  }
+
+  .kv-rows {
+    display: grid;
+    gap: var(--s1);
+  }
+
+  .kv-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+    gap: var(--s1);
+    align-items: center;
+  }
+
+  .kv [data-kv-panel] > p {
+    margin: var(--s1) 0 0;
+  }
+
+  @container (max-width: 26rem) {
+    .kv-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .kv-row > input:nth-child(2) {
+      grid-column: 1;
+      grid-row: 2;
+    }
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -1403,6 +1490,18 @@
       width: var(--label);
       color: var(--ink-dim);
     }
+  }
+
+  /* row-actions: a row's buttons, side by side; a table gives them room rather
+     than stacking them. */
+  .row-actions {
+    display: flex;
+    gap: var(--s2);
+    justify-content: flex-end;
+  }
+
+  .row-actions > form {
+    margin: 0;
   }
 
   .diff {
@@ -1635,9 +1734,9 @@
 
 
 /* ======================================================================
- * filterbar (filter.html)
+ * filterbar and pager (filter.html)
  *
- * The filters over a long list, what they are set to.
+ * The filters over a long list, what they are set to, and the pages.
  */
 
 @layer blocks {
@@ -1690,6 +1789,19 @@
     gap: var(--s2) var(--s3);
     margin: 0 var(--s5) var(--s3);
     max-width: none;
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s4);
+    margin-top: var(--s3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pager [aria-disabled="true"] {
+    color: var(--ink-dim);
   }
 }
 

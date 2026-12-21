@@ -83,6 +83,19 @@ func testWebSignIn(t *testing.T) {
 	}
 }
 
+// testConnectionFilters checks that the GUI's connection list filters by
+// tag and words.
+func testConnectionFilters(t *testing.T) {
+	web := signInWeb(t)
+	status, page := web.send("GET", "/connections?tag=no-runner&q=web+bare", nil)
+	if status != 200 || !strings.Contains(page, `href="/connections/web-2-bare"`) || strings.Contains(page, `href="/connections/web-1"`) {
+		t.Fatalf("filtered connections: %d\n%.3000s", status, page)
+	}
+	if status, page = web.send("GET", "/connections?q=no-such-thing-anywhere", nil); status != 200 || strings.Contains(page, `href="/connections/web-1"`) {
+		t.Fatalf("a search that matches nothing lists web-1: %d", status)
+	}
+}
+
 // webClient is a signed-in GUI session over plain HTTP.
 type webClient struct {
 	t      *testing.T

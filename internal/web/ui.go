@@ -71,12 +71,15 @@ type Section struct {
 	Badge *Badge
 	// Live announces the count when it changes, as a filter narrows a list.
 	Live bool
-	// Class is more classes, for a card laid out its own way.
-	Class string
-	// Wide spans the whole row of a unit grid.
-	Wide bool
-	Body string
-	Data any
+	// Class is more classes, for a card laid out its own way. Status
+	// makes its body a live region, for a result that replaces it.
+	Class  string
+	Status bool
+	// Wide spans the whole row of a unit grid; Stack space
+	// the body's parts.
+	Wide, Stack bool
+	Body        string
+	Data        any
 }
 
 // HasCount reports whether the section shows a count, zero too.
@@ -99,6 +102,22 @@ type Table struct {
 
 // TableRow is one item of a table with a Ctx, as its row define gets it.
 type TableRow struct{ It, Ctx any }
+
+// Activity is a table of audit records, newest first. Without is the
+// column the page already names, actor or connection.
+type Activity struct {
+	Live    bool
+	Rows    []auditRow
+	Empty   string
+	Without string
+}
+
+// Facts is a map shown as NAME and value, sorted by name, or Empty as a
+// line when it has none.
+type Facts struct {
+	Pairs map[string]string
+	Empty string
+}
 
 // Col is one column heading of a Table.
 type Col struct {
@@ -123,6 +142,10 @@ type Confirm struct {
 	Body                    string
 	Data                    any
 	Hidden                  []hiddenField
+	// Errors are why the form was refused, shown above it. NoFill keeps
+	// the browser from filling its fields, for secrets.
+	Errors []string
+	NoFill bool
 	// Back is where Cancel goes without script, for a dialog that opens
 	// without script, by the page's address.
 	Back string
@@ -139,13 +162,13 @@ type Field struct {
 	Hint, Error                                  string
 	Help                                         Help
 	Autocomplete, InputMode, Capitalize, Pattern string
-	Placeholder                                  string
+	Placeholder, Accept                          string
 	// Blank is the label of a first choice of a select with no value,
 	// such as Any.
-	Blank                               string
-	MinLength, MaxLength, Rows          int
-	Required, Autofocus, Prose, Checked bool
-	Options                             []option
+	Blank                                            string
+	MinLength, MaxLength, Rows                       int
+	Required, Autofocus, Prose, LabelHidden, Checked bool
+	Options                                          []option
 	// Source is a textarea of code. Validate checks it as it is typed.
 	Source   bool
 	Validate *Validate
@@ -203,6 +226,18 @@ func (f Field) Described() string {
 type tagField struct {
 	Pick        tagPick
 	Label, Hint string
+}
+
+// tagLinks is a list of tags, each linking to Base filtered by it.
+type tagLinks struct {
+	Tags        []string
+	Base, Title string
+}
+
+// kvRowArg is one row of a kvfield.
+type kvRowArg struct {
+	F        kvView
+	Key, Val string
 }
 
 // opt is an option of a block. It reports whether the block takes it.
@@ -270,6 +305,15 @@ func newTable(row string, rows any, opts ...opt) (Table, error) {
 	return t, err
 }
 
+func newActivity(live bool, rows []auditRow, empty string, opts ...opt) (Activity, error) {
+	a := Activity{Live: live, Rows: rows, Empty: empty}
+	err := apply(&a, "activity", opts)
+	if a.Without != "" && a.Without != "actor" && a.Without != "connection" {
+		err = fmt.Errorf("activity: no column %s", a.Without)
+	}
+	return a, err
+}
+
 func newField(kind, name, label string, opts ...opt) (Field, error) {
 	if name == "" {
 		return Field{}, errors.New("field: needs a name")
@@ -302,8 +346,12 @@ var uiFuncs = template.FuncMap{
 	"section":  newSection,
 	"confirm":  newConfirm,
 	"table":    newTable,
+	"activity": newActivity,
 	"field": func(name, label string, opts ...opt) (Field, error) {
 		return newField(kindInput, name, label, opts...)
+	},
+	"checkbox": func(name, label string, opts ...opt) (Field, error) {
+		return newField(kindCheck, name, label, opts...)
 	},
 	"selectbox": func(name, label string, options []option, opts ...opt) (Field, error) {
 		f, err := newField(kindSelect, name, label, opts...)
@@ -316,6 +364,8 @@ var uiFuncs = template.FuncMap{
 		return f, err
 	},
 	"tagfield": func(p tagPick, label, hint string) tagField { return tagField{p, label, hint} },
+	"tagchips": func(tags []string, base, title string) tagLinks { return tagLinks{tags, base, title} },
+	"kvrow":    func(f kvView, key, val string) kvRowArg { return kvRowArg{f, key, val} },
 	// optIf is the option o when cond is true as a template sees it
 	// (not empty), and an option that changes nothing
 	// otherwise, for an option that depends on the data.
@@ -326,6 +376,7 @@ var uiFuncs = template.FuncMap{
 		return opt{o.name, func(any) bool { return true }}
 	},
 	"helpOf": func(id, label, text string) Help { return Help{ID: id, Label: label, Text: text} },
+	"tabbar": func(label string, items []tabItem) TabBar { return TabBar{Label: label, Items: items} },
 	"crumb":  func(url, title string) Crumb { return Crumb{URL: url, Title: title} },
 	// crumbcode is a crumb named by a name, such as a script's.
 	"crumbcode": func(url, name string) Crumb { return Crumb{URL: url, Title: name, Mono: true} },
@@ -413,11 +464,21 @@ var uiFuncs = template.FuncMap{
 			return true
 		}}
 	},
+	"facts": func(pairs map[string]string, empty string) Facts { return Facts{pairs, empty} },
+	"status": func() opt {
+		return opt{"status", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.Status); return ok }}
+	},
+	"nofill": func() opt {
+		return opt{"nofill", func(b any) bool { c, ok := b.(*Confirm); ok = ok && set(&c.NoFill); return ok }}
+	},
 	"class": func(c string) opt {
 		return opt{"class", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Class, c); return ok }}
 	},
 	"live": func() opt {
 		return opt{"live", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.Live); return ok }}
+	},
+	"stack": func() opt {
+		return opt{"stack", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.Stack); return ok }}
 	},
 	// Table options.
 	"cols": func(titles ...string) opt {
@@ -440,6 +501,10 @@ var uiFuncs = template.FuncMap{
 			return ok
 		}}
 	},
+	// Activity options.
+	"without": func(col string) opt {
+		return opt{"without", func(b any) bool { a, ok := b.(*Activity); ok = ok && keep(&a.Without, col); return ok }}
+	},
 	// Confirm options.
 	"danger": func() opt {
 		return opt{"danger", func(b any) bool { c, ok := b.(*Confirm); ok = ok && set(&c.Danger); return ok }}
@@ -449,6 +514,9 @@ var uiFuncs = template.FuncMap{
 	},
 	"open": func(on bool) opt {
 		return opt{"open", func(b any) bool { c, ok := b.(*Confirm); ok = ok && keep(&c.Open, on); return ok }}
+	},
+	"errors": func(errs []string) opt {
+		return opt{"errors", func(b any) bool { c, ok := b.(*Confirm); ok = ok && keep(&c.Errors, errs); return ok }}
 	},
 	"back": func(url string) opt {
 		return opt{"back", func(b any) bool { c, ok := b.(*Confirm); ok = ok && keep(&c.Back, url); return ok }}
@@ -496,6 +564,8 @@ var uiFuncs = template.FuncMap{
 	"inputmode":    func(m string) opt { return fieldOpt("inputmode", func(f *Field) { f.InputMode = m }) },
 	"capitalize":   func(c string) opt { return fieldOpt("capitalize", func(f *Field) { f.Capitalize = c }) },
 	"pattern":      func(p string) opt { return fieldOpt("pattern", func(f *Field) { f.Pattern = p }) },
+	"accept":       func(a string) opt { return fieldOpt("accept", func(f *Field) { f.Accept = a }) },
+	"blank":        func(l string) opt { return fieldOpt("blank", func(f *Field) { f.Blank = l }) },
 	"minlength":    func(n int) opt { return fieldOpt("minlength", func(f *Field) { f.MinLength = n }) },
 	"maxlength":    func(n int) opt { return fieldOpt("maxlength", func(f *Field) { f.MaxLength = n }) },
 	"rows":         func(n int) opt { return fieldOpt("rows", func(f *Field) { f.Rows = n }) },
@@ -505,7 +575,9 @@ var uiFuncs = template.FuncMap{
 	"validate": func(url, target string) opt {
 		return fieldOpt("validate", func(f *Field) { f.Validate = &Validate{url, target} })
 	},
-	"prose": func() opt { return fieldOpt("prose", func(f *Field) { f.Prose = true }) },
+	"prose":       func() opt { return fieldOpt("prose", func(f *Field) { f.Prose = true }) },
+	"labelhidden": func() opt { return fieldOpt("labelhidden", func(f *Field) { f.LabelHidden = true }) },
+	"checked":     func(on bool) opt { return fieldOpt("checked", func(f *Field) { f.Checked = on }) },
 	"selected": func(v string) opt {
 		return fieldOpt("selected", func(f *Field) { f.Value = v })
 	},

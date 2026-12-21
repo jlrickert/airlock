@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/jlrickert/airlock/internal/spec"
 )
 
 // Themes the web GUI offers. Kanagawa is Lotus in light mode and Wave in
@@ -33,7 +35,7 @@ func Schemes() []string { return []string{SchemeSystem, SchemeLight, SchemeDark}
 type Settings struct {
 	Theme  string `json:"theme,omitempty"`
 	Scheme string `json:"scheme,omitempty"`
-	// A create
+	// NewConnection pre-fills the GUI's New connection form. A create
 	// through the API takes its runner mode, user, port and credential
 	// when it leaves them out.
 	NewConnection ConnectionDefaults `json:"new_connection,omitzero"`
@@ -42,10 +44,12 @@ type Settings struct {
 // ConnectionDefaults are what a new connection starts with. Empty fields
 // keep airlock's own defaults (port 22, the kept runner).
 type ConnectionDefaults struct {
-	RunnerMode string `json:"runner_mode,omitempty"`
-	User       string `json:"user,omitempty"`
-	Port       int    `json:"port,omitempty"`
-	Credential string `json:"credential,omitempty"`
+	RunnerMode string            `json:"runner_mode,omitempty"`
+	User       string            `json:"user,omitempty"`
+	Port       int               `json:"port,omitempty"`
+	Credential string            `json:"credential,omitempty"`
+	Tags       []string          `json:"tags,omitempty"`
+	Roots      map[string]string `json:"roots,omitempty"`
 }
 
 // withDefaults fills the theme and scheme.
@@ -104,11 +108,22 @@ func checkSettings(tx *bolt.Tx, in *Settings) error {
 	if d.Credential != "" && tx.Bucket(bCredentials).Get([]byte(d.Credential)) == nil {
 		return notFound("credential", d.Credential)
 	}
+	d.Tags = spec.NormalizeTags(d.Tags)
+	if err := spec.CheckTags(d.Tags); err != nil {
+		return invalid("%v", err)
+	}
+	if err := checkRoots(d.Roots); err != nil {
+		return err
+	}
+	if len(d.Roots) == 0 {
+		d.Roots = nil
+	}
 	return nil
 }
 
 // ApplyDefaults fills what a connection create left out from the
-// settings: runner mode, user, port and credential.
+// settings: runner mode, user, port and credential. Tags and roots are
+// never filled here: a create that leaves them out means none.
 func (s *Store) ApplyDefaults(c *Connection) {
 	d := s.Settings().NewConnection
 	if c.RunnerMode == "" {

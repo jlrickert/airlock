@@ -61,6 +61,8 @@ type harness struct {
 	h     http.Handler
 	clock *clock
 	audit *bytes.Buffer
+	// ring holds the same records, for the pages that read them.
+	ring *audit.Ring
 	// cookie is the session cookie; jar holds the others by name.
 	cookie *http.Cookie
 	jar    map[string]*http.Cookie
@@ -81,12 +83,13 @@ func setup(t *testing.T, mod func(*Config)) *harness {
 	}
 	c := &clock{t: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
 	var records bytes.Buffer
+	ring := audit.NewRing(200)
 	cfg := Config{
 		Owner: &owner.Service{
 			Store: st, Vault: &vault.State{}, Now: c.now,
-			Audit: audit.NewLog(slog.NewTextHandler(&records, nil)),
+			Audit: audit.NewLog(ring.Handler(slog.NewTextHandler(&records, nil))),
 		},
-		BaseURL: testOrigin, Version: "test", Now: c.now,
+		BaseURL: testOrigin, Version: "test", Now: c.now, Records: ring,
 	}
 	if mod != nil {
 		mod(&cfg)
@@ -95,7 +98,7 @@ func setup(t *testing.T, mod func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{t: t, st: st, srv: srv, h: srv.Handler(), clock: c, audit: &records, jar: map[string]*http.Cookie{}}
+	return &harness{t: t, st: st, srv: srv, h: srv.Handler(), clock: c, audit: &records, ring: ring, jar: map[string]*http.Cookie{}}
 }
 
 type req struct {

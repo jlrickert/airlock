@@ -1,8 +1,11 @@
 package web
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/jlrickert/airlock/internal/store"
 )
 
 func TestSecurityTabs(t *testing.T) {
@@ -26,4 +29,89 @@ func TestSecurityTabs(t *testing.T) {
 			t.Fatalf("the sign-in tab shows %s", id)
 		}
 	}
+}
+
+func TestConnectionFilters(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	pk := newHostKey(t)
+	add := func(c store.Connection) {
+		t.Helper()
+		c.User, c.Credential, c.HostKey = "deploy", "key", rm.connection("tmp", pk).HostKey
+		if err := rm.st.DeleteConnection("tmp"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rm.st.CreateConnection(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(store.Connection{Name: "web-1", Host: "web-1.example.com", Description: "Front door",
+		Tags: []string{"prod", "ops"}})
+	add(store.Connection{Name: "web-2", Host: "web-2.example.com",
+		Tags: []string{"dev"}, RunnerMode: store.RunnerEphemeral})
+	add(store.Connection{Name: "db-1", Host: "pg.internal.example.com",
+		Tags: []string{"prod"}, RunnerMode: store.RunnerNone})
+	if _, _, err := rm.st.TripBreaker("web-2", "auth", 0); err != nil {
+		t.Fatal(err)
+	}
+	rm.login(testPassword)
+
+	names := func(query string) string {
+		t.Helper()
+		w := rm.do(req{method: "GET", path: "/connections" + query})
+		expect(t, w, 200)
+		checkNoInline(t, query, w.Body.String())
+		var got []string
+		for _, n := range []string{"db-1", "web-1", "web-2"} {
+			if strings.Contains(w.Body.String(), `<a href="/connections/`+n+`"><code>`) {
+				got = append(got, n)
+			}
+		}
+		return strings.Join(got, " ")
+	}
+	for query, want := range map[string]string{
+		"":                   "db-1 web-1 web-2",
+		"?q=web":             "web-1 web-2",
+		"?q=WEB+front":       "web-1",
+		"?q=internal":        "db-1",
+		"?q=OPS":             "web-1",
+		"?q=nothing-like-it": "",
+		"?tag=prod":          "db-1 web-1",
+		"?tag=prod&tag=ops":  "web-1",
+		"?tag=nope":          "",
+		"?tag=prod&q=db":     "db-1",
+		"?runner=ephemeral":  "web-2",
+		"?runner=bogus":      "db-1 web-1 web-2",
+		"?state=blocked":     "web-2",
+		"?state=ready":       "db-1 web-1",
+		"?tag=":              "db-1 web-1 web-2",
+	} {
+		if got := names(query); got != want {
+			t.Errorf("%q lists %q, want %q", query, got, want)
+		}
+	}
+
+	// The count, the filters in force with links that drop them, and tags that add one.
+	w := rm.do(req{method: "GET", path: "/connections?tag=prod&q=web"})
+	expect(t, w, 200, "Matching connections", `role="status">1 of 3<`,
+		`href="/connections?q=web">tag: prod`, `href="/connections?tag=prod">search: web`,
+		`<a class="chip on" href="/connections?q=web&amp;tag=prod">prod</a>`,
+		`href="/connections?q=web&amp;tag=prod&amp;tag=ops"`,
+		`<input type="hidden" name="tag" value="prod">`, `<option value="ops">`)
+	expect(t, rm.do(req{method: "GET", path: "/connections?q=zzz"}), 200, "Nothing matches.", `role="status">0 of 3<`)
+	expect(t, rm.do(req{method: "GET", path: "/connections"}), 200, "All connections", `role="status">3<`)
+
+	// Pages of 100 keep the filter.
+	for i := range 230 {
+		add(store.Connection{Name: fmt.Sprintf("bulk-%03d", i), Host: "10.0.0.1", Tags: []string{"bulk"}})
+	}
+	w = rm.do(req{method: "GET", path: "/connections?tag=bulk"})
+	expect(t, w, 200, "1–100 of 230", `href="/connections?page=2&amp;tag=bulk" rel="next"`, "bulk-099")
+	if strings.Contains(w.Body.String(), "bulk-100") {
+		t.Fatal("the first page runs past 100 rows")
+	}
+	expect(t, rm.do(req{method: "GET", path: "/connections?tag=bulk&page=3"}), 200, "201–230 of 230", "bulk-229",
+		`href="/connections?page=2&amp;tag=bulk" rel="prev"`, `<span aria-disabled="true">Next</span>`)
+	// A page past the end is the last one.
+	expect(t, rm.do(req{method: "GET", path: "/connections?tag=bulk&page=99"}), 200, "201–230 of 230")
 }

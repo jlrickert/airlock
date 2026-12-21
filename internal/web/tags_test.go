@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,4 +153,30 @@ func TestScriptTabs(t *testing.T) {
 	// An old version keeps ?version=N on its tabs.
 	saveTagged(t, rm.st, "db_size", "shell", false, "db", "v2")
 	expect(t, rm.do(req{method: "GET", path: "/scripts/db_size/source?version=1"}), 200, `href="/scripts/db_size/history?version=1"`, "This is version 1")
+}
+
+func TestConnectionTagField(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	rm.connection("web-1", newHostKey(t))
+	if _, err := rm.st.UpdateConnection("web-1", func(c *store.Connection) error { c.Tags = []string{"dev"}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	rm.login(testPassword)
+
+	// Settings offers the tags in use, ticked when the connection has them.
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/settings"}), 200,
+		`<input type="checkbox" name="tags" value="dev" checked>`, `name="new_tags"`, "Tags in use")
+	// A tick and new tags, any case, separated by commas or spaces.
+	c, _ := rm.st.GetConnection("web-1")
+	f := url.Values{"host": {c.Host}, "port": {"22"}, "user": {c.User}, "credential": {c.Credential}, "runner_mode": {c.RunnerMode},
+		"tags": {"dev"}, "new_tags": {"Web, prod  web"}}
+	seeOther(t, rm.post("/connections/web-1", f), "/connections/web-1/settings?notice=connection-saved")
+	if c, _ := rm.st.GetConnection("web-1"); !slices.Equal(c.Tags, []string{"dev", "prod", "web"}) {
+		t.Fatalf("tags %v", c.Tags)
+	}
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1"}), 200, `href="/connections?tag=prod"`)
+	// A bad tag is refused, with the field as it was sent.
+	f.Set("new_tags", "no/slash")
+	expect(t, rm.post("/connections/web-1", f), 422, `value="no/slash"`)
 }

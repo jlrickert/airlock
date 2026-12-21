@@ -21,7 +21,8 @@ if (!("command" in HTMLButtonElement.prototype)) {
 
 // Two dialogs open without a button being pressed. One the page was sent
 // with already open holds a form that was refused: it is shown as the
-// others are, over the page. And one the address names is opened, so that a link elsewhere can lead
+// others are, over the page. And one the address names, as in
+// /connections#new-connection, is opened, so that a link elsewhere can lead
 // straight to its form. The name then leaves the address, or the dialog
 // would open again each time part of the page is replaced.
 function openDialogs() {

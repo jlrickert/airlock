@@ -1,0 +1,383 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- $f := $d.Form}}
+{{- if $f.New}}
+{{- template "pagehead" (pagehead . "New connection" (crumbs (crumb "/connections" "Connections")))}}
+{{- else}}
+{{- template "pagehead" (pagehead . $d.Conn.Name mono (crumbs (crumb "/connections" "Connections")) (actions "conn-actions" .) (tabs (print "Connection " $d.Conn.Name) $d.Tabs))}}
+{{- end}}
+{{- with $d.Problem}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- if and (not $f.New) (eq $d.Tab "settings")}}
+<div class="subtabs">
+{{- template "tabs" (tabbar "Edit as" $d.SettingsTabs)}}
+<p class="hint">Two views of the same settings. Save before you switch: unsaved changes stay behind.</p>
+</div>
+{{- end}}
+{{- if and (not $f.New) (eq $d.Tab "settings") (eq $d.SettingsView "json")}}
+{{- range $d.JSONProblems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+<form method="post" action="/connections/{{$d.Conn.Name}}/settings/json" class="unit-grid">
+  {{- template "csrf" .CSRF}}
+  {{- template "section" (section "json" "Settings as JSON" "conn-json" $d wide stack
+    (help "About the JSON view" "The format of `airlock connection export`, without what is not edited as text: the name, the host key (read it again on the Overview), secrets (the Secrets section) and what airlock keeps itself."))}}
+  <p class="actions page-actions">
+    <button type="submit" class="button">Save</button>
+    <a class="button quiet" href="/connections/{{$d.Conn.Name}}/settings/json">Discard changes</a>
+  </p>
+</form>
+<div class="unit-grid">
+{{- template "conn-secrets" $d}}
+</div>
+{{- else if or $f.New (eq $d.Tab "settings")}}
+{{- range $f.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+<form method="post" action="{{if $f.New}}/connections{{else}}/connections/{{$d.Conn.Name}}{{end}}" class="unit-grid">
+  {{- template "csrf" .CSRF}}
+  {{- if $f.New}}
+  <input type="hidden" name="host_key" value="{{$f.HostKey}}">
+  <input type="hidden" name="host_key_for" value="{{$f.HostKeyFor}}">
+  {{- end}}
+  {{- template "section" (section "server" "Server" "conn-server" $f stack)}}
+  {{- if and $f.New $f.HostKey}}
+  {{- template "section" (section "confirm-key" "Host key" "conn-confirm-key" $f stack status (badge "warn" "confirm"))}}
+  {{- else if $f.New}}
+  {{- template "section" (section "expect-key" "Host key" "conn-expect-key" $f stack)}}
+  {{- end}}
+  {{- template "section" (section "runner" "Runner" "conn-runner" $d stack)}}
+  {{- template "section" (section "settings" "Settings" "conn-settings" $f stack)}}
+  <p class="actions page-actions">
+    <button type="submit" class="button">{{if not $f.New}}Save{{else if $f.HostKey}}Pin the key and create{{else}}Read the host key{{end}}</button>
+    <a class="button quiet" href="{{if $f.New}}/connections{{else}}/connections/{{$d.Conn.Name}}{{end}}">Cancel</a>
+  </p>
+</form>
+{{- if not $f.New}}
+<div class="unit-grid">
+{{- template "conn-secrets" $d}}
+</div>
+{{- end}}
+{{- else if eq $d.Tab "tools"}}
+{{- $l := $d.ToolList}}
+{{- if $d.Tools}}
+{{- template "filterbar" $l.Bar}}
+{{- end}}
+<div id="tools">
+{{- template "filterstate" $l.Bar}}
+{{- template "section" (section "tool-list" (or (and $l.Filtered "Matching tools") "Tools") "conn-tools" $d live (count $l.Count)
+  (help "About the tools here" "Every script is offered on every connection; built-ins where it has roots and a runner. Which of them an agent may call is set on its token. Tags in the list are the owner's."))}}
+</div>
+{{- else if eq $d.Tab "activity"}}
+{{- template "section" (section "activity" "Recent activity" "conn-activity" $d (count (len $d.Activity)) (help "The newest records the gateway still holds in memory; its audit log keeps them all."))}}
+{{- else}}
+{{- $c := $d.Conn}}
+<div class="unit-grid">
+{{- if $d.Blocked}}
+{{- template "section" (section "blocked" "Blocked" "conn-blocked" . stack (badge "err" "blocked"))}}
+{{- end}}
+{{- template "section" (section "account" "Connection" "conn-account" $d stack (optIf $d.Blocked (badge "err" "blocked")) (optIf (not $d.Blocked) (badge "ok" "ready")))}}
+{{- template "section" (section "runner" "Runner" "conn-runner-view" $d stack)}}
+{{- template "section" (section "tags" "Tags" "conn-tags" $d stack (count (len $c.Tags)))}}
+{{- template "section" (section "vars" "Variables" "conn-vars" $d stack (count (len $c.Vars))
+  (help "Scripts get each one as `AIRLOCK_VAR_NAME`. Values can be seen here and in the export: put passwords and tokens in Secrets."))}}
+{{- template "conn-secrets" $d}}
+{{- template "section" (section "roots" "Roots and interpreters" "conn-roots" $d stack)}}
+{{- template "section" (section "host-key" "Host key" "conn-host-key" .)}}
+{{- if or $d.Report $d.TestError}}
+{{- template "section" (section "test" "Test" "conn-test" $d wide status (optIf $d.Report (badge "ok" "passed")) (optIf (not $d.Report) (badge "err" "failed")))}}
+{{- end}}
+</div>
+{{- end}}
+{{- if not $f.New}}
+{{- if or (eq $d.Tab "overview") (eq $d.Tab "settings")}}
+{{- template "conn-secret-dialogs" .}}
+{{- end}}
+{{- if eq $d.Tab "overview"}}
+{{- range $d.EditDialogs}}
+{{- template "confirm" (confirm $.CSRF (print "edit-" .Part) .Title (print "/connections/" .Conn "/edit/" .Part) "Save" wide (open (eq $d.Edit .Part))
+  (back (print "/connections/" .Conn "#" .Part)) (optIf (eq $d.Edit .Part) (errors $f.Problems)) (body .Body $f))}}
+{{- end}}
+{{- end}}
+{{- template "confirm" (confirm .CSRF "delete-connection" (print "Delete " $d.Conn.Name "?") (print "/connections/" $d.Conn.Name "/delete") "Delete" danger
+  (text "Agents can no longer reach it. Anything airlock placed on the server stays; remove it first if you want it gone."))}}
+{{- if $d.CanTest}}
+{{- template "confirm" (confirm .CSRF "uninstall" (print "Remove the runner from " $d.Conn.Name "?") (print "/connections/" $d.Conn.Name "/uninstall") "Remove" danger
+  (text "Deletes `~/.airlock` and any leftover `~/.airlock-run-*` folders on the server. A kept runner is installed again on the next call."))}}
+{{- end}}
+{{- end}}
+{{end}}
+
+{{define "conn-actions"}}
+{{- if .Data.CanTest}}
+<form method="post" action="/connections/{{.Data.Conn.Name}}/test">
+  {{- template "csrf" .CSRF}}
+  <button type="submit" class="button">Test</button>
+</form>
+{{- end}}
+<button type="button" class="button quiet danger" commandfor="delete-connection" command="show-modal">Delete</button>
+{{- end}}
+
+{{define "conn-json"}}
+{{- template "field" (field "json" (print "Settings of " .Conn.Name " as JSON") labelhidden (value .JSON) (rows 28) source required
+  (validate (print "/connections/" .Conn.Name "/settings/json/check") "json-check"))}}
+<div id="json-check" role="status">{{template "check" .JSONProblems}}</div>
+{{end}}
+
+{{define "conn-server"}}
+{{- if .New}}
+{{- template "field" (field "name" "Name" (value .Name) (pattern "[a-z][a-z0-9_\\-]{0,62}") (maxlength 63) (capitalize "none") (autocomplete "off") required (help "What agents call it.") (hint "Lowercase letters, digits, - and _, starting with a letter."))}}
+{{- end}}
+{{- template "conn-account-fields" .}}
+{{end}}
+
+{{define "conn-confirm-key"}}
+<p><code>{{.HostKeyFor}}</code> presents host key</p>
+<p class="secret">{{.Fingerprint}}</p>
+<p class="hint">Compare it with the server's own (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>) before you create the connection. It is pinned, and airlockd refuses any other key.</p>
+{{end}}
+
+{{define "conn-expect-key"}}
+<p>The next step reads the server's host key and shows its fingerprint for you to confirm.</p>
+{{- template "field" (field "expected" "Expected fingerprint (optional)" (value .Expected) (maxlength 100) (capitalize "none") (autocomplete "off") (help "When it matches, the connection is created in one step.") (hint "SHA256:…, checked out of band."))}}
+{{end}}
+
+{{define "conn-runner"}}
+{{- template "conn-runner-fields" .Form}}
+{{- if and (not .Form.New) .CanTest}}
+<p class="hint">Switching away from kept leaves the old runner in place. <button type="button" class="link" commandfor="uninstall" command="show-modal">Remove what airlock placed</button>.</p>
+{{- end}}
+{{end}}
+
+{{define "conn-settings"}}
+{{- template "conn-tags-field" .}}
+{{- template "kvfield" (.KV "roots")}}
+{{- template "kvfield" (.KV "vars")}}
+{{- template "kvfield" (.KV "interpreters")}}
+{{end}}
+
+{{define "conn-tools"}}
+{{- $l := .ToolList}}
+{{- template "table" (table "conn-tool-row" $l.Rows (cols "Tool" "Type" "Tags" "Description"))}}
+{{- if not $l.Rows}}
+{{- if $l.Filtered}}
+{{- template "nomatch" $l.Bar}}
+{{- else}}
+<p class="empty">No tools yet. <a href="/scripts">Scripts</a> are offered on every connection.</p>
+{{- end}}
+{{- end}}
+{{- if and (eq .Conn.RunnerMode "none") (gt (len .Conn.Roots) 0)}}
+<p class="hint">Built-ins are not offered: runner mode none installs nothing to run them with.</p>
+{{- end}}
+{{end}}
+
+{{define "conn-tool-row"}}
+<tr>
+  {{- template "tool-name" .}}
+  <td data-label="Type">{{.Type}}</td>
+  <td data-label="Tags">{{template "chiplinks" .Chips}}</td>
+  <td data-label="Description">{{.Description}}</td>
+</tr>
+{{- end}}
+
+{{define "conn-blocked"}}
+{{- with .Data.Blocked}}
+<p>No tool runs here and no login is tried until the block is cleared{{with when .Until}}, or until {{.}}{{end}}.</p>
+<dl class="facts"><dt>Reason</dt><dd>{{.Reason}}</dd><dt>Since</dt><dd>{{when .Tripped}}</dd></dl>
+<p class="hint">Fix the credential or the server first, or the next call blocks it again.</p>
+{{- end}}
+<form method="post" action="/connections/{{.Data.Conn.Name}}/unblock">
+  {{- template "csrf" .CSRF}}
+  <p class="actions"><button type="submit" class="button">Unblock</button></p>
+</form>
+{{end}}
+
+{{define "conn-account"}}
+{{- $c := .Conn}}
+{{- with $c.Description}}<p>{{.}}</p>{{end}}
+<dl class="facts">
+  <dt>Account</dt><dd><code>{{$c.User}}@{{$c.Host}}{{if ne $c.Port 22}}:{{$c.Port}}{{end}}</code></dd>
+  <dt>Credential</dt><dd><code>{{$c.Credential}}</code></dd>
+</dl>
+{{- template "edit-open" (.EditPart "account")}}
+{{end}}
+
+{{define "conn-runner-view"}}
+<dl class="facts"><dt>Mode</dt><dd>{{.Conn.RunnerMode}}{{with .Conn.Arch}} ({{.}}){{end}}</dd></dl>
+{{- if and .CanTest (ne .Conn.RunnerMode "kept")}}
+<p class="hint">Switching away from kept leaves the old runner in place. <button type="button" class="link" commandfor="uninstall" command="show-modal">Remove what airlock placed</button>.</p>
+{{- end}}
+{{- template "edit-open" (.EditPart "runner")}}
+{{end}}
+
+{{define "conn-tags"}}
+{{- with .Conn.Tags}}{{template "tagchips" (tagchips . "/connections" "Connections with this tag")}}{{else}}{{template "empty" "No tags."}}{{end}}
+{{- template "edit-open" (.EditPart "tags")}}
+{{end}}
+
+{{define "conn-vars"}}
+{{- template "facts" (facts .Conn.Vars "No variables.")}}
+{{- template "edit-open" (.EditPart "vars")}}
+{{end}}
+
+{{define "conn-roots"}}
+<h3>Roots</h3>
+{{- template "facts" (facts .Conn.Roots "None, so no built-ins are offered.")}}
+<h3>Interpreters</h3>
+{{- template "facts" (facts .Conn.Interpreters "The server's own, found on its PATH.")}}
+{{- template "edit-open" (.EditPart "roots")}}
+{{end}}
+
+{{define "conn-host-key"}}
+{{- $d := .Data}}
+<p>airlockd refuses the server unless it presents this key.</p>
+<dl class="facts"><dt>Fingerprint</dt><dd>{{with $d.Fingerprint}}<code>{{.}}</code>{{else}}<span class="state err">none pinned</span>{{end}}</dd></dl>
+{{- with $d.Rekey}}
+<div class="flash warn" role="status">
+  <p>The server presents <code>{{.Fingerprint}}</code>{{if eq .Fingerprint $d.Fingerprint}}, the key already pinned{{end}}. Check it out of band before pinning it.</p>
+</div>
+<form method="post" action="/connections/{{$d.Conn.Name}}/rekey/confirm">
+  {{- template "csrf" $.CSRF}}
+  <input type="hidden" name="host_key" value="{{.HostKey}}">
+  <p class="actions"><button type="submit" class="button">Pin {{.Fingerprint}}</button> <a class="button quiet" href="/connections/{{$d.Conn.Name}}">Cancel</a></p>
+</form>
+{{- else}}
+<form method="post" action="/connections/{{$d.Conn.Name}}/rekey">
+  {{- template "csrf" .CSRF}}
+  <p class="actions"><button type="submit" class="button quiet">Read the key again</button>{{template "help" (helpOf "rekey" "About reading the key again" "For a server that was reinstalled or moved. You confirm the new key before it is pinned.")}}</p>
+</form>
+{{- end}}
+{{end}}
+
+{{define "conn-test"}}
+{{- with .TestError}}
+<p class="error">{{.}}</p>
+{{- end}}
+{{- with .Report}}
+<dl class="facts">
+  <dt>Architecture</dt><dd>{{.Arch}}</dd>
+  <dt>Runner</dt><dd>{{if eq .RunnerStatus "none"}}none: nothing is installed; scripts run through the server's shell{{else}}{{.RunnerStatus}} ({{.RunnerMode}}){{end}}</dd>
+  {{- with .RunnerSHA256}}<dt>Runner SHA-256</dt><dd><code>{{.}}</code></dd>{{end}}
+  <dt>Took</dt><dd>{{.DurationMS}} ms</dd>
+</dl>
+{{- with .Probe}}
+{{- template "table" (table "interpreter-row" .Interpreters (cols "Interpreter" "State"))}}
+{{- end}}
+{{- end}}
+{{end}}
+
+{{define "interpreter-row"}}
+<tr>
+  <th scope="row" data-label="Interpreter"><code>{{.Path}}</code></th>
+  <td data-label="State">{{if .OK}}<span class="state ok">ok</span>{{else}}<span class="state err">{{or .Reason "unusable"}}</span>{{end}}</td>
+</tr>
+{{- end}}
+
+{{/* conn-secrets: a connData. The Secrets section, on the overview and in
+     settings. Values are never written into the page. */}}
+{{define "conn-secrets"}}
+{{- template "section" (section "secrets" "Secrets" "conn-secret-list" . stack (count (len .Secrets))
+  (help "Scripts get each one as `AIRLOCK_SECRET_NAME`. They are stored sealed by the vault and never shown again, here or anywhere; a value that shows up in a script's output comes back as [redacted]. Use variables for values that may be seen."))}}
+{{end}}
+
+{{define "conn-secret-list"}}
+{{- if .Sealed}}
+<p class="flash warn" role="status">The vault is sealed: no secret can be set, and scripts on this connection cannot run, until you unlock it.</p>
+{{- end}}
+{{- template "table" (table "secret-row" .Secrets (cols "Name" "Set" "") (ctx .Sealed) (empty "No secrets. Put passwords and tokens a script needs here rather than in variables."))}}
+{{- if eq .Conn.RunnerMode "none"}}
+<p class="hint">With runner mode none, a running script's variables and secrets show in <code>ps</code> to every account on the server. Use kept or ephemeral where other accounts must not see them.</p>
+{{- end}}
+<p class="actions"><button type="button" class="button quiet" commandfor="secret-add" command="show-modal"{{if .Sealed}} disabled{{end}}>Add secrets</button></p>
+{{end}}
+
+{{define "secret-row"}}
+{{- $sealed := .Ctx}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Name"><code>{{.Name}}</code></th>
+  <td data-label="Set">{{when .Set}}</td>
+  <td class="row-actions">
+    <button type="button" class="button quiet" commandfor="secret-set-{{.Name}}" command="show-modal"{{if $sealed}} disabled{{end}}>Replace<span class="visually-hidden"> {{.Name}}</span></button>
+    <button type="button" class="button quiet danger" commandfor="secret-rm-{{.Name}}" command="show-modal">Remove<span class="visually-hidden"> {{.Name}}</span></button>
+  </td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{/* conn-secret-dialogs: the view. Add, replace and remove. */}}
+{{define "conn-secret-dialogs"}}
+{{- $d := .Data}}
+{{- $sf := $d.SecretForm}}
+{{- $n := $d.Conn.Name}}
+{{- template "confirm" (confirm .CSRF "secret-add" (print "Add secrets to " $n) (print "/connections/" $n "/secrets") "Save" wide nofill (open (eq $sf.Open "add"))
+  (hidden "tab" $d.Tab) (optIf (and (eq $sf.Open "add") $sf.Error) (errors (list $sf.Error))) (body "secret-add" $sf))}}
+{{- range $d.Secrets}}
+{{- template "confirm" (confirm $.CSRF (print "secret-set-" .Name) (print "Replace " .Name) (print "/connections/" $n "/secrets") "Replace" nofill (open (eq $sf.Open .Name))
+  (hidden "tab" $d.Tab) (hidden "name" .Name) (hidden "replace" "1") (body "secret-set" (row . $sf)))}}
+{{- template "confirm" (confirm $.CSRF (print "secret-rm-" .Name) (print "Remove " .Name "?") (print "/connections/" $n "/secrets/" .Name "/delete") "Remove" danger
+  (hidden "tab" $d.Tab) (text (print "Scripts on " $n " no longer get `AIRLOCK_SECRET_" .Name "`. The value cannot be brought back.")))}}
+{{- end}}
+{{end}}
+
+{{define "secret-add"}}
+{{- template "kvfield" .KV}}
+<p class="hint">A name is letters, digits and _, such as PGPASSWORD. Values are shown nowhere once saved, not even to you.</p>
+{{end}}
+
+{{define "secret-set"}}
+{{- $sf := .Ctx}}
+{{- with .It}}
+{{- template "field" (field "value" "New value" (id (print "secret-set-" .Name "-value")) (type "password") (autocomplete "off") required autofocus (optIf (eq $sf.Open .Name) (error $sf.Error)) (hint (print "Set " (when .Set) ". The old value is gone once you save.")))}}
+{{- end}}
+{{end}}
+
+{{/* edit-open: an editDialog. The Overview's Edit control for one part:
+     its dialog with script, the page with it open without. */}}
+{{define "edit-open"}}
+<p class="actions">
+  <button type="button" class="button quiet needs-script" commandfor="edit-{{.Part}}" command="show-modal">Edit<span class="visually-hidden"> {{.Label}}</span></button>
+  <a class="button quiet no-script" href="/connections/{{.Conn}}?edit={{.Part}}#edit-{{.Part}}">Edit<span class="visually-hidden"> {{.Label}}</span></a>
+</p>
+{{end}}
+
+{{define "conn-tags-field"}}
+{{- template "tagfield" (tagfield .TagPick "Tags (optional)" "Separate new tags with spaces or commas: lowercase letters, digits, '.', '_' and '-'. Tokens can reach or refuse connections by tag.")}}
+{{end}}
+
+{{define "conn-vars-field"}}
+{{- template "kvfield" (.KV "vars")}}
+{{end}}
+
+{{define "conn-roots-fields"}}
+{{- template "kvfield" (.KV "roots")}}
+{{- template "kvfield" (.KV "interpreters")}}
+{{end}}
+
+{{/* The connection form's parts, shared by the Settings form and the
+     Overview's dialogs. Each takes the form. */}}
+{{define "conn-account-fields"}}
+{{- $f := .}}
+{{- template "field" (field "description" "Description (optional)" (value $f.Description) (maxlength 200) prose (help "Agents see it in `list_targets`."))}}
+<div class="row">
+  {{- template "field" (field "host" "Host" (value $f.Host) (maxlength 253) (capitalize "none") (autocomplete "off") required)}}
+  {{- template "field" (field "port" "Port" (type "number") (value $f.Port) (inputmode "numeric") required)}}
+  {{- template "field" (field "user" "User" (value $f.User) (maxlength 64) (capitalize "none") (autocomplete "off") required)}}
+</div>
+{{- if not $f.New}}
+<p class="hint">Changing the host or port keeps the pinned host key. Read the key again afterwards if the server changed.</p>
+{{- end}}
+{{- template "field" (selectbox "credential" "Credential" $f.CredentialOptions (selected $f.Credential) (blank "Choose…") required)}}
+{{- if not $f.Credentials}}
+<p class="hint">No credentials yet. Add one first.</p>
+{{- end}}
+{{end}}
+
+{{define "conn-runner-fields"}}
+{{- template "field" (radios "runner_mode" "Runner mode" (.RunnerChoices false) (id "mode") (selected .RunnerMode))}}
+{{end}}
+
+{{define "conn-activity"}}
+{{- template "activity" (activity .Live .Activity "Nothing recent for this connection." (without "connection"))}}
+{{end}}

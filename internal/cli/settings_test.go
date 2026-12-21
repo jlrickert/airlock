@@ -14,11 +14,11 @@ func TestSettingsCommands(t *testing.T) {
 	}
 	h.fails("settings set", "", ExitUsage, "nothing to change")
 	h.ok("credential create web-key --type ssh_key", "")
-	h.ok("settings set --theme kanagawa --scheme dark --runner-mode ephemeral --user deploy --credential web-key", "")
+	h.ok("settings set --theme kanagawa --scheme dark --runner-mode ephemeral --user deploy --credential web-key --add-tag web --set-root logs=/var/log", "")
 	st := h.st.Settings()
 	d := st.NewConnection
 	if st.Theme != store.ThemeKanagawa || st.Scheme != store.SchemeDark || d.RunnerMode != store.RunnerEphemeral ||
-		d.User != "deploy" || d.Credential != "web-key" {
+		d.User != "deploy" || d.Credential != "web-key" || d.Tags[0] != "web" || d.Roots["logs"] != "/var/log" {
 		t.Fatalf("saved %+v", st)
 	}
 	// A connection created without them takes the defaults.
@@ -27,8 +27,8 @@ func TestSettingsCommands(t *testing.T) {
 		t.Fatalf("created %+v %v", c, err)
 	}
 	// Flags not given keep their value; an empty one clears.
-	h.ok("settings set --user=", "")
-	if st = h.st.Settings(); st.Theme != store.ThemeKanagawa || st.NewConnection.User != "" {
+	h.ok("settings set --user= --remove-tag web", "")
+	if st = h.st.Settings(); st.Theme != store.ThemeKanagawa || st.NewConnection.User != "" || len(st.NewConnection.Tags) != 0 {
 		t.Fatalf("after partial set %+v", st)
 	}
 	h.fails("settings set --theme neon", "", ExitError, "theme must be")

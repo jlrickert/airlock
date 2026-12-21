@@ -56,6 +56,7 @@ type view struct {
 var nav = []navItem{
 	{Title: "Overview", URL: "/"},
 	{Title: "Scripts", URL: "/scripts"},
+	{Title: "Connections", URL: "/connections"},
 	{Title: "Security", URL: "/security"},
 	{Title: "Settings", URL: "/settings"},
 }

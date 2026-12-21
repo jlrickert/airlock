@@ -154,6 +154,14 @@ func optionsOf(values []string) []option {
 	return out
 }
 
+// Pager is the links between the pages of a long list: rows From to To
+// of Of, and the previous and next pages, empty at either end.
+type Pager struct {
+	Label        string
+	From, To, Of int
+	Prev, Next   string
+}
+
 // chip is a tag or an active filter, as a link.
 type chip struct {
 	Text, URL string
