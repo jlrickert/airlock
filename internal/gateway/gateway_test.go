@@ -92,6 +92,7 @@ func setupWith(t *testing.T, hook func(*store.Store, *Config)) *env {
 	}
 	for _, c := range []store.Connection{
 		{Name: "web-1", Host: "web-1.internal.example.com", User: "deploy", Tags: []string{"prod", "web"},
+			Roots:        map[string]string{"logs": "/var/log/app"},
 			Interpreters: map[string]string{"python": "/opt/py/bin/python3"}, Vars: map[string]string{"APP": "shop"},
 			Rewrite: []store.Rewrite{{From: "web-1.internal.example.com", To: "web-1"}}},
 		{Name: "web-2", Host: "10.0.0.12", User: "deploy", Tags: []string{"prod", "web"}},
@@ -200,11 +201,25 @@ func errCode(body map[string]any) string {
 	return ""
 }
 
+func TestNoRunnerHidesBuiltins(t *testing.T) {
+	e := setup(t)
+	if _, err := e.st.UpdateConnection("web-1", func(c *store.Connection) error {
+		c.RunnerMode = store.RunnerNone
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	web := e.connect(e.token(store.Token{Name: "web", Connections: store.Scope{Tags: []string{"web"}}, Tools: store.Scope{All: true}}), nil)
+	if got := toolNames(t, web); slices.Contains(got, "read_file") || !slices.Contains(got, "tail_log") {
+		t.Fatalf("tools without a runner %v", got)
+	}
+}
+
 func TestToolListFollowsScope(t *testing.T) {
 	e := setup(t)
 	web := e.connect(e.token(store.Token{Name: "web", Connections: store.Scope{Tags: []string{"web"}}, Tools: store.Scope{All: true}}), nil)
-	// Every script on every connection.
-	want := []string{"app_status", "list_targets", "read_output", "restart_app", "tail_log"}
+	// Every script on every connection; built-ins where there are roots.
+	want := append([]string{"app_status", "list_targets", "read_output", "restart_app", "tail_log"}, builtin.Names()...)
 	slices.Sort(want)
 	if got := toolNames(t, web); !slices.Equal(got, want) {
 		t.Fatalf("web tools %v", got)
@@ -223,15 +238,18 @@ func TestToolListFollowsScope(t *testing.T) {
 		{store.Token{Tools: store.Scope{Tags: []string{"logs", "ops"}}}, []string{"list_targets", "restart_app", "tail_log"}},
 		{store.Token{Tools: store.Scope{Tags: []string{"writes"}}}, []string{"list_targets", "restart_app"}},
 		{store.Token{Tools: store.Scope{Tags: []string{"python"}}}, []string{"app_status", "list_targets"}},
-		{store.Token{Tools: store.Scope{All: true, DenyTags: []string{"writes"}}}, []string{"app_status", "list_targets", "tail_log"}},
+		{store.Token{Tools: store.Scope{Tags: []string{"builtin"}}}, append([]string{"list_targets"}, builtin.Names()...)},
+		{store.Token{Tools: store.Scope{All: true, DenyTags: []string{"builtin", "writes"}}}, []string{"app_status", "list_targets", "tail_log"}},
 		{store.Token{Tools: store.Scope{Names: []string{"tail_log", "restart_app"}, DenyNames: []string{"tail_log"}}}, []string{"list_targets", "restart_app"}},
 	} {
 		c.tok.Name, c.tok.Connections.Names = fmt.Sprintf("sel-%d", i), []string{"web-1"}
 		cs := e.connect(e.token(c.tok), nil)
 		want := slices.Clone(c.want)
-		// A token with a script can read the output it keeps.
+		// A token with a script can read the output it keeps; built-ins
+		// page instead.
 		if slices.ContainsFunc(want, func(n string) bool {
-			return n != builtin.ListTargets
+			_, b := builtin.Get(n)
+			return n != builtin.ListTargets && !b
 		}) {
 			want = append(want, builtin.ReadOutput)
 		}
@@ -239,6 +257,11 @@ func TestToolListFollowsScope(t *testing.T) {
 		if got := toolNames(t, cs); !slices.Equal(got, want) {
 			t.Errorf("token %+v: %v, want %v", c.tok, got, want)
 		}
+	}
+	// Built-ins need roots: db-1 has none.
+	db := e.connect(e.token(store.Token{Name: "db", Connections: store.Scope{Names: []string{"db-1"}}, Tools: store.Scope{Tags: []string{"builtin"}}}), nil)
+	if got := toolNames(t, db); !slices.Equal(got, []string{"list_targets"}) {
+		t.Fatalf("built-ins without roots %v", got)
 	}
 
 	res, _ := web.ListTools(context.Background(), nil)
@@ -336,6 +359,13 @@ func TestCallSingleTarget(t *testing.T) {
 	res, body = call(t, cs, "app_status", map[string]any{"target": "web-1"})
 	if !res.IsError || errCode(body) != CodeOutputMismatch {
 		t.Fatalf("mismatch %v", body)
+	}
+
+	// Built-in.
+	e.tr.RunFunc = nil
+	call(t, cs, "read_file", map[string]any{"target": "web-1", "root": "logs", "path": "app.log"})
+	if got := e.tr.Calls()[3].Request; got.Op != protocol.OpBuiltin || got.Roots["logs"] != "/var/log/app" {
+		t.Fatalf("builtin request %+v", got)
 	}
 }
 
@@ -582,6 +612,11 @@ func TestRunAsOwner(t *testing.T) {
 	}
 	if _, _, err := e.gw.RunAsOwner(context.Background(), ownerAPI, "tail_log", "db-1", map[string]json.RawMessage{"target": json.RawMessage(`"web-1"`)}, false); err == nil {
 		t.Fatal("reserved parameter accepted")
+	}
+	// db-1 has no roots, so no built-ins.
+	isErr, res, _ = e.gw.RunAsOwner(context.Background(), ownerAPI, "read_file", "db-1", map[string]json.RawMessage{"root": json.RawMessage(`"logs"`), "path": json.RawMessage(`"x"`)}, false)
+	if !isErr || !strings.Contains(string(res), CodeInvalidParams) {
+		t.Fatalf("tool not on connection: %v %s", isErr, res)
 	}
 }
 

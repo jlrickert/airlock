@@ -236,12 +236,12 @@ func TestConnectionsTokens(t *testing.T) {
 		t.Fatal("password shown")
 	}
 
-	create := "connection create web-1 --host web1.example.com --user deploy --credential web-key --tag prod"
+	create := "connection create web-1 --host web1.example.com --user deploy --credential web-key --tag prod --root logs=/var/log"
 	h.fails(create, "", ExitUsage, "--host-key-fingerprint")
 	h.fails(create+" --host-key-fingerprint SHA256:nope", "", ExitError, "expected SHA256:nope")
 	h.ok(create+" --host-key-fingerprint "+h.fp, "")
 	c, err := h.st.GetConnection("web-1")
-	if err != nil || c.HostKey == "" {
+	if err != nil || c.HostKey == "" || c.Roots["logs"] != "/var/log" {
 		t.Fatalf("connection %+v %v", c, err)
 	}
 	h.ok("connection update web-1 --add-tag ops --remove-tag prod --runner-mode ephemeral", "")
@@ -293,7 +293,7 @@ func TestConnectionsTokens(t *testing.T) {
 	}
 	newConn := h.file("new.json", fmt.Sprintf(`[{"name":"web-2","host":"web2.example.com","user":"deploy","credential":"web-key","tags":["web"],"host_key_fingerprint":%q}]`, h.fp))
 	h.ok("connection import --file "+newConn, "")
-	if out := h.ok("tag list", ""); !strings.Contains(out, "web ") || !strings.Contains(out, "1 (web-2)") {
+	if out := h.ok("tag list", ""); !strings.Contains(out, "web ") || !strings.Contains(out, "1 (web-2)") || !strings.Contains(out, "builtin") {
 		t.Fatalf("tag list: %s", out)
 	}
 	if c, err := h.st.GetConnection("web-2"); err != nil || c.HostKey == "" || c.RunnerMode != store.RunnerKept {

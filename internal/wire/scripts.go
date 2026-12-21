@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/spec"
 )
 
@@ -51,6 +52,12 @@ type ScriptView struct {
 type ScriptType struct {
 	Type        string   `json:"type"`
 	Interpreter []string `json:"interpreter,omitempty"`
+}
+
+// BuiltinInfo is a built-in tool with the tags a token's tool tags see.
+type BuiltinInfo struct {
+	*builtin.Tool
+	Tags []string `json:"tags"`
 }
 
 // ToolRun runs a tool on one connection as the owner.

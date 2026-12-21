@@ -6,6 +6,7 @@ package store
 type ToolInfo struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
+	Builtin     bool     `json:"builtin,omitempty"`
 	Writes      bool     `json:"writes,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 	// Reason is why the token may call it (all, name or tag:T), or denied:name or denied:tag:T for a tool deny removed.

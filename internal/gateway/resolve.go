@@ -14,7 +14,7 @@ func ToolsFor(st *store.Store, tok store.Token) ([]store.ToolInfo, error) {
 	}
 	out := make([]store.ToolInfo, 0, len(cat.tools))
 	for _, e := range cat.tools {
-		out = append(out, store.ToolInfo{Name: e.name, Description: e.def.Description, Writes: e.def.Writes,
+		out = append(out, store.ToolInfo{Name: e.name, Description: e.def.Description, Builtin: e.builtin, Writes: e.def.Writes,
 			Tags: e.tags, Reason: tok.ToolReason(e.name, e.tags), Targets: e.targets})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

@@ -17,7 +17,8 @@ import (
 // testFullOutput covers what an agent does with output too big for a
 // result: the first part comes back inline with full_output and a resource
 // link, read_output pages the rest byte for byte, the resource returns all of
-// it, and another token cannot read it.
+// it, and another token cannot read it. It also pages find and grep with
+// offset.
 func testFullOutput(t *testing.T) {
 	a := connectAgent(t)
 	if !slices.Contains(a.tools(), "read_output") {
@@ -91,4 +92,46 @@ func testFullOutput(t *testing.T) {
 		}
 	}
 
+	// find and grep page with offset: no overlap, no gap.
+	onTarget(t, "web-1", `mkdir -p /var/log/app/itest-pages && for i in $(seq 1 25); do printf 'page line %s\n' "$i" > /var/log/app/itest-pages/f$(printf %02d "$i").txt; done`)
+	defer onTarget(t, "web-1", "rm -rf /var/log/app/itest-pages")
+	lines := func(b map[string]any) []string {
+		out, _ := b["stdout"].(string)
+		return strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	}
+	for _, tool := range []string{"find", "grep"} {
+		args := func() map[string]any {
+			ar := map[string]any{"target": "web-1", "root": "logs", "path": "itest-pages", "pattern": "^page line"}
+			if tool == "find" {
+				ar = map[string]any{"target": "web-1", "root": "logs", "path": "itest-pages", "name": "*.txt", "type": "file"}
+			}
+			return ar
+		}
+		_, b := a.call(tool, args())
+		want := lines(b)
+		var got []string
+		for off, pages := 0, 0; ; pages++ {
+			if pages > 10 {
+				t.Fatalf("%s paging does not end", tool)
+			}
+			ar := args()
+			ar["limit"], ar["offset"] = 7, off
+			res, b := a.call(tool, ar)
+			if res.IsError {
+				t.Fatalf("%s offset %d: %v", tool, off, withoutOutput(b))
+			}
+			got = append(got, lines(b)...)
+			next, ok := b["next_offset"].(float64)
+			if !ok {
+				break
+			}
+			if int(next) != off+7 {
+				t.Errorf("%s next_offset %v after offset %d", tool, next, off)
+			}
+			off = int(next)
+		}
+		if len(want) != 25 || !slices.Equal(got, want) {
+			t.Errorf("%s pages %v, whole %v", tool, got, want)
+		}
+	}
 }

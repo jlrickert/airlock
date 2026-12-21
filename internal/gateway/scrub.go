@@ -15,12 +15,14 @@ const redacted = "[redacted]"
 var (
 	// runnerPathRe matches any word that mentions the runner's files.
 	runnerPathRe = regexp.MustCompile(`\S*(\.airlock|airlock-run)\S*`)
-	// absPathRe matches absolute paths.
+	// absPathRe matches absolute paths. Agents only ever give paths
+	// relative to a root, so an absolute path in a message came from the
+	// target.
 	absPathRe = regexp.MustCompile(`(^|[\s"'(=:,;])(/[^\s"'),;]*)`)
 )
 
 // scrub removes connection details from a runner message before an agent
-// sees it: the host, port, user and home, interpreter paths, var
+// sees it: the host, port, user and home, root and interpreter paths, var
 // values, the runner's own files and any absolute path. The runner's
 // messages are written to be clean; this keeps the gateway from depending
 // on that.
@@ -35,6 +37,9 @@ func scrub(msg string, conn store.Connection) string {
 	add(conn.User, 1)
 	if conn.Port != 0 {
 		add(":"+strconv.Itoa(conn.Port), 1)
+	}
+	for _, p := range conn.Roots {
+		add(p, 1)
 	}
 	for _, p := range conn.Interpreters {
 		add(p, 1)

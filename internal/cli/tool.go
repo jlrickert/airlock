@@ -31,7 +31,9 @@ type toolResult struct {
 	Data      json.RawMessage `json:"data"`
 	TimedOut  bool            `json:"timed_out"`
 	Truncated bool            `json:"truncated"`
-	DryRun    bool            `json:"dry_run"`
+	// NextOffset is where a built-in's next page starts.
+	NextOffset int  `json:"next_offset"`
+	DryRun     bool `json:"dry_run"`
 	// FullOutput is set when output too big to return was kept.
 	FullOutput *struct {
 		ID          string    `json:"id"`
@@ -72,8 +74,9 @@ func toolCmd(a *App) *cobra.Command {
 		Long: `List the tools you can run.
 
 --tag T keeps the tools with any of the tags given. Besides the tags a
-script's owner sets, every tool has automatic ones: script, the
-script's type (shell, python, ...), and writes for a tool that writes. So --tag writes lists the tools that write, the
+script's owner sets, every tool has automatic ones: script or builtin, the
+script's type (shell, python, ...), and writes for a tool that writes;
+built-ins also have files. So --tag writes lists the tools that write, the
 ones a token made with --deny-tool-tag writes never gets.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -272,10 +275,18 @@ func yesNo(b bool) string {
 	return "-"
 }
 
-// ownerToolList lists scripts from the owner API.
+// ownerToolList lists scripts and built-ins from the owner API.
 func (a *App) ownerToolList(ctx context.Context, tags []string) error {
 	var scripts []wire.ScriptSummary
 	if err := a.call(ctx, "GET", "/scripts", nil, &scripts); err != nil {
+		return err
+	}
+	var builtins []struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		Tags        []string `json:"tags"`
+	}
+	if err := a.call(ctx, "GET", "/builtins", nil, &builtins); err != nil {
 		return err
 	}
 	type item struct {
@@ -290,6 +301,11 @@ func (a *App) ownerToolList(ctx context.Context, tags []string) error {
 	for _, s := range scripts {
 		if hasAnyTag(s.Tags, tags) {
 			items = append(items, item{s.Name, "script", s.Writes, s.Fanout, s.Tags, s.Description})
+		}
+	}
+	for _, b := range builtins {
+		if hasAnyTag(b.Tags, tags) {
+			items = append(items, item{b.Name, "built-in", false, false, b.Tags, b.Description})
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
@@ -387,6 +403,9 @@ func (a *App) showToolResult(raw json.RawMessage) {
 	}
 	if r.Truncated {
 		notes = append(notes, "output truncated")
+	}
+	if r.NextOffset > 0 {
+		notes = append(notes, fmt.Sprintf("more results: add -- --offset %d", r.NextOffset))
 	}
 	if len(notes) > 0 {
 		fmt.Fprintf(a.Err, "(%s)\n", strings.Join(notes, ", "))

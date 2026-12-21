@@ -161,6 +161,8 @@ func TestScriptsFlow(t *testing.T) {
 		t.Fatalf("validate: %+v", er)
 	}
 	e.do("POST", "/scripts/validate", scriptJSON, http.StatusOK, nil)
+	reserved := strings.Replace(scriptJSON, `"name": "uptime"`, `"name": "read_file"`, 1)
+	e.do("POST", "/scripts", reserved, http.StatusBadRequest, nil)
 
 	// Unknown fields and trailing data are refused.
 	e.do("POST", "/scripts", `{"definition": {}, "body": "", "extra": 1}`, http.StatusBadRequest, nil)
@@ -213,6 +215,9 @@ func TestResourcesFlow(t *testing.T) {
 	}
 	if u := byTag["staging"]; len(u.Connections) != 1 || u.Auto {
 		t.Fatalf("tag staging: %+v", u)
+	}
+	if u := byTag["builtin"]; !u.Auto || len(u.Tools) == 0 || len(u.Connections) != 0 {
+		t.Fatalf("tag builtin: %+v", u)
 	}
 
 	var tc wire.TokenCreated

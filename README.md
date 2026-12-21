@@ -54,6 +54,8 @@ whatever access you gave the credential. That rules out forced commands and
   an absolute-path interpreter that must be root-owned and not writable by
   others; the environment is cleared; stdin is `/dev/null`; a timeout kills the
   whole process group; output is capped.
+- **Built-in file tools are confined to roots** you configure per connection,
+  using `openat2` with `RESOLVE_BENEATH` (no `..` or symlink escapes).
 - **Output is untrusted.** Results pass through your rewrite rules and
   redaction of common secret shapes (private keys, cloud and API tokens), are
   truncated, and carry `"untrusted_content": true`. Output too big for a
@@ -211,7 +213,8 @@ airlock credential create db-login --type password --user backup --password-stdi
 
 # A connection; every script is offered on it, and a token picks which an agent may call
 airlock connection create web-1 --host web-1.example.com --user deploy \
-  --credential deploy-key --tag prod --tag web
+  --credential deploy-key --tag prod --tag web \
+  --root logs=/var/log/app
 airlock connection test web-1                     # login, architecture, runner
 
 # A secret its scripts get as AIRLOCK_SECRET_PGPASSWORD (sealed; never shown again)
@@ -275,9 +278,9 @@ exec tail -n "$1" "/var/log/app/$2.log"
 
 | Field | Meaning |
 |---|---|
-| `name` | Tool name: `^[a-z][a-z0-9_]{1,63}$`. |
+| `name` | Tool name: `^[a-z][a-z0-9_]{1,63}$`, not a built-in's name. |
 | `type` | `shell`, `bash`, `python`, `node`, `perl`, `ruby`, `php`, or `custom` (needs `interpreter`). Run `airlock script types` for the default interpreters. A connection can override the path per type (`--interpreter python=/opt/py/bin/python3`). |
-| `tags` | Up to 32 tags, each `^[a-z0-9][a-z0-9_.-]{0,62}$`. Tokens allow or deny tools by them (see [Tags, allow and deny](#tags-allow-and-deny)); `script`, the type names and `writes` are set by airlock and cannot be given. Tags are part of the definition, so a change is a new version. |
+| `tags` | Up to 32 tags, each `^[a-z0-9][a-z0-9_.-]{0,62}$`. Tokens allow or deny tools by them (see [Tags, allow and deny](#tags-allow-and-deny)); `script`, `builtin`, the type names and `writes` are set by airlock and cannot be given. Tags are part of the definition, so a change is a new version. |
 | `params` | JSON Schema subset: an object with `additionalProperties: false`. Strings need an `enum`, or an anchored `pattern` with `maxLength`; integers need `minimum` and `maximum`; booleans; arrays of those with `maxItems`. Values starting with `-` are refused unless `x-allowLeadingDash` is set. |
 | `args` | Argument template. `"{p}"` alone becomes one argument (dropped if `p` is absent with no default); `"{p...}"` one argument per array item; `"--n={p}"` substitutes in place (`p` must be required or have a default). |
 | `env` | Constant environment variables for the script. |
@@ -330,6 +333,20 @@ Descriptions and examples are for the agent; airlock never treats them as a
 security control. Write them so a model can pick the right tool and
 parameters without trial and error.
 
+### Built-in tools
+
+Read-only file tools, offered on every connection that declares `--root
+NAME=/abs/path` and has a runner (not runner mode `none`): `list_dir`,
+`stat`, `read_file`, `tail_file`, `find`, `grep`, `disk_usage` and
+`checksum`. Paths are relative to a root and cannot leave it. Their tags
+are `builtin` and `files`.
+
+`list_dir`, `find` and `grep` page. They walk in a stable, sorted order and
+stop at `limit`; when more is left, the result has `next_offset`, and the
+next call passes it as `offset`. A `truncated` result with no `next_offset`
+stopped at the walk's own bound (its depth, or the most entries one call
+walks): narrow `path` instead.
+
 ### Big output
 
 A script result holds at most `max_output` inline. When a script prints more,
@@ -368,10 +385,11 @@ Connections and tools carry plain tags (`web`, `db`, `prod`): set them with
 `--tag` on `connection create` and `script create`, and change them with
 `--add-tag` / `--remove-tag` on update. `airlock tag list` shows every tag in
 use and what carries it.
-Besides the tags you set, airlock tags every tool `script`, with
+Besides the tags you set, airlock tags every tool `script` or `builtin`, with
 its type (`shell`, `python`, …), and `writes` if it writes.
 
-Every script is a tool on every connection. What a token reaches is up to its scope, the same way
+Every script is a tool on every connection, and every built-in on every
+connection with roots. What a token reaches is up to its scope, the same way
 for connections and for tools:
 
 | Connections | Tools | Gets |
@@ -403,7 +421,7 @@ and only for tools they may call.
 ## Tokens and connecting an agent
 
 ```sh
-airlock token create claude-web --tag web --tool tail_log \
+airlock token create claude-web --tag web --tool tail_log --tool read_file \
   --cidr 192.0.2.10/32 --rate 60/min --expires 30d      # prints the token once
 ```
 
@@ -418,7 +436,7 @@ claude mcp add --transport http airlock https://airlock.example.com:8443/mcp \
   --header "Authorization: Bearer $(cat claude-web.token)"
 ```
 
-The agent gets one tool per script it can reach, plus
+The agent gets one tool per script and built-in it can reach, plus
 `list_targets` (names, descriptions, tags and tools of its targets — no addresses). Each tool takes `target`, and fan-out tools also `targets` or
 `tags` (every target with any of them).
 
@@ -442,6 +460,8 @@ safely. Choose per connection with `--runner-mode`:
   the whole script nor reports a timeout, so a server with it is
   refused.
   Interpreters get the same root-ownership check. What you give up:
+  - **built-in tools** are not offered on the connection, since keeping them
+    inside `roots` needs the runner's kernel-enforced path checks;
   - the script reaches the interpreter through a pipe rather than a sealed
     in-memory file, so an interpreter that must seek in its script file won't work;
   - stopping a timed-out script relies on the server's `timeout`, and the output
@@ -511,7 +531,7 @@ ssh ops@web-1.example.com sh -s -- /etc/ssh/authorized_keys/%u < scripts/footpri
 Then, with the connection in kept mode:
 
 1. `airlock connection test web-1` shows the architecture and `installed`.
-2. Through your agent (or `airlock tool run`): one script tool,
+2. Through your agent (or `airlock tool run`): one script tool, one built-in,
    a fan-out call across two connections, and a dry run of a tool that has
    `dry_run`.
 3. `airlock connection uninstall web-1`.
@@ -585,8 +605,8 @@ mise run itest         # builds, then runs ./itest against its own stack
 
 The tests start a separate stack (project `airlock-itest` on
 `127.0.0.1:18443`, state in `.itest/`), so the dev stack keeps running. They
-cover tools end to end (all three runner modes, password logins, fan-out),
-big output (`read_output` pages and the resource compared by SHA-256, another token refused),
+cover tools end to end (all three runner modes, password logins, fan-out, built-ins),
+big output (`read_output` pages and the resource compared by SHA-256, another token refused) and `find`/`grep` paging,
 live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the

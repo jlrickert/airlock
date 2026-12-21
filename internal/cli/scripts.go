@@ -502,7 +502,7 @@ func hasAnyTag(tags, want []string) bool {
 	return len(want) == 0 || spec.FirstTag(tags, want) != ""
 }
 
-// ownTags drops the automatic tags (script, writes, the type),
+// ownTags drops the automatic tags (script, builtin, writes, the type),
 // which lists show in columns of their own.
 func ownTags(tags []string) []string {
 	var out []string

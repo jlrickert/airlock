@@ -50,6 +50,7 @@ func TestRequestParsing(t *testing.T) {
 		"trailing":      {`{"v":1,"op":"probe"} {"v":1}`, protocol.CodeBadRequest},
 		"too large":     {`{"v":1,"op":"probe","request_id":"` + strings.Repeat("x", protocol.MaxRequest) + `"}`, protocol.CodeBadRequest},
 		"run no tool":   {`{"v":1,"op":"run"}`, protocol.CodeBadRequest},
+		"bad builtin":   {`{"v":1,"op":"builtin","builtin":"rm"}`, protocol.CodeUnknownTool},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -79,6 +80,9 @@ func TestProbe(t *testing.T) {
 	}
 	if !r.Probe.Interpreters[0].OK || r.Probe.Interpreters[1].OK {
 		t.Fatalf("interpreters: %+v", r.Probe.Interpreters)
+	}
+	if len(r.Probe.Builtins) == 0 {
+		t.Fatal("no builtins reported")
 	}
 }
 

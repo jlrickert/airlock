@@ -19,7 +19,7 @@ func tagCmd(a *App) *cobra.Command {
 		Short: "List every tag in use, with the connections and tools that have it",
 		Long: `List every tag in use, with how many connections and tools have it.
 
-AUTO marks a tag airlock gives a tool itself: script, the
+AUTO marks a tag airlock gives a tool itself: script or builtin, the
 script's type (shell, python, ...), and writes for a tool that writes.
 A token reaches what it allows by name or by any of its tags, minus what
 it denies by name or tag (deny wins), e.g.

@@ -163,7 +163,7 @@ func tokenCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&denyTags, "deny-tag", nil, "never reach connections with this tag; deny wins (repeatable)")
 	f.BoolVar(&allTools, "all-tools", false, "allow every tool, including ones added later")
 	f.StringArrayVar(&tools, "tool", nil, "tool the token may call (repeatable)")
-	f.StringArrayVar(&toolTags, "tool-tag", nil, "also allow tools with this tag (repeatable; any of them; automatic tags work too: script, writes, python...)")
+	f.StringArrayVar(&toolTags, "tool-tag", nil, "also allow tools with this tag (repeatable; any of them; automatic tags work too: script, builtin, writes, python...)")
 	f.StringArrayVar(&denyTools, "deny-tool", nil, "never allow this tool; deny wins (repeatable)")
 	f.StringArrayVar(&denyToolTags, "deny-tool-tag", nil, "never allow tools with this tag, e.g. writes for read-only; deny wins (repeatable)")
 	f.StringArrayVar(&cidrs, "cidr", nil, "client address range allowed to use the token (repeatable)")

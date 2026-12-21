@@ -1,18 +1,21 @@
 // Package runner is airlock-runner's logic: it reads one request, checks it,
-// runs a script, and writes one response. It writes
+// runs a script or a built-in tool, and writes one response. It writes
 // nothing on the server and never uses a shell.
 package runner
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/protocol"
+	"github.com/jlrickert/airlock/internal/spec"
 )
 
 // Config is the runner's environment.
@@ -47,6 +50,8 @@ func handle(ctx context.Context, in io.Reader, cfg Config) protocol.Response {
 	switch req.Op {
 	case protocol.OpRun:
 		resp = runScript(ctx, &req, cfg)
+	case protocol.OpBuiltin:
+		resp = runBuiltin(ctx, &req)
 	case protocol.OpProbe:
 		resp = probe(&req, cfg)
 	default:
@@ -69,8 +74,40 @@ func runScript(ctx context.Context, req *protocol.Request, cfg Config) protocol.
 	return res.Response(req.Tool.WithDefaults())
 }
 
+func runBuiltin(ctx context.Context, req *protocol.Request) protocol.Response {
+	tool, ok := builtin.Get(req.Builtin)
+	if !ok {
+		return protocol.Fail(req.RequestID, protocol.CodeUnknownTool, fmt.Sprintf("unknown built-in %q", req.Builtin))
+	}
+	if req.DryRun {
+		return protocol.Fail(req.RequestID, protocol.CodeDryRunUnsupported, "built-in tools have no dry run")
+	}
+	vals, err := tool.Params.Validate(req.Params)
+	if err != nil {
+		return protocol.Fail(req.RequestID, protocol.CodeInvalidParams, err.Error())
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(spec.DefaultTimeout))
+	defer cancel()
+	out, truncated, next, err := RunBuiltin(ctx, req.Builtin, vals, req.Roots)
+	if err != nil {
+		if be, ok := errors.AsType[*BuiltinError](err); ok {
+			return protocol.Fail(req.RequestID, be.Code, be.Message)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return protocol.Response{OK: true, ExitCode: -1, TimedOut: true}
+		}
+		return protocol.Fail(req.RequestID, protocol.CodeInternal, err.Error())
+	}
+	return protocol.Response{OK: true, Stdout: out, Truncated: truncated, NextOffset: next}
+}
+
+// BuiltinError is a refusal with a protocol error code.
+type BuiltinError struct{ Code, Message string }
+
+func (e *BuiltinError) Error() string { return e.Message }
+
 func probe(req *protocol.Request, cfg Config) protocol.Response {
-	p := &protocol.Probe{Version: cfg.Version, Arch: runtime.GOARCH}
+	p := &protocol.Probe{Version: cfg.Version, Arch: runtime.GOARCH, Builtins: builtin.Names()}
 	for _, path := range req.Interpreters {
 		st := protocol.InterpreterStatus{Path: path, OK: true}
 		if err := cfg.CheckInterpreter(path); err != nil {

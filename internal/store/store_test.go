@@ -110,6 +110,9 @@ func TestScriptVersions(t *testing.T) {
 
 func TestScriptValidation(t *testing.T) {
 	s := open(t)
+	if _, err := s.SaveScript(def(t, "read_file"), []byte("x"), ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("built-in name: %v", err)
+	}
 	if _, err := s.SaveScript(def(t, "list_targets"), []byte("x"), ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("list_targets: %v", err)
 	}
@@ -131,7 +134,8 @@ func fixture(t *testing.T, s *Store) *vault.Keyring {
 	must[Credential](t)(s.PutCredential(Credential{Name: "web-key", Kind: CredentialSSHKey, PublicKey: "ssh-ed25519 AAAA"}, []byte("PRIVATE"), k, false))
 	must[Connection](t)(s.CreateConnection(Connection{
 		Name: "web-1", Host: "web-1.example.com", User: "deploy", Credential: "web-key",
-		Tags: []string{"prod"},
+		Tags:  []string{"prod"},
+		Roots: map[string]string{"logs": "/var/log/app"},
 	}))
 	return k
 }
@@ -151,6 +155,7 @@ func TestConnections(t *testing.T) {
 		"host":   {Name: "a", Host: "bad host", User: "u", Credential: "web-key"},
 		"user":   {Name: "a", Host: "h", User: "-u", Credential: "web-key"},
 		"mode":   {Name: "a", Host: "h", User: "u", Credential: "web-key", RunnerMode: "daemon"},
+		"root":   {Name: "a", Host: "h", User: "u", Credential: "web-key", Roots: map[string]string{"r": "rel/path"}},
 		"interp": {Name: "a", Host: "h", User: "u", Credential: "web-key", Interpreters: map[string]string{"python": "python3"}},
 		"type":   {Name: "a", Host: "h", User: "u", Credential: "web-key", Interpreters: map[string]string{"cobol": "/bin/x"}},
 		"name":   {Name: "A", Host: "h", User: "u", Credential: "web-key"},
@@ -241,7 +246,7 @@ func TestTokens(t *testing.T) {
 		t.Fatalf("wrong secret: %v", err)
 	}
 	conn := must[Connection](t)(s.GetConnection("web-1"))
-	if !got.AllowsConnection(&conn) || !got.AllowsTool("uptime", nil) || !got.AllowsTool(builtin.ListTargets, nil) {
+	if !got.AllowsConnection(&conn) || !got.AllowsTool("uptime", nil) || got.AllowsTool("read_file", nil) || !got.AllowsTool(builtin.ListTargets, nil) {
 		t.Fatal("scope checks wrong")
 	}
 	if !got.AllowsAddr(netip.MustParseAddr("192.168.1.200")) || got.AllowsAddr(netip.MustParseAddr("10.0.0.8")) {
