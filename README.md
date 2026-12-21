@@ -253,6 +253,10 @@ The other pages do what the CLI does:
   (its last 50 audit records). Its page also tests it, clears a block and
   removes what airlock placed on the server. Import takes the JSON of
   `airlock connection export`.
+- **Credentials**: generate a key (its public half is shown for
+  `authorized_keys`), upload or paste a key, or store a password; import and
+  export encrypted bundles.
+- **Vault**: its state, and unlocking it while sealed.
 
 **Settings** holds what the GUI and new connections start from, saved on the
 gateway so every browser looks the same. Each has its own tab:
@@ -282,6 +286,7 @@ opens the page with that dialog open.
 
 Some actions need a full sign-in within the last five minutes, and the GUI asks
 for one first:
+- creating, importing, exporting or deleting credentials;
 - importing connections;
 - pinning a new host key;
 

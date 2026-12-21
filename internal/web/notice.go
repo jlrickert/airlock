@@ -21,6 +21,7 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"password-off":         "Password sign-in is off. Sign in with a passkey from now on.",
 	"script-saved":         "Saved. The new version is live.",
 	"script-tags-saved":    "Tags saved, as a new version.",
+	"vault-unlocked":       "Vault unlocked.",
 	"connection-saved":     "Connection saved.",
 	"settings-saved":       "Settings saved.",
 	"secret-set":           "Secret saved. Scripts get it from their next run.",
@@ -29,6 +30,8 @@ var notices = map[string]string{ // #nosec G101 -- messages shown after a change
 	"connection-unblocked": "Unblocked. The next call tries to log in again.",
 	"runner-removed":       "Removed everything airlock placed on the server.",
 	"host-key-pinned":      "Host key pinned.",
+	"credential-saved":     "Credential saved.",
+	"credential-deleted":   "Credential deleted.",
 	"script-rolled-back":   "Done. That version is live now.",
 	"script-deleted":       "Script deleted.",
 }

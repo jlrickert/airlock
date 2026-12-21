@@ -35,12 +35,15 @@ type PageHead struct {
 }
 
 // option is one choice of a select or a set of radios. A radio may also
-// have Small words after its label, a Help, a Hint under it.
+// have Small words after its label, a Help, a Hint under it, and a Body:
+// the define, rendered with Data, of the fields that go with it.
 type option struct {
 	Value, Label string
 	Selected     bool
 	Small, Hint  string
 	Help         Help
+	Body         string
+	Data         any
 }
 
 // TabBar is the tabs of a page split over several addresses, or of a part
@@ -168,7 +171,9 @@ type Field struct {
 	Blank                                            string
 	MinLength, MaxLength, Rows                       int
 	Required, Autofocus, Prose, LabelHidden, Checked bool
-	Options                                          []option
+	// Mono shows the label as code, for a name.
+	Mono    bool
+	Options []option
 	// Source is a textarea of code. Validate checks it as it is typed.
 	Source   bool
 	Validate *Validate
@@ -314,6 +319,15 @@ func newActivity(live bool, rows []auditRow, empty string, opts ...opt) (Activit
 	return a, err
 }
 
+func newChoice(value, label string, opts ...opt) (option, error) {
+	o := option{Value: value, Label: label}
+	err := apply(&o, "choice", opts)
+	if o.Help.Text != "" && o.Help.Label == "" {
+		o.Help.Label = "About " + strings.ToLower(label)
+	}
+	return o, err
+}
+
 func newField(kind, name, label string, opts ...opt) (Field, error) {
 	if name == "" {
 		return Field{}, errors.New("field: needs a name")
@@ -381,6 +395,8 @@ var uiFuncs = template.FuncMap{
 	// crumbcode is a crumb named by a name, such as a script's.
 	"crumbcode": func(url, name string) Crumb { return Crumb{URL: url, Title: name, Mono: true} },
 	"optionsOf": optionsOf,
+	"choice":    newChoice,
+	"choices":   func(cs ...option) []option { return cs },
 	// row is an item with what it needs besides, as a table's row define
 	// gets it, for the same define used outside a table.
 	"row": func(it, ctx any) TableRow { return TableRow{it, ctx} },
@@ -405,6 +421,8 @@ var uiFuncs = template.FuncMap{
 				b.Help = h
 			case *Field:
 				b.Help = h
+			case *option:
+				b.Help = h
 			default:
 				return false
 			}
@@ -416,6 +434,8 @@ var uiFuncs = template.FuncMap{
 		return opt{"mono", func(b any) bool {
 			switch b := b.(type) {
 			case *PageHead:
+				b.Mono = true
+			case *Field:
 				b.Mono = true
 			default:
 				return false
@@ -529,6 +549,8 @@ var uiFuncs = template.FuncMap{
 			switch b := b.(type) {
 			case *Confirm:
 				b.Body, b.Data = name, data
+			case *option:
+				b.Body, b.Data = name, data
 			default:
 				return false
 			}
@@ -552,6 +574,8 @@ var uiFuncs = template.FuncMap{
 		return opt{"hint", func(b any) bool {
 			switch b := b.(type) {
 			case *Field:
+				b.Hint = h
+			case *option:
 				b.Hint = h
 			default:
 				return false

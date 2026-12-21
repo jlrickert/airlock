@@ -9,7 +9,7 @@
 {{define "overview-vault"}}
 <dl class="facts">
   <dt>State</dt>
-  <dd>{{if not .Initialized}}<span class="state err">not initialized</span>{{else if .Sealed}}<span class="state warn">sealed</span>{{else}}<span class="state ok">unlocked</span>{{end}}</dd>
+  <dd>{{if not .Initialized}}<span class="state err">not initialized</span>{{else if .Sealed}}<span class="state warn">sealed</span> <a href="/vault">Unlock</a>{{else}}<span class="state ok">unlocked</span>{{end}}</dd>
   {{- with .KDF}}
   <dt>Key derivation</dt><dd><code>{{.}}</code></dd>
   {{- end}}
@@ -20,6 +20,7 @@
 <dl class="facts">
   <dt><a href="/scripts">Scripts</a></dt><dd>{{.Scripts}}</dd>
   <dt><a href="/connections">Connections</a></dt><dd>{{.Connections}}</dd>
+  <dt><a href="/credentials">Credentials</a></dt><dd>{{.Credentials}}</dd>
 </dl>
 {{end}}
 

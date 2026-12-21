@@ -1187,11 +1187,12 @@
     vertical-align: middle;
   }
 
-  /* A set of choices under one name: radios (choose)
+  /* A set of choices under one name: checkboxes (checks), radios (choose)
    * or tags (tag-field). In choose each choice is a div: its radio, its
    * label, and after them a div of the fields that go with it, which shows
    * while it is chosen. Nothing is shown by a rule here, only hidden, so a
    * browser that does not know one shows it all. */
+  .checks,
   .choose,
   .tag-field {
     display: grid;
@@ -1206,7 +1207,7 @@
     gap: var(--s2);
   }
 
-  :is(.choose, .tag-field) legend {
+  :is(.checks, .choose, .tag-field) legend {
     margin-bottom: var(--s1);
     padding: 0;
     font-weight: 600;
