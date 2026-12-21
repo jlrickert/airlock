@@ -1,0 +1,27 @@
+version: "2"
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/jlrickert/airlock]
+linters:
+  enable: [staticcheck, gosec, errorlint, bodyclose, noctx, misspell]
+  settings:
+    gosec:
+      # G104 duplicates errcheck, which has the exclusions below.
+      excludes: [G104]
+    errcheck:
+      # Closing read-only descriptors and response bodies can't lose data;
+      # a failed write to the terminal has nowhere better to be reported.
+      exclude-functions:
+        - (*os.File).Close
+        - (io.ReadCloser).Close
+        - golang.org/x/sys/unix.Close
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+  exclusions:
+    rules:
+      # Tests build fixtures with ordinary permissions and read their own temp files.
+      - path: _test\.go
+        linters: [gosec, errcheck, noctx]

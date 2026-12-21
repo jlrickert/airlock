@@ -1,0 +1,16 @@
+# Versions CI uses: Go from go.mod, golangci-lint from the workflow.
+[tools]
+go = "1.27.5"
+golangci-lint = "2.15.0"
+
+[tasks.test]
+description = "Unit tests"
+run = "go test -race ./..."
+
+[tasks.lint]
+description = "go vet and golangci-lint"
+run = ["go vet ./...", "golangci-lint run ./..."]
+
+[tasks.check]
+description = "Build, lint and unit tests"
+depends = ["lint", "test"]
