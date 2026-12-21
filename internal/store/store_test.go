@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -213,6 +214,72 @@ func TestCredentials(t *testing.T) {
 	}
 }
 
+func TestTokens(t *testing.T) {
+	s := open(t)
+	fixture(t, s)
+
+	tok, secret, err := s.CreateToken(Token{Name: "acme", Kind: TokenAgent, Connections: Scope{Tags: []string{"prod"}},
+		Tools: Scope{Names: []string{"uptime"}}, CIDRs: []string{"10.0.0.7", "192.168.1.9/24"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secret) < 40 || secret[:4] != AgentPrefix {
+		t.Fatalf("secret %q", secret)
+	}
+	if tok.CIDRs[0] != "10.0.0.7/32" || tok.CIDRs[1] != "192.168.1.0/24" {
+		t.Fatalf("cidrs %v", tok.CIDRs)
+	}
+	got, err := s.LookupToken(secret)
+	if err != nil || got.Name != "acme" {
+		t.Fatalf("lookup: %+v %v", got, err)
+	}
+	if _, err := s.LookupToken(secret + "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("wrong secret: %v", err)
+	}
+	conn := must[Connection](t)(s.GetConnection("web-1"))
+	if !got.AllowsConnection(&conn) || !got.AllowsTool("uptime", nil) {
+		t.Fatal("scope checks wrong")
+	}
+	if !got.AllowsAddr(netip.MustParseAddr("192.168.1.200")) || got.AllowsAddr(netip.MustParseAddr("10.0.0.8")) {
+		t.Fatal("cidr checks wrong")
+	}
+	if !got.AllowsAddr(netip.MustParseAddr("::ffff:10.0.0.7")) {
+		t.Fatal("mapped address not unmapped")
+	}
+
+	// Owner tokens cannot claim limits the API would not apply.
+	for _, tok := range []Token{
+		{Name: "own-cidr", Kind: TokenOwner, CIDRs: []string{"10.0.0.5/32"}},
+	} {
+		if _, _, err := s.CreateToken(tok); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", tok.Name, err)
+		}
+	}
+	if _, _, err := s.CreateToken(Token{Name: "own", Kind: TokenOwner, Tools: Scope{All: true}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("scoped owner token: %v", err)
+	}
+	if _, err := s.UpdateToken("acme", func(t *Token) error { t.Kind = TokenOwner; return nil }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("kind change: %v", err)
+	}
+
+	// Expiry.
+	_, esecret, err := s.CreateToken(Token{Name: "short", Kind: TokenAgent, Expires: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	if _, err := s.LookupToken(esecret); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired token: %v", err)
+	}
+
+	if err := s.RevokeToken("acme"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LookupToken(secret); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked token: %v", err)
+	}
+}
+
 func TestWatch(t *testing.T) {
 	s := open(t)
 	ch, cancel := s.Watch()
@@ -344,6 +411,39 @@ func TestConnectionOwnedFields(t *testing.T) {
 	}
 }
 
+func TestCurrentToken(t *testing.T) {
+	s := open(t)
+	now := time.Now().UTC()
+	s.now = func() time.Time { return now }
+	tok, _, err := s.CreateToken(Token{Name: "a", Kind: TokenAgent, Tools: Scope{All: true}, Expires: now.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateToken("a", func(t *Token) error { t.Connections = Scope{All: true}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if cur, err := s.CurrentToken(tok); err != nil || !cur.Connections.All {
+		t.Fatalf("an updated token is still the same token: %+v %v", cur, err)
+	}
+	now = now.Add(2 * time.Hour)
+	if _, err := s.CurrentToken(tok); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired: %v", err)
+	}
+	now = now.Add(-2 * time.Hour)
+	if err := s.RevokeToken("a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateToken(Token{Name: "a", Kind: TokenAgent, Tools: Scope{All: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CurrentToken(tok); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a token made again under the same name passed as the old one: %v", err)
+	}
+	if b, _ := json.Marshal(must[Token](t)(s.GetToken("a"))); bytes.Contains(b, []byte("hash")) {
+		t.Fatalf("the hash is exposed: %s", b)
+	}
+}
+
 // Watchers hear about what decides who may do what, and nothing else.
 func TestWatchScope(t *testing.T) {
 	s := open(t)
@@ -367,6 +467,10 @@ func TestWatchScope(t *testing.T) {
 	for name, change := range map[string]func() error{
 		"connection": func() error {
 			_, err := s.UpdateConnection("web-1", func(c *Connection) error { c.User = "root"; return nil })
+			return err
+		},
+		"token": func() error {
+			_, _, err := s.CreateToken(Token{Name: "a", Kind: TokenAgent, Tools: Scope{All: true}})
 			return err
 		},
 	} {

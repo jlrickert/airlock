@@ -1,0 +1,295 @@
+package store
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/netip"
+	"strings"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/jlrickert/airlock/internal/spec"
+)
+
+// bTokens holds tokens by name, bTokenHashes each token's name by the hash
+// of its secret.
+var (
+	bTokens      = bucket("tokens")
+	bTokenHashes = bucket("token_hashes")
+)
+
+// Token kinds and their secret prefixes. Every airlock secret starts
+// "al", a letter and an underscore.
+const (
+	TokenAgent  = "agent"
+	TokenOwner  = "owner"
+	AgentPrefix = "alk_"
+	OwnerPrefix = "alo_"
+)
+
+// TokenPrefixes maps each token kind to its secret's prefix.
+func TokenPrefixes() map[string]string {
+	return map[string]string{TokenAgent: AgentPrefix, TokenOwner: OwnerPrefix}
+}
+
+// ErrExpired means the token exists but has expired.
+var ErrExpired = errors.New("token expired")
+
+// Token is an API credential. Only its secret's SHA-256 is stored, and
+// that never leaves this package. Agent tokens are
+// accepted on /mcp only and are scoped; owner tokens
+// are accepted on /api only and carry full rights.
+type Token struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Hint string `json:"hint"`
+	// Connections are the connections the token reaches, and Tools the
+	// tools it may call on them. Tools are matched against each tool's
+	// tags including the automatic ones (spec.AutoTag): deny writes for
+	// read-only tools.
+	Connections   Scope     `json:"connections,omitzero"`
+	Tools         Scope     `json:"tools,omitzero"`
+	CIDRs         []string  `json:"cidrs,omitempty"`
+	RatePerMinute int       `json:"rate_per_minute,omitempty"`
+	Expires       time.Time `json:"expires,omitzero"`
+	Created       time.Time `json:"created"`
+	Updated       time.Time `json:"updated"`
+
+	// hash is the SHA-256 of the secret, set on tokens read from the
+	// store.
+	hash string
+}
+
+// Generation tells one token from a later one made under the same name:
+// it changes with the secret. It is empty for a token that did not come
+// from the store, and is for comparing only, never for showing.
+func (t Token) Generation() string { return t.hash }
+
+// tokenRecord is a token as stored: the public fields and the hash of
+// its secret.
+type tokenRecord struct {
+	Token
+	Hash string `json:"hash"`
+}
+
+func getToken(b *bolt.Bucket, name string) (Token, bool, error) {
+	r, found, err := getJSON[tokenRecord](b, name)
+	r.hash = r.Hash
+	return r.Token, found, err
+}
+
+func putToken(b *bolt.Bucket, t Token) error {
+	return putJSON(b, []byte(t.Name), tokenRecord{Token: t, Hash: t.hash})
+}
+
+// Expired reports whether the token has expired at now.
+func (t *Token) Expired(now time.Time) bool { return !t.Expires.IsZero() && !now.Before(t.Expires) }
+
+// HashToken returns the stored form of a token secret.
+func HashToken(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
+}
+
+func hasTokenPrefix(secret string) bool {
+	for _, p := range TokenPrefixes() {
+		if strings.HasPrefix(secret, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func newSecret(prefix string) string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return prefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func checkToken(t *Token) error {
+	if err := checkName("token", t.Name); err != nil {
+		return err
+	}
+	switch t.Kind {
+	case TokenAgent:
+	case TokenOwner:
+		// The API does not apply address or rate limits, so a token
+		// must not claim them.
+		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
+			return invalid("%s tokens have no scope, address or rate limits", t.Kind)
+		}
+	default:
+		return invalid("token kind must be agent or owner")
+	}
+	if err := t.Connections.check("connection", NameRe); err != nil {
+		return err
+	}
+	if err := t.Tools.check("tool", spec.NameRe); err != nil {
+		return err
+	}
+	for i, c := range t.CIDRs {
+		p, err := netip.ParsePrefix(c)
+		if err != nil {
+			a, aerr := netip.ParseAddr(c)
+			if aerr != nil {
+				return invalid("cidr %q: %v", c, err)
+			}
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		t.CIDRs[i] = UnmapPrefix(p).String()
+	}
+	t.CIDRs = normalizeList(t.CIDRs)
+	if t.RatePerMinute < 0 {
+		return invalid("rate must not be negative")
+	}
+	return nil
+}
+
+// CreateToken stores a new token and returns it with its secret, which is
+// not kept and cannot be shown again.
+func (s *Store) CreateToken(t Token) (Token, string, error) {
+	if err := checkToken(&t); err != nil {
+		return t, "", err
+	}
+	prefix := TokenPrefixes()[t.Kind]
+	secret := newSecret(prefix)
+	t.hash = HashToken(secret)
+	t.Hint = secret[:len(prefix)+4] + "…" + secret[len(secret)-4:]
+	t.Created = s.now()
+	t.Updated = t.Created
+	if t.Expired(t.Created) {
+		return t, "", invalid("expiry is in the past")
+	}
+	err := s.update(func(tx *bolt.Tx) error {
+		tokens := tx.Bucket(bTokens)
+		if tokens.Get([]byte(t.Name)) != nil {
+			return exists("token", t.Name)
+		}
+		if err := tx.Bucket(bTokenHashes).Put([]byte(t.hash), []byte(t.Name)); err != nil {
+			return err
+		}
+		return putToken(tokens, t)
+	})
+	if err != nil {
+		return t, "", err
+	}
+	return t, secret, nil
+}
+
+// LookupToken finds the token for a presented secret. Unknown secrets
+// return ErrNotFound and expired ones ErrExpired.
+func (s *Store) LookupToken(secret string) (Token, error) {
+	var t Token
+	if !hasTokenPrefix(secret) {
+		return t, fmt.Errorf("token: %w", ErrNotFound)
+	}
+	h := HashToken(secret)
+	err := s.db.View(func(tx *bolt.Tx) error {
+		name := tx.Bucket(bTokenHashes).Get([]byte(h))
+		if name == nil {
+			return fmt.Errorf("token: %w", ErrNotFound)
+		}
+		var found bool
+		var err error
+		t, found, err = getToken(tx.Bucket(bTokens), string(name))
+		if err == nil && (!found || t.hash != h) {
+			err = fmt.Errorf("token: %w", ErrNotFound)
+		}
+		return err
+	})
+	if err != nil {
+		return Token{}, err
+	}
+	if t.Expired(s.now()) {
+		return Token{}, ErrExpired
+	}
+	return t, nil
+}
+
+// UpdateToken applies fn to a token's scope and saves it. The name, kind
+// and secret cannot change.
+func (s *Store) UpdateToken(name string, fn func(*Token) error) (Token, error) {
+	var t Token
+	err := s.update(func(tx *bolt.Tx) error {
+		tokens := tx.Bucket(bTokens)
+		var found bool
+		var err error
+		t, found, err = getToken(tokens, name)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return notFound("token", name)
+		}
+		orig := t
+		if err := fn(&t); err != nil {
+			return err
+		}
+		if t.Name != orig.Name || t.Kind != orig.Kind || t.hash != orig.hash || t.Hint != orig.Hint {
+			return invalid("a token's name, kind and secret cannot change")
+		}
+		if err := checkToken(&t); err != nil {
+			return err
+		}
+		t.Updated = s.now()
+		return putToken(tokens, t)
+	})
+	return t, err
+}
+
+// GetToken returns one token.
+func (s *Store) GetToken(name string) (Token, error) {
+	var t Token
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var found bool
+		var err error
+		t, found, err = getToken(tx.Bucket(bTokens), name)
+		if err == nil && !found {
+			err = notFound("token", name)
+		}
+		return err
+	})
+	return t, err
+}
+
+// CurrentToken returns the stored token when it is still the one prev was
+// read as: the same secret, not expired. A token revoked since, or made
+// again under the same name, is ErrNotFound; an expired one ErrExpired.
+func (s *Store) CurrentToken(prev Token) (Token, error) {
+	t, err := s.GetToken(prev.Name)
+	if err != nil {
+		return Token{}, err
+	}
+	if t.hash != prev.hash {
+		return Token{}, notFound("token", prev.Name)
+	}
+	if t.Expired(s.now()) {
+		return Token{}, ErrExpired
+	}
+	return t, nil
+}
+
+// RevokeToken deletes a token; its secret stops working at once.
+func (s *Store) RevokeToken(name string) error {
+	return s.update(func(tx *bolt.Tx) error {
+		tokens := tx.Bucket(bTokens)
+		t, found, err := getToken(tokens, name)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return notFound("token", name)
+		}
+		if err := tx.Bucket(bTokenHashes).Delete([]byte(t.hash)); err != nil {
+			return err
+		}
+		return tokens.Delete([]byte(name))
+	})
+}
