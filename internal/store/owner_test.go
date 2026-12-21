@@ -11,12 +11,40 @@ import (
 func TestOwner(t *testing.T) {
 	s := open(t)
 	o, err := s.GetOwner()
-	if err != nil || o.HasPassword() {
+	if err != nil || o.HasPassword() || !o.PasswordLogin {
 		t.Fatalf("fresh owner %+v %v", o, err)
 	}
 	if _, err := s.UpdateOwner(func(o *Owner) error { o.PasswordHash = "$argon2id$x"; return nil }); err != nil {
 		t.Fatal(err)
 	}
+	// Password login cannot go off without a passkey.
+	if _, err := s.UpdateOwner(func(o *Owner) error { o.PasswordLogin = false; return nil }); !errors.Is(err, ErrLastPasskey) {
+		t.Fatalf("turned password login off without a passkey: %v", err)
+	}
+	if err := s.AddPasskey(Passkey{ID: "k1", Name: "laptop", Credential: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddPasskey(Passkey{ID: "k1", Name: "again", Credential: []byte(`{}`)}); !errors.Is(err, ErrExists) {
+		t.Fatalf("duplicate passkey: %v", err)
+	}
+	if _, err := s.UpdateOwner(func(o *Owner) error { o.PasswordLogin = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// ...and the last passkey cannot go while it is off.
+	if err := s.DeletePasskey("k1"); !errors.Is(err, ErrLastPasskey) {
+		t.Fatalf("deleted the last passkey: %v", err)
+	}
+	if err := s.UpdatePasskey("k1", func(p *Passkey) error { p.Name = "work laptop"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdatePasskey("k1", func(p *Passkey) error { p.Name = ""; return nil }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty name: %v", err)
+	}
+	ps, _ := s.ListPasskeys()
+	if len(ps) != 1 || ps[0].Name != "work laptop" {
+		t.Fatalf("passkeys %+v", ps)
+	}
+
 	if err := s.PutWebSession(WebSession{ID: "s1", LastSeen: time.Now()}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -27,8 +55,11 @@ func TestOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	o, _ = s.GetOwner()
-	if o.TOTP != nil || o.PasswordHash != "$argon2id$x" {
+	if o.TOTP != nil || !o.PasswordLogin || o.PasswordHash != "$argon2id$x" {
 		t.Fatalf("after reset %+v", o)
+	}
+	if ps, _ := s.ListPasskeys(); len(ps) != 0 {
+		t.Fatalf("passkeys survived reset: %+v", ps)
 	}
 	if _, err := s.GetWebSession("s1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("session survived reset: %v", err)

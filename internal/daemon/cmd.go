@@ -205,6 +205,7 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 		Short: "Set the password for the web GUI",
 		Long: "Sets the owner's web GUI password. Web sessions end" +
 			", TOTP (sealed under the old password) is turned off" +
+			", and passkeys are kept" +
 			".",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -234,7 +235,7 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 
 	ownerCmd.AddCommand(&cobra.Command{
 		Use:   "reset-factors",
-		Short: "Break glass: remove TOTP",
+		Short: "Break glass: remove passkeys and TOTP and turn password login back on",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := loadCfg()
@@ -247,7 +248,7 @@ func NewCommand(version string, stdio IO) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(stdio.Err, "TOTP removed; web sessions have ended")
+			fmt.Fprintln(stdio.Err, "passkeys and TOTP removed; password login is on; web sessions have ended")
 			return nil
 		},
 	})

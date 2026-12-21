@@ -182,7 +182,7 @@ func (s *Service) SetPassword(who audit.Actor, pw string) error {
 	return nil
 }
 
-// ResetFactors removes TOTP and
+// ResetFactors removes the passkeys and TOTP, turns password login on and
 // ends every web session.
 func (s *Service) ResetFactors(who audit.Actor) error {
 	if err := s.Store.ResetFactors(); err != nil {

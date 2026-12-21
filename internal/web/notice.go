@@ -9,11 +9,16 @@ import (
 // notices are the messages a page shows after a change, by the key in its
 // ?notice= parameter, so no text from the address reaches the page.
 var notices = map[string]string{ // #nosec G101 -- messages shown after a change, not credentials
-	"password":      "Password changed. Your other sessions have ended.",
-	"totp-on":       "TOTP is on. Sign-in now asks for a code.",
-	"totp-off":      "TOTP is off.",
-	"session-ended": "Session ended.",
-	"others-ended":  "All other sessions have ended.",
+	"password":        "Password changed. Your other sessions have ended.",
+	"totp-on":         "TOTP is on. Sign-in now asks for a code.",
+	"totp-off":        "TOTP is off.",
+	"session-ended":   "Session ended.",
+	"others-ended":    "All other sessions have ended.",
+	"passkey-added":   "Passkey added.",
+	"passkey-renamed": "Passkey renamed.",
+	"passkey-removed": "Passkey removed.",
+	"password-on":     "Password sign-in is on.",
+	"password-off":    "Password sign-in is off. Sign in with a passkey from now on.",
 }
 
 // noticeURL is path with the notice to show there.

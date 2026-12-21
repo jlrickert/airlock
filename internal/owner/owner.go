@@ -102,7 +102,7 @@ func Code(err error) string {
 	switch {
 	case errors.As(err, &e):
 		return e.Code
-	case errors.As(err, &pe), errors.Is(err, store.ErrInvalid),
+	case errors.As(err, &pe), errors.Is(err, store.ErrInvalid), errors.Is(err, store.ErrLastPasskey),
 		errors.Is(err, sshkey.ErrPassphrase), errors.Is(err, sshkey.ErrInvalid):
 		return wire.CodeInvalid
 	case errors.Is(err, store.ErrNotFound):

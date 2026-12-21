@@ -63,6 +63,8 @@ func (s *Server) freshFor(w http.ResponseWriter, r *http.Request) bool {
 	}
 	to := "/reauth?next=" + url.QueryEscape(safeNext(back))
 	switch {
+	case strings.Contains(r.Header.Get("Accept"), "application/json"):
+		writeJSON(w, http.StatusForbidden, map[string]string{"reauth": to})
 	case r.Header.Get("HX-Request") != "":
 		w.Header().Set("HX-Redirect", to)
 		w.WriteHeader(http.StatusForbidden)
@@ -95,10 +97,17 @@ type sessionRow struct {
 
 type securityData struct {
 	// Tab is the open tab: signin or sessions.
-	Tab      string
-	Tabs     []tabItem
-	TOTP     bool
-	Sessions []sessionRow
+	Tab           string
+	Tabs          []tabItem
+	TOTP          bool
+	PasswordLogin bool
+	Passkeys      []store.Passkey
+	// RPID, UserID and CredentialIDs let the page tell the browser's
+	// password manager which passkeys still exist.
+	RPID          string
+	UserID        string
+	CredentialIDs string
+	Sessions      []sessionRow
 }
 
 // securityTabs are the Security page's tabs. A POST belongs on the tab
@@ -119,9 +128,19 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 	}
 	ws, _ := sessionFrom(r.Context())
 	now := s.cfg.Now()
-	d := securityData{
-		TOTP: o.TOTP != nil,
+	keys, err := s.cfg.Owner.Store.ListPasskeys()
+	if err != nil {
+		return v, err
 	}
+	d := securityData{
+		TOTP: o.TOTP != nil, PasswordLogin: o.PasswordLogin, Passkeys: keys,
+		RPID: s.wa.Config.RPID, UserID: b64.EncodeToString(o.PasskeyUserID),
+	}
+	ids := make([]string, len(keys))
+	for i, k := range keys {
+		ids[i] = k.ID
+	}
+	d.CredentialIDs = strings.Join(ids, " ")
 	for _, x := range all {
 		if now.Sub(x.LastSeen) > IdleTimeout || now.Sub(x.Created) > MaxAge {
 			continue
@@ -131,6 +150,8 @@ func (s *Server) securityView(r *http.Request) (view, error) {
 	d.Tab = securityTabs.of(r)
 	d.Tabs = securityTabs.items("", d.Tab, func(key string, t *tabItem) bool {
 		switch key {
+		case "signin":
+			t.Count = len(d.Passkeys)
 		case "sessions":
 			t.Count = len(d.Sessions)
 		}
@@ -402,6 +423,7 @@ func (s *Server) endSessions(w http.ResponseWriter, r *http.Request) {
 type reauthData struct {
 	TOTP     bool
 	Password bool
+	Passkey  bool
 	Next     string
 }
 
@@ -411,9 +433,10 @@ func (s *Server) reauthView(r *http.Request, next string) (view, error) {
 	if err != nil {
 		return v, err
 	}
+	n, err := s.cfg.Owner.Store.CountPasskeys()
 	v.Data = reauthData{
-		TOTP: o.TOTP != nil, Password: o.HasPassword(),
-		Next: safeNext(next),
+		TOTP: o.TOTP != nil, Password: o.PasswordLogin && o.HasPassword(),
+		Passkey: n > 0, Next: safeNext(next),
 	}
 	return v, err
 }

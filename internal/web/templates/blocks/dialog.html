@@ -1,0 +1,26 @@
+{{/* Dialogs. */}}
+
+{{/* confirm: a Confirm (confirm CSRF ID TITLE ACTION SUBMIT opts…). Asks
+     before a change: its title, then a line (text TEXT) or a define (body
+     DEFINE DATA), then the submit button and Cancel. A button with
+     commandfor=ID command="show-modal" opens it. Options: danger, wide,
+     hidden NAME VALUE (repeatable), text, body. */}}
+{{define "confirm"}}
+<dialog class="confirm{{if .Wide}} wide{{end}}" id="{{.ID}}" aria-labelledby="{{.ID}}-title">
+  <h2 id="{{.ID}}-title">{{.Title}}</h2>
+  <form method="post" action="{{.Action}}" class="stack">
+    {{- template "csrf" .CSRF}}
+    {{- range .Hidden}}
+    <input type="hidden" name="{{.Name}}" value="{{.Value}}">
+    {{- end}}
+    {{- with .Text}}
+    <p>{{codeText .}}</p>
+    {{- end}}
+    {{- part .Body .Data}}
+    <p class="actions">
+      <button type="submit" class="button{{if .Danger}} danger{{end}}">{{.Submit}}</button>
+      <button type="button" class="button quiet" commandfor="{{.ID}}" command="close">Cancel</button>
+    </p>
+  </form>
+</dialog>
+{{- end}}

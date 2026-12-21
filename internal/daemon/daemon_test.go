@@ -36,6 +36,7 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "tls": {"cert": "x"}}}`,
 		webCfg(`"listen": "0.0.0.0:8444", "base_url": "https://a.example.com"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://a.example.com"`),
+		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://10.0.0.1"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com/gui"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "a.example.com"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com", "allowed_cidrs": ["nope"]`),

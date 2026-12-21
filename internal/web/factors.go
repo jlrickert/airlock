@@ -125,7 +125,7 @@ func (s *Server) checkPassword(ctx context.Context, addr, password string) (stor
 	if err != nil {
 		return o, err
 	}
-	if o.PasswordHash == "" {
+	if o.PasswordHash == "" || !o.PasswordLogin {
 		return o, errNoPassword
 	}
 	if !s.limiter.Allow(addr) {

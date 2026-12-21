@@ -14,6 +14,11 @@ func TestSettings(t *testing.T) {
 	if again := s.Settings(); again.NewConnection.Port != 2222 {
 		t.Fatalf("saved %+v", again)
 	}
+	// Saving settings keeps the sign-in settings.
+	o := must[Owner](t)(s.GetOwner())
+	if !o.PasswordLogin {
+		t.Fatal("settings changed password login")
+	}
 
 	for name, bad := range map[string]Settings{
 		"runner": {NewConnection: ConnectionDefaults{RunnerMode: "sometimes"}},

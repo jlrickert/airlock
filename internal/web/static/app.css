@@ -65,6 +65,7 @@
     color-scheme: light dark;
 
     --line-strong: color-mix(in oklab, var(--line), var(--ink) 45%);
+    --scrim: light-dark(#16202a99, #000000b3);
     --shadow: light-dark(#16202a55, #000000a6);
 
     --sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
@@ -630,6 +631,7 @@
     margin: 0;
   }
 
+  .confirm .flash,
   .solo .flash,
   .unit-body .flash {
     margin: 0 0 var(--s4);
@@ -864,6 +866,12 @@
   .empty {
     margin: 0;
     color: var(--ink-dim);
+  }
+
+  .error {
+    margin: 0;
+    font-size: var(--t-small);
+    color: var(--err);
   }
 
   .state {
@@ -1229,6 +1237,54 @@
   .facts dd {
     margin: 0;
     font-variant-numeric: tabular-nums;
+  }
+}
+
+
+/* ======================================================================
+ * confirm (dialog.html)
+ *
+ * A dialog that asks before a change, or holds a form.
+ */
+
+@layer blocks {
+  .confirm {
+    width: min(var(--dialog), calc(100vw - var(--s6)));
+    padding: 0;
+    background: var(--surface-raised);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--lift) var(--shadow);
+  }
+
+  .confirm.wide {
+    width: min(var(--form-wide), calc(100vw - var(--s6)));
+  }
+
+  .confirm:modal {
+    overscroll-behavior: contain;
+  }
+
+  .confirm::backdrop {
+    background: var(--scrim);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .confirm h2 {
+    padding: var(--s3) var(--s4);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .confirm form {
+    padding: var(--s4);
+  }
+
+  /* A whole form in a dialog fills it. */
+  .confirm form.stack {
+    max-width: none;
+    align-items: stretch;
   }
 }
 
