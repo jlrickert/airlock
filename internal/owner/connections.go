@@ -76,8 +76,10 @@ func SameFingerprint(typed, real string) bool {
 	return typed == real
 }
 
-// CreateConnection creates a connection.
+// CreateConnection creates a connection, filling what it leaves out from
+// the owner's defaults for new connections.
 func (s *Service) CreateConnection(who audit.Actor, c store.Connection) (store.Connection, error) {
+	s.Store.ApplyDefaults(&c)
 	c, err := s.Store.CreateConnection(c)
 	if err != nil {
 		return c, err
@@ -141,6 +143,7 @@ func (s *Service) ImportConnections(ctx context.Context, who audit.Actor, items 
 	batch := make([]store.Connection, 0, len(items))
 	for _, it := range items {
 		c := it.Connection
+		s.Store.ApplyDefaults(&c)
 		switch {
 		case c.HostKey != "" && it.HostKeyFingerprint != "":
 			return nil, badRequest("connection %s: give host_key or host_key_fingerprint, not both", c.Name)

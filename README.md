@@ -228,7 +228,8 @@ airlock tool run tail_log --connection web-1 --param log=errors --param lines=20
 
 `connection create` fetches the
 server's host key and asks you to confirm its fingerprint (or pass `--host-key-fingerprint SHA256:…` after checking it out
-of band). Credentials and connections can be imported and exported in bulk
+of band). It takes `--user`, `--credential`, `--port` and
+`--runner-mode` from `airlock settings` when they are left out. Credentials and connections can be imported and exported in bulk
 (`import --file`, `export --file`); credential exports are always an
 encrypted bundle. A connection in an import file may carry its
 `host_key_fingerprint`; if any server presents a different key, nothing is
@@ -446,9 +447,10 @@ The agent gets one tool per script and built-in it can reach, plus
 ## Runner modes
 
 By default airlock places a small static binary on the server to run scripts
-safely. Choose per connection with `--runner-mode`:
+safely. Choose per connection with `--runner-mode`, and the one new
+connections start with under Settings (`airlock settings set --runner-mode`):
 
-- **kept** (default): stays at `~/.airlock/airlock-runner`. Its SHA-256 is
+- **kept** (default unless Settings says otherwise): stays at `~/.airlock/airlock-runner`. Its SHA-256 is
   checked before every call and it is replaced if it differs.
 - **ephemeral**: uploaded to `~/.airlock-run-<random>/` for each call; the
   runner deletes itself before running anything. Leftovers older than ten

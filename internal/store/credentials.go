@@ -117,7 +117,7 @@ func (s *Store) ListCredentials() ([]Credential, error) {
 }
 
 // DeleteCredential removes a credential. It refuses while a connection
-// uses it.
+// uses it, or while it is the default for new connections.
 func (s *Store) DeleteCredential(name string) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		creds := tx.Bucket(bCredentials)
@@ -136,6 +136,13 @@ func (s *Store) DeleteCredential(name string) error {
 		}
 		if len(users) > 0 {
 			return fmt.Errorf("credential %q is used by connections %v: %w", name, users, ErrInUse)
+		}
+		st, _, err := getJSON[Settings](tx.Bucket(bMeta), string(keySettings))
+		if err != nil {
+			return err
+		}
+		if st.NewConnection.Credential == name {
+			return fmt.Errorf("credential %q is the default for new connections (Settings): %w", name, ErrInUse)
 		}
 		return creds.Delete([]byte(name))
 	})

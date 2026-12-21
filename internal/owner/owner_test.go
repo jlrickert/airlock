@@ -152,6 +152,9 @@ func TestScriptStaleEdit(t *testing.T) {
 
 func TestImportConnections(t *testing.T) {
 	e := setup(t)
+	if _, err := e.Store.SaveSettings(store.Settings{NewConnection: store.ConnectionDefaults{RunnerMode: store.RunnerEphemeral}}); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	item := func(name, fp string) wire.ConnectionFileItem {
 		return wire.ConnectionFileItem{Connection: store.Connection{Name: name, Host: name + ".example.com", User: "deploy", Credential: "db"}, HostKeyFingerprint: fp}
@@ -181,6 +184,10 @@ func TestImportConnections(t *testing.T) {
 	c, err := e.Store.GetConnection("web-1")
 	if err != nil || c.User != "deploy" || c.Credential != "db" || c.Port != 22 || Fingerprint(c.HostKey) != fp {
 		t.Fatalf("imported %+v %v", c, err)
+	}
+	// The owner's defaults fill what an item leaves out.
+	if c.RunnerMode != store.RunnerEphemeral {
+		t.Fatalf("defaults not applied: %+v", c)
 	}
 	// One record per connection.
 	recs := e.records(ConnectionImport)

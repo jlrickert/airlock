@@ -119,6 +119,9 @@ func (s *Server) Handler() http.Handler {
 	route("GET /breakers", s.listBreakers)
 	route("DELETE /breakers/{name}", s.resetBreaker)
 
+	route("GET /settings", s.getSettings)
+	route("PUT /settings", s.putSettings)
+
 	route("GET /vault", s.vaultStatus)
 	route("POST /vault/unlock", s.unlockVault)
 

@@ -453,6 +453,7 @@ func TestOwnerChangesAudited(t *testing.T) {
 	e.do("POST", "/credentials", wire.CredentialCreate{Name: "web-key", Kind: store.CredentialSSHKey, Generate: true}, http.StatusCreated, nil)
 	e.do("POST", "/connections", store.Connection{Name: "web-1", Host: "web-1.example.com", User: "deploy", Credential: "web-key"}, http.StatusCreated, nil)
 	e.do("POST", "/tokens", store.Token{Name: "claude", Tools: store.Scope{All: true}}, http.StatusCreated, nil)
+	e.do("PUT", "/settings", store.Settings{}, http.StatusOK, nil)
 	e.do("DELETE", "/scripts/uptime", nil, http.StatusNoContent, nil)
 
 	recs, _ := e.ring.Read(0, audit.Filter{Actor: "owner"}, 0)
@@ -460,7 +461,7 @@ func TestOwnerChangesAudited(t *testing.T) {
 	for _, r := range recs {
 		got[r.Type] = r
 	}
-	for _, typ := range []string{"script_save", "credential_create", "connection_create", "token_create", "script_delete"} {
+	for _, typ := range []string{"script_save", "credential_create", "connection_create", "token_create", "settings_save", "script_delete"} {
 		r, ok := got[typ]
 		if !ok {
 			t.Errorf("no %s record in %+v", typ, recs)

@@ -56,3 +56,37 @@ func TestConnectionSecrets(t *testing.T) {
 	e.do("DELETE", "/connections/web-1/secrets/PGPASSWORD", nil, http.StatusNoContent, nil)
 	e.do("DELETE", "/connections/web-1/secrets/PGPASSWORD", nil, http.StatusNotFound, nil)
 }
+
+func TestSettingsAPI(t *testing.T) {
+	e := setup(t)
+	var got store.Settings
+	e.do("GET", "/settings", nil, http.StatusOK, &got)
+	e.do("POST", "/credentials", wire.CredentialCreate{Name: "k", Kind: store.CredentialSSHKey, Generate: true}, http.StatusCreated, nil)
+	in := store.Settings{
+		NewConnection: store.ConnectionDefaults{RunnerMode: store.RunnerEphemeral, User: "deploy", Credential: "k"}}
+	e.do("PUT", "/settings", in, http.StatusOK, &got)
+	if got.NewConnection.RunnerMode != store.RunnerEphemeral {
+		t.Fatalf("saved %+v", got)
+	}
+	e.do("PUT", "/settings", `{"color":"red"}`, http.StatusBadRequest, nil)
+	e.doAs(e.agent, "GET", "/settings", nil, http.StatusUnauthorized, nil)
+
+	// A create takes the defaults it left out, and not the tags.
+	var c store.Connection
+	e.do("POST", "/connections", store.Connection{Name: "web-9", Host: "web-9.example.com"}, http.StatusCreated, &c)
+	if c.RunnerMode != store.RunnerEphemeral || c.User != "deploy" || c.Credential != "k" || c.Port != 22 || len(c.Tags) != 0 {
+		t.Fatalf("created %+v", c)
+	}
+	e.do("POST", "/connections", store.Connection{Name: "web-8", Host: "web-8.example.com", RunnerMode: store.RunnerKept}, http.StatusCreated, &c)
+	if c.RunnerMode != store.RunnerKept {
+		t.Fatalf("a given runner mode was replaced: %+v", c)
+	}
+	var sum wire.ImportSummary
+	var hk wire.HostKey
+	e.do("POST", "/hostkeys", wire.HostKeyRequest{Host: "web-7.example.com"}, http.StatusOK, &hk)
+	e.do("POST", "/connections/import", wire.ConnectionImport{Items: []wire.ConnectionFileItem{
+		{Connection: store.Connection{Name: "web-7", Host: "web-7.example.com", HostKey: hk.HostKey}}}}, http.StatusOK, &sum)
+	if c, _ := e.st.GetConnection("web-7"); c.RunnerMode != store.RunnerEphemeral || c.User != "deploy" {
+		t.Fatalf("imported %+v", c)
+	}
+}

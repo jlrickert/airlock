@@ -143,8 +143,28 @@ here, after fixing the credential.`,
 		Short: "Add a server (its host key is fetched and pinned)",
 		Args:  nameArg(resourceNameRe, "connection"),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// What is not given comes from the owner's defaults for new
+			// connections (airlock settings), as the API would fill it; the
+			// port is needed here already, to read the host key.
+			fl := cmd.Flags()
+			if !fl.Changed("user") || !fl.Changed("credential") || !fl.Changed("port") {
+				var st store.Settings
+				if err := a.call(cmd.Context(), "GET", "/settings", nil, &st); err != nil {
+					return err
+				}
+				d := st.NewConnection
+				if !fl.Changed("user") {
+					user = d.User
+				}
+				if !fl.Changed("credential") {
+					cred = d.Credential
+				}
+				if !fl.Changed("port") && d.Port != 0 {
+					port = d.Port
+				}
+			}
 			if host == "" || user == "" || cred == "" {
-				return usagef("--host, --user and --credential are required")
+				return usagef("--host, --user and --credential are required (set defaults for the last two with airlock settings set)")
 			}
 			cn := store.Connection{Name: args[0], Description: desc, Tags: tags, Host: host, Port: port, User: user, Credential: cred, RunnerMode: mode}
 			var err error
@@ -170,10 +190,10 @@ here, after fixing the credential.`,
 	}
 	f := create.Flags()
 	f.StringVar(&host, "host", "", "server address")
-	f.IntVar(&port, "port", 22, "SSH port")
-	f.StringVar(&user, "user", "", "login user")
-	f.StringVar(&cred, "credential", "", "credential to log in with")
-	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing and offers no built-ins)")
+	f.IntVar(&port, "port", 22, "SSH port (default from airlock settings, else 22)")
+	f.StringVar(&user, "user", "", "login user (default from airlock settings)")
+	f.StringVar(&cred, "credential", "", "credential to log in with (default from airlock settings)")
+	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing and offers no built-ins); default from airlock settings, else kept")
 	f.StringVar(&desc, "description", "", "description")
 	f.StringArrayVar(&tags, "tag", nil, "tag, such as web or prod (repeatable)")
 	f.StringArrayVar(&vars, "var", nil, "variable K=V passed as AIRLOCK_VAR_K (repeatable)")

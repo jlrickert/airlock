@@ -524,6 +524,7 @@ func TestWatchScope(t *testing.T) {
 
 	must[Credential](t)(s.PutCredential(Credential{Name: "other", Kind: CredentialPassword, User: "u"}, []byte("pw"), k, false))
 	must[Connection](t)(s.SetConnectionSecret("web-1", "PGPASSWORD", []byte("x"), k))
+	must[Settings](t)(s.SaveSettings(Settings{}))
 	if signalled() {
 		t.Fatal("a change outside what decides access signalled")
 	}
@@ -543,5 +544,19 @@ func TestWatchScope(t *testing.T) {
 		if !signalled() {
 			t.Fatalf("a %s change did not signal", name)
 		}
+	}
+}
+
+func TestDeleteDefaultCredential(t *testing.T) {
+	s := open(t)
+	k := fixture(t, s)
+	must[Credential](t)(s.PutCredential(Credential{Name: "spare", Kind: CredentialPassword, User: "u"}, []byte("pw"), k, false))
+	must[Settings](t)(s.SaveSettings(Settings{NewConnection: ConnectionDefaults{Credential: "spare"}}))
+	if err := s.DeleteCredential("spare"); !errors.Is(err, ErrInUse) {
+		t.Fatalf("deleting the default credential: %v", err)
+	}
+	must[Settings](t)(s.SaveSettings(Settings{}))
+	if err := s.DeleteCredential("spare"); err != nil {
+		t.Fatal(err)
 	}
 }
