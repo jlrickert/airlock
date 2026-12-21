@@ -1,6 +1,8 @@
 package owner
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"time"
 
 	"github.com/jlrickert/airlock/internal/audit"
@@ -16,13 +18,14 @@ const (
 
 // CreateToken creates an agent token and returns it with its secret,
 // which is shown once. Owner tokens come only from the admin socket, so a
-// session cannot make itself a credential that outlives it.
+// session cannot make itself a credential that outlives it. CLI sessions
+// come only from an approved device login.
 func (s *Service) CreateToken(who audit.Actor, in store.Token) (store.Token, string, error) {
 	if in.Kind == "" {
 		in.Kind = store.TokenAgent
 	}
 	if in.Kind != store.TokenAgent {
-		err := badRequest("only agent tokens are made here: owner tokens come from airlockd owner-token on the gateway's machine")
+		err := badRequest("only agent tokens are made here: owner tokens come from airlockd owner-token on the gateway's machine, CLI sessions from airlock login")
 		s.record(TokenCreate, who, "", in.Name, err, "kind", in.Kind)
 		return in, "", err
 	}
@@ -38,6 +41,16 @@ func (s *Service) CreateOwnerToken(who audit.Actor, name string, expires time.Ti
 	return s.createToken(who, store.Token{Name: name, Kind: store.TokenOwner, Expires: expires})
 }
 
+// CreateCLISession creates the session token of a device login the owner
+// approved. client is what the terminal called itself.
+func (s *Service) CreateCLISession(who audit.Actor, client string) (store.Token, string, error) {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return store.Token{}, "", err
+	}
+	return s.createToken(who, store.Token{Name: "cli-" + hex.EncodeToString(b), Kind: store.TokenCLI}, "client", client)
+}
+
 func (s *Service) createToken(who audit.Actor, in store.Token, attrs ...any) (store.Token, string, error) {
 	t, secret, err := s.Store.CreateToken(in)
 	if err != nil {
@@ -48,11 +61,11 @@ func (s *Service) createToken(who audit.Actor, in store.Token, attrs ...any) (st
 }
 
 // UpdateToken replaces an agent token's scope and limits with in's.
-// Owner tokens have none to change.
+// Owner tokens and CLI sessions have none to change.
 func (s *Service) UpdateToken(who audit.Actor, name string, in store.Token) (store.Token, error) {
 	t, err := s.Store.UpdateToken(name, func(t *store.Token) error {
 		if t.Kind != store.TokenAgent {
-			return badRequest("owner tokens have no scope to change; revoke them instead")
+			return badRequest("owner tokens and CLI sessions have no scope to change; revoke them instead")
 		}
 		t.Connections, t.Tools = in.Connections, in.Tools
 		t.CIDRs, t.RatePerMinute, t.Expires = in.CIDRs, in.RatePerMinute, in.Expires

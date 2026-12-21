@@ -28,22 +28,29 @@ var (
 const (
 	TokenAgent  = "agent"
 	TokenOwner  = "owner"
+	TokenCLI    = "cli"
 	AgentPrefix = "alk_"
 	OwnerPrefix = "alo_"
+	CLIPrefix   = "alc_"
 )
 
 // TokenPrefixes maps each token kind to its secret's prefix.
 func TokenPrefixes() map[string]string {
-	return map[string]string{TokenAgent: AgentPrefix, TokenOwner: OwnerPrefix}
+	return map[string]string{TokenAgent: AgentPrefix, TokenOwner: OwnerPrefix, TokenCLI: CLIPrefix}
 }
+
+// CLISessionMax is the longest a CLI session token (from airlock login's
+// device flow) may live.
+const CLISessionMax = 12 * time.Hour
 
 // ErrExpired means the token exists but has expired.
 var ErrExpired = errors.New("token expired")
 
 // Token is an API credential. Only its secret's SHA-256 is stored, and
 // that never leaves this package. Agent tokens are
-// accepted on /mcp only and are scoped; owner tokens
-// are accepted on /api only and carry full rights.
+// accepted on /mcp only and are scoped; owner tokens and CLI session tokens
+// are accepted on /api only and carry full rights. CLI session tokens come
+// only from an approved device login and expire within CLISessionMax.
 type Token struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
@@ -129,14 +136,14 @@ func checkToken(t *Token) error {
 	}
 	switch t.Kind {
 	case TokenAgent:
-	case TokenOwner:
+	case TokenOwner, TokenCLI:
 		// The API does not apply address or rate limits, so a token
 		// must not claim them.
 		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
 			return invalid("%s tokens have no scope, address or rate limits", t.Kind)
 		}
 	default:
-		return invalid("token kind must be agent or owner")
+		return invalid("token kind must be agent or owner, or cli for a CLI session")
 	}
 	if err := t.Connections.check("connection", NameRe); err != nil {
 		return err
@@ -174,13 +181,24 @@ func (s *Store) CreateToken(t Token) (Token, string, error) {
 	t.Hint = secret[:len(prefix)+4] + "…" + secret[len(secret)-4:]
 	t.Created = s.now()
 	t.Updated = t.Created
+	if t.Kind == TokenCLI && t.Expires.IsZero() {
+		t.Expires = t.Created.Add(CLISessionMax)
+	}
 	if t.Expired(t.Created) {
 		return t, "", invalid("expiry is in the past")
+	}
+	if err := checkCLIExpiry(&t); err != nil {
+		return t, "", err
 	}
 	err := s.update(func(tx *bolt.Tx) error {
 		tokens := tx.Bucket(bTokens)
 		if tokens.Get([]byte(t.Name)) != nil {
 			return exists("token", t.Name)
+		}
+		if t.Kind == TokenCLI {
+			if err := sweepExpired(tx, t.Created); err != nil {
+				return err
+			}
 		}
 		if err := tx.Bucket(bTokenHashes).Put([]byte(t.hash), []byte(t.Name)); err != nil {
 			return err
@@ -246,6 +264,9 @@ func (s *Store) UpdateToken(name string, fn func(*Token) error) (Token, error) {
 			return invalid("a token's name, kind and secret cannot change")
 		}
 		if err := checkToken(&t); err != nil {
+			return err
+		}
+		if err := checkCLIExpiry(&t); err != nil {
 			return err
 		}
 		t.Updated = s.now()
@@ -314,4 +335,41 @@ func (s *Store) RevokeToken(name string) error {
 		}
 		return tokens.Delete([]byte(name))
 	})
+}
+
+// checkCLIExpiry keeps a CLI session token within CLISessionMax of its
+// creation, so it can never be stretched into a long-lived owner token.
+func checkCLIExpiry(t *Token) error {
+	if t.Kind != TokenCLI {
+		return nil
+	}
+	if t.Expires.IsZero() || t.Expires.After(t.Created.Add(CLISessionMax)) {
+		return invalid("CLI session tokens expire within %s", CLISessionMax)
+	}
+	return nil
+}
+
+// sweepExpired deletes expired CLI session tokens, so logins do not pile
+// up. Expired agent and owner tokens stay listed until revoked.
+func sweepExpired(tx *bolt.Tx, now time.Time) error {
+	tokens := tx.Bucket(bTokens)
+	all, err := listTokens(tokens)
+	if err != nil {
+		return err
+	}
+	var gone []Token
+	for _, t := range all {
+		if t.Kind == TokenCLI && t.Expired(now) {
+			gone = append(gone, t)
+		}
+	}
+	for _, t := range gone {
+		if err := tx.Bucket(bTokenHashes).Delete([]byte(t.hash)); err != nil {
+			return err
+		}
+		if err := tokens.Delete([]byte(t.Name)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

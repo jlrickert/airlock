@@ -14,6 +14,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.newView(r, "Overview", "/")
 	d := overviewData{Status: st}
+	if s.cfg.Devices != nil {
+		d.PendingLogins = s.cfg.Devices.Pending()
+	}
 	v.Data = d
 	if st.Vault.Sealed {
 		v.Warning = "The vault is sealed: no tool can run until it is unlocked."
@@ -23,4 +26,6 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 type overviewData struct {
 	wire.Status
+	// PendingLogins counts airlock login requests waiting on /device.
+	PendingLogins int
 }

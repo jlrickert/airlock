@@ -34,6 +34,7 @@ const (
 	ExitOK       = 0
 	ExitError    = 1
 	ExitUsage    = 2
+	ExitDenied   = 3
 	ExitNotFound = 4
 )
 
@@ -86,7 +87,7 @@ type Settings struct {
 }
 
 // Session is ~/.config/airlock/session.json (mode 0600): an owner token,
-// with its expiry.
+// or a CLI session token from a device login with its expiry.
 type Session struct {
 	Server  string    `json:"server"`
 	Token   string    `json:"token"`

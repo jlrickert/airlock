@@ -2015,6 +2015,13 @@
  */
 
 @layer pages {
+  /* Device sign-in: the code to compare. */
+
+  .user-code code {
+    font-size: 1.75rem;
+    letter-spacing: 0.15em;
+  }
+
   /* qr: a QR code to scan. It keeps its white ground in either scheme, as
    * scanners expect dark modules on light. */
   .qr {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/api"
+	"github.com/jlrickert/airlock/internal/approval"
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/owner"
@@ -74,6 +75,7 @@ type airlockd struct {
 
 	st        *store.Store
 	vs        *vault.State
+	devices   *approval.Devices
 	authority *access.Authority
 	gw        *gateway.Gateway
 	own       *owner.Service
@@ -188,6 +190,8 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			return sshtransport.FetchHostKey(ctx, host, port, dialTimeout)
 		}
 	}
+	// Pending CLI logins, approved in the GUI (without a GUI there is none).
+	d.devices = &approval.Devices{}
 	d.authority = access.New(st, events)
 	d.gw = gateway.New(gateway.Config{
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
@@ -199,7 +203,10 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	d.onClose(d.gw.Close)
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Audit: events}
 
-	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log}
+	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log, Devices: d.devices}
+	if cfg.Web != nil {
+		apiSrv.WebURL = strings.TrimRight(cfg.Web.BaseURL, "/")
+	}
 	mux := http.NewServeMux()
 	mux.Handle(wire.Prefix+"/", apiSrv.Handler())
 	mux.Handle("/mcp", d.gw.Handler())
@@ -214,7 +221,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			Owner: d.own, Log: log, BaseURL: cfg.Web.BaseURL,
 			PublicURL:    strings.TrimRight(cfg.API.PublicURL, "/"),
 			AllowedCIDRs: prefixes(cfg.Web.AllowedCIDRs), TrustedProxies: prefixes(cfg.Web.TrustedProxies),
-			Version: opts.Version, Tools: d.gw, Records: d.ring,
+			Version: opts.Version, Tools: d.gw, Records: d.ring, Devices: d.devices,
 		}); err != nil {
 			return d, fmt.Errorf("web: %w", err)
 		}

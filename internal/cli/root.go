@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -66,9 +67,11 @@ func loginCmd(a *App) *cobra.Command {
 	var tokenStdin bool
 	c := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in to a server",
+		Short: "Sign in to a server (approve in the web GUI, or use an owner token)",
 		Long: "Signs in to --server and saves the session in ~/.config/airlock/session.json (mode 0600). " +
-			"With --token-stdin it reads an owner token from airlockd owner token. " +
+			"By default it is a device login: it prints a link and a code, and waits while you approve it in " +
+			"the web GUI; the CLI session lasts at most 12 hours. " +
+			"With --token-stdin it reads an owner token from airlockd owner token instead, for gateways without the GUI. " +
 			"Never log in on a machine where an AI agent runs unattended.",
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -80,7 +83,11 @@ func loginCmd(a *App) *cobra.Command {
 				fmt.Fprintln(a.Err, "warning: plain http to a non-local server sends the token unencrypted")
 			}
 			sess := Session{Server: server, Kind: store.TokenOwner}
-			if sess.Token, err = a.readSecret("Owner token", "--token-stdin", tokenStdin, false); err != nil {
+			if tokenStdin {
+				if sess.Token, err = a.readSecret("Owner token", "--token-stdin", tokenStdin, false); err != nil {
+					return err
+				}
+			} else if sess, err = a.deviceLogin(cmd.Context(), server); err != nil {
 				return err
 			}
 			var info wire.SessionInfo
@@ -102,8 +109,51 @@ func loginCmd(a *App) *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().BoolVar(&tokenStdin, "token-stdin", false, "read an owner token from stdin")
+	c.Flags().BoolVar(&tokenStdin, "token-stdin", false, "read an owner token from stdin instead of approving in the browser")
 	return c
+}
+
+// deviceLogin runs the device flow: show the link and code, then poll
+// until the owner approves or denies it in the GUI, or it expires.
+func (a *App) deviceLogin(ctx context.Context, server string) (Session, error) {
+	host, _ := os.Hostname()
+	name := "airlock CLI"
+	if host != "" {
+		name += " on " + host
+	}
+	dc, err := client.StartDevice(ctx, server, name)
+	if err != nil {
+		// A 404 here means no GUI, not a missing resource.
+		return Session{}, &ExitErr{Code: ExitError, Err: fmt.Errorf("login failed: %w", err)}
+	}
+	fmt.Fprintf(a.Err, "To approve this login, open:\n\n  %s\n\nand check that it shows the code %s (or open %s and enter it).\nWaiting for approval...\n",
+		dc.VerificationURIComplete, dc.UserCode, dc.VerificationURI)
+	interval := time.Duration(max(dc.Interval, 1)) * time.Second
+	deadline := time.Now().Add(time.Duration(dc.ExpiresIn) * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return Session{}, ctx.Err()
+		case <-time.After(interval):
+		}
+		tok, outcome, err := client.PollDevice(ctx, server, dc.DeviceCode)
+		if err != nil {
+			return Session{}, fmt.Errorf("login failed: %w", err)
+		}
+		switch outcome {
+		case "":
+			return Session{Server: server, Token: tok.AccessToken, Kind: store.TokenCLI, Expires: tok.Expires}, nil
+		case "slow_down":
+			interval += 5 * time.Second
+		case "access_denied":
+			return Session{}, &ExitErr{Code: ExitDenied, Err: errors.New("login denied in the browser")}
+		case "expired_token":
+			return Session{}, &ExitErr{Code: ExitDenied, Err: errors.New("the code expired before it was approved; run airlock login again")}
+		}
+		if time.Now().After(deadline) {
+			return Session{}, &ExitErr{Code: ExitDenied, Err: errors.New("the code expired before it was approved; run airlock login again")}
+		}
+	}
 }
 
 func untilText(t time.Time) string {
@@ -132,9 +182,17 @@ func checkServer(server string) (string, error) {
 func logoutCmd(a *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Forget the saved session",
+		Short: "Forget the saved session, and end it on the server if it is a CLI session",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			var sess Session
+			if err := a.readJSON("session.json", &sess); err == nil && sess.Token != "" && sess.Kind == store.TokenCLI {
+				// Best effort: the session ends on the server too. An owner
+				// token stays valid until revoked.
+				if err := client.New(sess.Server, sess.Token).Do(cmd.Context(), "DELETE", "/session", nil, nil); err != nil {
+					fmt.Fprintf(a.Err, "warning: the server did not end the session (%v); it expires on its own\n", err)
+				}
+			}
 			if err := a.writeJSON("session.json", Session{}); err != nil {
 				return err
 			}
@@ -164,6 +222,9 @@ func whoamiCmd(a *App) *cobra.Command {
 			}
 			return a.show(out, func() {
 				what := "owner token " + info.Name
+				if info.Kind == store.TokenCLI {
+					what = "CLI session " + info.Name
+				}
 				fmt.Fprintf(a.Out, "%s at %s%s\n", what, c.Base, untilText(info.Expires))
 			})
 		},

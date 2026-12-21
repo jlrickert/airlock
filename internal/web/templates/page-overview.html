@@ -1,6 +1,9 @@
 {{define "content"}}
 {{- $d := .Data}}
 {{- template "pagehead" (pagehead . "Overview")}}
+{{- if $d.PendingLogins}}
+<p class="flash warn" role="status">A CLI login is waiting for approval. <a href="/device">Enter the code your terminal shows</a>.</p>
+{{- end}}
 {{- template "section" (section "vault" "Vault" "overview-vault" $d.Vault)}}
 {{- template "section" (section "counts" "Catalog" "overview-counts" $d)}}
 {{- template "section" (section "blocked" "Blocked connections" "overview-blocked" $d.Breakers (count (len $d.Breakers)))}}

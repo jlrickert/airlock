@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/jlrickert/airlock/internal/approval"
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/owner"
 	"github.com/jlrickert/airlock/internal/passwd"
@@ -59,6 +60,9 @@ type Config struct {
 	// Records holds recent audit records for the audit page; nil shows
 	// none.
 	Records *audit.Ring
+	// Devices holds CLI logins waiting for approval on /device; nil
+	// leaves the page out.
+	Devices *approval.Devices
 	// Now is the clock (default time.Now).
 	Now func() time.Time
 }
@@ -199,6 +203,11 @@ func (s *Server) routes() {
 	page("GET /tokens/{name}/tools", s.tokenPage)
 	page("GET /tokens/{name}/activity", s.tokenPage)
 	page("POST /tokens/{name}/revoke", s.revokeToken)
+	if s.cfg.Devices != nil {
+		page("GET /device", s.devicePage)
+		page("POST /device/approve", s.approveDevice)
+		page("POST /device/deny", s.denyDevice)
+	}
 	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
 	fresh("POST /security/sessions/end", s.endSessions)
 	fresh("POST /security/passkeys/options", s.passkeyRegisterOptions)

@@ -306,7 +306,7 @@ func (s *Server) updateToken(w http.ResponseWriter, r *http.Request) {
 	in, f, expires, problems := s.tokenFromForm(r)
 	f.Token.Name, f.Token.Kind, f.Token.Hint, f.Token.Created = old.Name, old.Kind, old.Hint, old.Created
 	if old.Kind != store.TokenAgent {
-		problems = []string{"Owner tokens have no scope to change. Revoke them instead."}
+		problems = []string{"Owner tokens and CLI sessions have no scope to change. Revoke them instead."}
 	}
 	if expires == keepExpiry {
 		in.Expires, f.Token.Expires = old.Expires, old.Expires

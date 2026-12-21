@@ -17,6 +17,7 @@ func TestClientDependencies(t *testing.T) {
 	server := []string{
 		"access",
 		"api",
+		"approval",
 		"daemon",
 		"gateway",
 		"owner",

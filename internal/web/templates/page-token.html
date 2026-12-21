@@ -12,6 +12,8 @@
 {{- end}}
 {{- if eq $t.Kind "owner"}}
 <p class="flash warn" role="status">An owner token reaches the whole API. It has no scope to change; revoke it when it is no longer needed.</p>
+{{- else if eq $t.Kind "cli"}}
+<p class="flash warn" role="status">A CLI session token is the owner's, for a limited time. It has no scope to change; revoke it to end the session.</p>
 {{- else}}
 {{- template "token-form" .}}
 {{- end}}
