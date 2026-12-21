@@ -33,6 +33,8 @@ type entry struct {
 type catalog struct {
 	conns map[string]store.Connection
 	tools map[string]*entry
+	// shell lists the connections where the token may run_command.
+	shell []string
 	// services are the tunnel services the token may open, by connection.
 	services map[string][]TargetService
 }
@@ -86,6 +88,9 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 			continue
 		}
 		c.conns[conn.Name] = conn
+		if tok.AllowsShell(&conn) {
+			c.shell = append(c.shell, conn.Name)
+		}
 		for _, sname := range slices.Sorted(maps.Keys(conn.Services)) {
 			if tok.AllowsService(&conn, sname) {
 				if c.services == nil {
@@ -111,6 +116,7 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 	for _, e := range c.tools {
 		sort.Strings(e.targets)
 	}
+	sort.Strings(c.shell)
 	return c, nil
 }
 
@@ -216,6 +222,28 @@ func (e *entry) description() string {
 	return sb.String()
 }
 
+// runCommandTool runs one command on a target that allows it. Unlike every
+// other tool it is not an approved script: the command is the agent's own.
+func runCommandTool(targets []string) *mcp.Tool {
+	return &mcp.Tool{
+		Name: builtin.RunCommand,
+		Description: "Run a shell command on a target, as the target's login user, and return its exit code, stdout and stderr. " +
+			"Only some targets allow it (see list_targets). There is no terminal and no stdin; the command runs in the " +
+			"account's login shell. Every command and its output are recorded and audited. Prefer the specific tools " +
+			"when one does the job.",
+		InputSchema: map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"target", "command"},
+			"properties": map[string]any{
+				"target":  map[string]any{"type": "string", "enum": targets, "description": "The target to run on."},
+				"command": map[string]any{"type": "string", "minLength": 1, "maxLength": maxCommand, "description": "The command line, run by the login shell."},
+				"timeout": map[string]any{"type": "string", "pattern": `^[0-9]+(ms|s|m)$`,
+					"description": "How long the command may run before it is stopped, e.g. 30s or 5m (default 30s, at most 10m)."},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(true)},
+	}
+}
+
 // listTargetsTool is the tool that lists a token's targets.
 func listTargetsTool() *mcp.Tool {
 	return &mcp.Tool{
@@ -264,6 +292,9 @@ func (c *catalog) targets(tags []string) []Target {
 			if slices.Contains(e.targets, conn.Name) {
 				t.Tools = append(t.Tools, name)
 			}
+		}
+		if slices.Contains(c.shell, conn.Name) {
+			t.Tools = append(t.Tools, builtin.RunCommand)
 		}
 		sort.Strings(t.Tools)
 		out = append(out, t)

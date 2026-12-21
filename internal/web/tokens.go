@@ -126,9 +126,11 @@ type resolvedTool struct {
 	Targets  []string
 }
 
-// URL is the tool's own page.
+// URL is the tool's own page; run_command has none.
 func (t resolvedTool) URL() string {
 	switch {
+	case t.Why == "shell":
+		return ""
 	case t.Builtin:
 		return "/builtins/" + url.PathEscape(t.Name)
 	}
@@ -426,7 +428,7 @@ func toolListOf(f tokenForm, q url.Values) filterView {
 	rows := make([]toolRow, 0, len(f.Resolved))
 	for _, t := range f.Resolved {
 		row := toolRow{Name: t.Name, Description: t.Description, Builtin: t.Builtin, Writes: t.Writes,
-			Tags: t.TagNames, Own: ownTags(t.TagNames), Why: t.Why, Targets: t.Targets}
+			Tags: t.TagNames, Own: ownTags(t.TagNames), Why: t.Why, Targets: t.Targets, NoPage: t.URL() == ""}
 		row.Type = "built-in"
 		if !t.Builtin {
 			row.Type = ""

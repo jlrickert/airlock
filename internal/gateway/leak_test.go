@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +19,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/jlrickert/airlock/internal/builtin"
+	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/protocol"
+	"github.com/jlrickert/airlock/internal/recording"
+	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -187,7 +191,10 @@ func setupLeak(t *testing.T) *leakEnv {
 		return err
 	})
 	tr := &fake.Transport{}
-	gw := New(Config{Store: st, Transport: tr})
+	reg := live.New(live.Config{Store: st})
+	t.Cleanup(func() { _ = reg.Close(context.Background()) })
+	shells := shell.New(shell.Config{Store: st, Transport: tr, Recordings: &recording.Store{Dir: filepath.Join(t.TempDir(), "rec")}, Live: reg})
+	gw := New(Config{Store: st, Transport: tr, Shells: shells})
 	t.Cleanup(gw.Close)
 	srv := httptest.NewServer(gw.Handler())
 	t.Cleanup(srv.Close)
@@ -294,6 +301,12 @@ func TestLeak(t *testing.T) {
 	if _, err := cs.ListTools(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
+	// run_command gives up the guarantee this test checks, so it must
+	// take both switches: neither is on here.
+	if slices.Contains(toolNames(t, cs), builtin.RunCommand) {
+		t.Fatal("run_command listed without the shell switches")
+	}
+
 	le.cap.set("list_targets")
 	try(cs, "list_targets", map[string]any{})
 	try(cs, "list_targets", map[string]any{"tags": []string{"web"}})
@@ -442,6 +455,30 @@ func TestLeak(t *testing.T) {
 	try(ns, "list_targets", map[string]any{})
 	try(ns, "read_file", map[string]any{"target": "web-1", "root": "logs", "path": "app.log"})
 	try(ns, "tail_log", map[string]any{"target": "web-1", "log": "app"})
+
+	// With both switches on, what a command prints is the server's own and
+	// not checked, but airlock's errors stay neutral.
+	must(t, func() error {
+		_, err := le.st.UpdateConnection("web-1", func(c *store.Connection) error { c.AllowShell = true; return nil })
+		return err
+	})
+	sh := le.connect(tok(store.Token{Name: "shelltoken", Connections: store.Scope{Names: []string{"web-1"}}, Shell: true}))
+	le.cap.set("run_command listing")
+	if _, err := sh.ListTools(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	try(sh, "list_targets", map[string]any{})
+	for i, failure := range le.failingErrors() {
+		le.cap.set(fmt.Sprintf("run_command transport error %d", i))
+		le.tr.SessionFunc = func(context.Context, store.Connection, transport.SessionRequest) (transport.Session, error) {
+			return nil, failure
+		}
+		try(sh, builtin.RunCommand, map[string]any{"target": "web-1", "command": "uptime"})
+	}
+	le.cap.set("run_command refusals")
+	try(sh, builtin.RunCommand, map[string]any{"target": "web-2", "command": "uptime"})
+	try(sh, builtin.RunCommand, map[string]any{"target": "web-1", "command": "uptime", "timeout": "1y"})
+	try(sh, builtin.RunCommand, map[string]any{"target": "web-1"})
 
 	le.cap.set("revoked mid-session")
 	must(t, func() error { return le.st.RevokeToken(canaryToken) })

@@ -124,9 +124,12 @@ const (
 	// it.
 	ListTargets = "list_targets"
 	// ReadOutput reads a call's kept output (output too big to return
-	// inline). It is listed for tokens that can run scripts,
+	// inline). It is listed for tokens that can run scripts or RunCommand,
 	// and reads only the calling token's own output.
 	ReadOutput = "read_output"
+	// RunCommand runs a command on a connection. It is listed only for
+	// tokens with Shell, on connections that allow shells.
+	RunCommand = "run_command"
 )
 
 // TagsMeta is the key in an MCP tool's _meta that carries the tool's
@@ -136,7 +139,7 @@ const TagsMeta = "airlock/tags"
 // Reserved reports whether a script may not use the name.
 func Reserved(name string) bool {
 	_, ok := tools[name]
-	return ok || name == ListTargets || name == ReadOutput
+	return ok || name == ListTargets || name == RunCommand || name == ReadOutput
 }
 
 // AllTags maps each built-in tool to its tags.

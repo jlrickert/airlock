@@ -404,7 +404,7 @@
 
 {{define "conn-shell-field"}}
 {{- template "field" (checkbox "allow_shell" "Allow shells" (checked .AllowShell) (small "for you, and for agent tokens that allow shells")
-  (help "About shells" "Shells and commands with `airlock shell`. They also open through the SSH endpoint.")
+  (help "About shells" "Shells and commands with `airlock shell`. They also open through the SSH endpoint, and with the `run_command` tool.")
   (hint "Every session is recorded, including what is typed. Turning this on needs a recent full sign-in."))}}
 {{end}}
 

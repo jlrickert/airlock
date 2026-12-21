@@ -75,6 +75,26 @@ func TestSessionShellPTY(t *testing.T) {
 	}
 }
 
+func TestSessionDropStartup(t *testing.T) {
+	f := setup(t, store.RunnerKept)
+	f.srv.mu.Lock()
+	f.srv.banner = "*** authorised use only ***\n"
+	f.srv.mu.Unlock()
+	s, err := f.tr.OpenSession(context.Background(), f.conn, transport.SessionRequest{Command: "echo out; echo err >&2", DropStartup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Stdin().Close()
+	out, errOut, e := readAll(t, s)
+	if out != "out\n" || errOut != "err\n" || e.Code != 0 {
+		t.Fatalf("out %q err %q exit %+v", out, errOut, e)
+	}
+	if _, err := f.tr.OpenSession(context.Background(), f.conn, transport.SessionRequest{DropStartup: true}); err == nil {
+		t.Fatal("DropStartup without a command accepted")
+	}
+}
+
 func TestSessionSubsystemRefused(t *testing.T) {
 	f := setup(t, store.RunnerKept)
 	if _, err := f.tr.OpenSession(context.Background(), f.conn, transport.SessionRequest{Subsystem: "sftp"}); err == nil {

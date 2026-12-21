@@ -20,6 +20,9 @@ const shellPool = "\x00shell"
 
 // OpenSession implements transport.SessionOpener.
 func (t *Transport) OpenSession(ctx context.Context, conn store.Connection, req transport.SessionRequest) (transport.Session, error) {
+	if req.DropStartup && (req.Command == "" || req.PTY != nil) {
+		return nil, errors.New("DropStartup needs a command and no terminal")
+	}
 	cl, err := t.acquireKey(ctx, conn, conn.Name+shellPool)
 	if err != nil {
 		return nil, err
@@ -79,6 +82,9 @@ func (s *session) start(req transport.SessionRequest) error {
 		}
 	}
 	switch {
+	case req.Command != "" && req.DropStartup:
+		s.stdout, s.stderr = &markReader{r: out}, &markReader{r: errOut}
+		err = s.sess.Start("echo " + shellMark + "; echo " + shellMark + " >&2; " + req.Command)
 	case req.Command != "":
 		err = s.sess.Start(req.Command)
 	default:

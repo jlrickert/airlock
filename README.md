@@ -98,15 +98,17 @@ changes (a passkey approval from the CLI, a recent sign-in in the GUI):
 
 - `allow_shell` on the **connection**. Without it nobody gets a shell there,
   not even you.
-- `shell` on the **agent token**. Without it an agent has no `airlock shell`, whatever its connections allow.
+- `shell` on the **agent token**. Without it an agent has no `run_command`
+  tool and no `airlock shell`, whatever its connections allow.
 
 For a token with `shell`, on connections with `allow_shell`, airlock gives up
 the guarantees above: parameters are shell, output is whatever the command
-prints, and the agent can
+prints (still rewritten, redacted and marked untrusted), and the agent can
 learn how that server is reached. What protects you there is the two
 opt-ins, a transcript of every session (see [Recordings](#recordings)) and
 the audit log. Everything else about that token, and every other connection,
-is unchanged.
+is unchanged; the leak test asserts that `run_command` is absent unless both
+switches are on.
 
 There are two kinds of credentials, and they must never mix:
 
@@ -196,7 +198,7 @@ a new secret.
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
-| `shells` | Limits for [shells](#shells): `per_connection` (4 open sessions), `idle_timeout` (30m) and `max_duration` (12h). |
+| `shells` | Limits for [shells](#shells): `per_connection` (4 open sessions), `idle_timeout` (30m) and `max_duration` (12h). `max_output` (1MiB) caps each stream of `run_command`. |
 | `recordings` | Where shell [recordings](#recordings) go: `dir` (`state_dir/recordings`), `retention` (`90d`) and `max_size` (1GiB, then the session ends). A `dir` outside `state_dir` must be writable by airlockd: under the shipped unit, add it to `ReadWritePaths=`. |
 | `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
 
@@ -697,7 +699,7 @@ has `full_output`:
 The agent reads the rest two ways:
 
 - **`read_output`**, a tool offered beside `list_targets` to tokens with a
-  script: `id`, `stream` (`stdout` or `stderr`), `offset`
+  script (or `run_command`): `id`, `stream` (`stdout` or `stderr`), `offset`
   in bytes and `length` (64 KiB by default, 1 MiB at most). It returns
   `text`, `next_offset` while more is left, and `total_bytes`, and never
   splits a character.
@@ -712,7 +714,8 @@ owner's calls are read with `GET /api/v1/outputs/ID` or `airlock tool
 output`); any other ID, expired, someone else's or made up, is the same "no
 such output". Output is held in memory for `outputs.ttl` (1h), up to
 `outputs.max_size` a call and `outputs.max_memory` in all, and is never
-written to disk. Each read is audited. Set `"keep_output": "never"` on a
+written to disk. Each read is audited. `run_command` output past
+`shells.max_output` is kept the same way. Set `"keep_output": "never"` on a
 script whose output should not be held.
 
 ### Tags, allow and deny
@@ -792,6 +795,7 @@ options are the tool calls; a tool's output goes to stdout.
 | a tool call with `target` | `airlock tool run NAME --target T -- --PARAM VALUE …` |
 | `targets` / `tags` (fan-out) | `--target T1 --target T2` / `--tag T` |
 | `dry_run` | `--dry-run` |
+| `run_command` | `airlock tool run run_command --target T -- --command '…'`, or `airlock shell T -- CMD` |
 | `read_output`, `airlock://output/ID` | `airlock tool output ID [--stream stderr] [--offset N] [--length N]`, or `--all` for the whole of it |
 | (none: MCP carries no byte streams) | `airlock tunnel open`, `airlock shell T` |
 
@@ -1310,7 +1314,20 @@ airlock token update claude-ops --shell=false        # take it away again
 With `shell`, on the token's connections that have `allow_shell`, the agent
 gets shells there: `airlock shell web-1 --token-name NAME` opens one with an
 agent's [saved token](#per-project-tokens-with-a-headers-helper). So does plain
-`ssh` with a key [bound to the token](#ssh-endpoint).
+`ssh` with a key [bound to the token](#ssh-endpoint). The agent also gets one
+more MCP tool:
+
+```json
+run_command {"target": "web-1", "command": "systemctl status nginx", "timeout": "30s"}
+```
+
+It runs one command without a terminal on one target (no fan-out), for at most
+`timeout` (30s by default, 10m at most), and returns `exit_code`, `stdout`,
+`stderr`, `timed_out` and `truncated`. Output is capped (`shells.max_output`; more is kept as [big output](#big-output)),
+goes through the same rewrite rules and redaction as tool output, and is marked
+untrusted; the tool carries MCP's destructive hint. The tool is not listed for
+tokens without `shell`, and its `target` lists only connections that allow
+shells.
 
 Read the [security model](#security-model) before turning this on: on those
 connections the agent is no longer held to your scripts.
@@ -1564,7 +1581,8 @@ endpoint (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
 PostgreSQL `pg_dump`/`pg_restore` through tunnels, over HTTPS and through the SSH endpoint, compared row for row,
 striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
 shells (OpenSSH with a terminal, a command and `scp` through the SSH endpoint,
-`airlock shell` as the owner and as an agent, a transcript for each),
+`airlock shell` as the owner and as an agent, `run_command` with both switches
+and without either, a transcript for each),
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

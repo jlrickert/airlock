@@ -168,6 +168,10 @@ type SessionRequest struct {
 	// Env is passed with SSH env requests; servers ignore names their
 	// sshd does not accept.
 	Env map[string]string
+	// DropStartup drops what the account's startup files print before
+	// Command runs, on both stdout and stderr. Only with Command and no
+	// PTY.
+	DropStartup bool
 }
 
 // Exit is how a session ended: an exit code, or a signal name.

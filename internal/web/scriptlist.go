@@ -30,12 +30,17 @@ type toolRow struct {
 	// tool, and on which connections.
 	Why     string
 	Targets []string
+	// NoPage marks a tool with no page of its own (run_command).
+	NoPage bool
 	// Run is the address that runs it on a connection's Tools tab.
 	Run string
 }
 
 // URL is the tool's own page.
 func (t toolRow) URL() string {
+	if t.NoPage {
+		return ""
+	}
 	if t.Builtin {
 		return "/builtins/" + url.PathEscape(t.Name)
 	}
