@@ -125,6 +125,6 @@ func TestConnectionSecretsPages(t *testing.T) {
 
 	// Sealed: the page says so, and nothing can be set.
 	rm.srv.cfg.Owner.Vault.Set(nil)
-	expect(t, rm.do(req{method: "GET", path: "/connections/web-1"}), 200, "The vault is sealed")
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1"}), 200, "The vault is sealed", `href="/vault"`)
 	expect(t, rm.post("/connections/web-1/secrets", url.Values{"name": {"X"}, "value": {"y"}}), http.StatusUnprocessableEntity, "The vault is sealed.")
 }

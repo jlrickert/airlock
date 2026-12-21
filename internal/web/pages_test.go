@@ -172,6 +172,35 @@ func (rm *remote) connection(name string, pk ssh.PublicKey) store.Connection {
 	return c
 }
 
+func TestVaultPage(t *testing.T) {
+	rm := setupRemote(t, false)
+	rm.login(testPassword)
+	expect(t, rm.do(req{method: "GET", path: "/"}), 200, `href="/vault">Unlock`)
+	expect(t, rm.do(req{method: "GET", path: "/vault"}), 200, "sealed", `name="secret"`)
+	expect(t, rm.post("/vault/unlock", url.Values{"secret": {"not the key"}}), 422, "does not open the vault")
+	if _, err := rm.srv.cfg.Owner.Vault.Keyring(); !errors.Is(err, vault.ErrSealed) {
+		t.Fatalf("unlocked by a wrong secret: %v", err)
+	}
+	seeOther(t, rm.post("/vault/unlock", url.Values{"secret": {vaultKey}}), "/vault?notice=vault-unlocked")
+	if _, err := rm.srv.cfg.Owner.Vault.Keyring(); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, rm.do(req{method: "GET", path: "/vault?notice=vault-unlocked"}), 200, "Vault unlocked.", "unlocked")
+	if !rm.audited("msg=vault_unlock", "ok=true") {
+		t.Fatalf("audit lacks the unlock:\n%s", rm.audit)
+	}
+
+	// Wrong secrets are limited like passwords, apart from them.
+	rm.srv.cfg.Owner.Vault.Set(nil)
+	for range 5 {
+		rm.post("/vault/unlock", url.Values{"secret": {"not the key"}})
+	}
+	expect(t, rm.post("/vault/unlock", url.Values{"secret": {vaultKey}}), http.StatusTooManyRequests, "Too many")
+	if w := rm.do(req{method: "GET", path: "/"}); w.Code != 200 {
+		t.Fatal("the vault limit signed the owner out")
+	}
+}
+
 func TestConnectionPages(t *testing.T) {
 	rm := setupRemote(t, true)
 	rm.credential("key")
@@ -360,7 +389,99 @@ func TestConnectionImport(t *testing.T) {
 	reauthRedirect(t, rm.upload("/connections/import", nil, "file", item(ssh.FingerprintSHA256(pk))))
 }
 
-// TestRemotePagesHaveNoInlineScript renders the connection
+func TestCredentialPages(t *testing.T) {
+	rm := setupRemote(t, false)
+	rm.login(testPassword)
+	expect(t, rm.do(req{method: "GET", path: "/credentials"}), 200, "No credentials yet")
+	expect(t, rm.do(req{method: "GET", path: "/credentials/new"}), 200, `id="how-generate"`, `name="key_file"`)
+
+	// The vault must be unlocked to add one.
+	expect(t, rm.upload("/credentials", map[string]string{"name": "gen", "how": "generate"}, "", ""), http.StatusServiceUnavailable, "sealed")
+	rm.srv.cfg.Owner.Vault.Set(rm.k)
+
+	seeOther(t, rm.upload("/credentials", map[string]string{"name": "gen", "how": "generate"}, "", ""), "/credentials/gen?notice=credential-saved")
+	gen, err := rm.st.GetCredential("gen")
+	if err != nil || !strings.HasPrefix(gen.PublicKey, "ssh-ed25519 ") {
+		t.Fatalf("generated %+v %v", gen, err)
+	}
+	expect(t, rm.do(req{method: "GET", path: "/credentials/gen?notice=credential-saved"}), 200, "Credential saved.", esc(gen.PublicKey), esc(gen.Fingerprint))
+	expect(t, rm.upload("/credentials", map[string]string{"name": "gen", "how": "generate"}, "", ""), http.StatusConflict, "Tick Replace")
+	seeOther(t, rm.upload("/credentials", map[string]string{"name": "gen", "how": "generate", "replace": "1"}, "", ""), "/credentials/gen?notice=credential-saved")
+	if again, _ := rm.st.GetCredential("gen"); again.Fingerprint == gen.Fingerprint {
+		t.Fatal("replace kept the old key")
+	}
+
+	// A key of one's own, uploaded or pasted, with its passphrase.
+	key, err := sshkey.Generate("mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeOther(t, rm.upload("/credentials", map[string]string{"name": "mine", "how": "key"}, "key_file", string(key.Private)), "/credentials/mine?notice=credential-saved")
+	if c, _ := rm.st.GetCredential("mine"); c.Fingerprint != key.Fingerprint {
+		t.Fatalf("uploaded key %+v", c)
+	}
+	_, secret, err := rm.st.CredentialSecret("mine", rm.k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := sshkey.Parse(secret, nil); err != nil || back.Fingerprint != key.Fingerprint {
+		t.Fatalf("stored secret %v", err)
+	}
+	expect(t, rm.upload("/credentials", map[string]string{"name": "pasted", "how": "key", "private_key": "not a key"}, "", ""), 422)
+	expect(t, rm.upload("/credentials", map[string]string{"name": "pasted", "how": "key"}, "", ""), 422, "Paste the private key")
+
+	// A password.
+	expect(t, rm.upload("/credentials", map[string]string{"name": "pw", "how": "password", "password": "hunter22"}, "", ""), 422, "password needs a user")
+	seeOther(t, rm.upload("/credentials", map[string]string{"name": "pw", "how": "password", "user": "pwuser", "password": "hunter22"}, "", ""), "/credentials/pw?notice=credential-saved")
+	expect(t, rm.do(req{method: "GET", path: "/credentials"}), 200, "/credentials/pw", "pwuser", esc(key.Fingerprint))
+	expect(t, rm.upload("/credentials", map[string]string{"name": "Bad", "how": "generate"}, "", ""), 422, "lowercase letters")
+	expect(t, rm.upload("/credentials", map[string]string{"name": "x", "how": "magic"}, "", ""), 422, "Choose how")
+
+	// In use, it stays.
+	pk := newHostKey(t)
+	if _, err := rm.st.CreateConnection(store.Connection{Name: "web-1", Host: "web-1.example.com", User: "deploy", Credential: "pw", HostKey: string(ssh.MarshalAuthorizedKey(pk))}); err != nil {
+		t.Fatal(err)
+	}
+	seeOther(t, rm.post("/credentials/pw/delete", nil), "/credentials/pw?refused=in-use")
+	expect(t, rm.do(req{method: "GET", path: "/credentials/pw?refused=in-use"}), 200, "Connections still use it", "/connections/web-1")
+	seeOther(t, rm.post("/credentials/gen/delete", nil), "/credentials?notice=credential-deleted")
+	expect(t, rm.post("/credentials/gen/delete", nil), 404)
+
+	// Export, then import the bundle back.
+	expect(t, rm.post("/credentials/export", url.Values{"passphrase": {"long enough pass"}, "confirm": {"different"}}), 422, "passphrases differ", "export-title")
+	expect(t, rm.post("/credentials/export", url.Values{"passphrase": {"short"}, "confirm": {"short"}}), 422, "at least 12")
+	w := rm.post("/credentials/export", url.Values{"passphrase": {"long enough pass"}, "confirm": {"long enough pass"}, "name": {"mine"}})
+	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("export: %d %v", w.Code, w.Header())
+	}
+	bundleText := w.Body.String()
+	if strings.Contains(bundleText, "PRIVATE KEY") {
+		t.Fatal("the bundle is not encrypted")
+	}
+	expect(t, rm.do(req{method: "GET", path: "/credentials/import"}), 200, `name="passphrase"`)
+	expect(t, rm.upload("/credentials/import", map[string]string{"passphrase": "wrong passphrase"}, "file", bundleText), 422)
+	expect(t, rm.upload("/credentials/import", map[string]string{"passphrase": "long enough pass"}, "file", bundleText), http.StatusConflict, "Tick Replace")
+	expect(t, rm.upload("/credentials/import", map[string]string{"passphrase": "long enough pass", "replace": "1"}, "file", bundleText), 200, "Imported", "/credentials/mine")
+	// A plain list too.
+	plain := `[{"name":"db","kind":"password","user":"app","password":"s3cret"}]`
+	expect(t, rm.upload("/credentials/import", map[string]string{"json": plain}, "", ""), 200, "/credentials/db")
+	if c, err := rm.st.GetCredential("db"); err != nil || c.User != "app" {
+		t.Fatalf("plain import %+v %v", c, err)
+	}
+	expect(t, rm.upload("/credentials/import", nil, "", ""), 422, "Choose a file")
+
+	// Each change needs a fresh sign-in.
+	rm.stale()
+	reauthRedirect(t, rm.upload("/credentials", map[string]string{"name": "late", "how": "generate"}, "", ""))
+	reauthRedirect(t, rm.upload("/credentials/import", map[string]string{"json": plain}, "", ""))
+	reauthRedirect(t, rm.post("/credentials/export", url.Values{"passphrase": {"long enough pass"}, "confirm": {"long enough pass"}}))
+	reauthRedirect(t, rm.post("/credentials/mine/delete", nil))
+	if _, err := rm.st.GetCredential("late"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("a stale session added a credential")
+	}
+}
+
+// TestRemotePagesHaveNoInlineScript renders the connection, credential
 // pages, refusals included, through the inline-script
 // check.
 func TestRemotePagesHaveNoInlineScript(t *testing.T) {
@@ -377,12 +498,17 @@ func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	}
 	rm.login(testPassword)
 	pages := map[string]string{}
-	for _, p := range []string{"/connections", "/connections/new", "/connections/import", "/connections/web-1", "/connections/web-1/settings", "/connections/web-1/tools", "/connections/web-1/activity"} {
+	for _, p := range []string{"/vault", "/connections", "/connections/new", "/connections/import", "/connections/web-1", "/connections/web-1/settings", "/connections/web-1/tools", "/connections/web-1/activity",
+		"/credentials", "/credentials/new", "/credentials/import", "/credentials/key"} {
 		pages[p] = rm.do(req{method: "GET", path: p}).Body.String()
 	}
 	pages["host key step"] = rm.post("/connections", url.Values{"name": {"web-2"}, "host": {"web-1.example.com"}, "user": {"deploy"}, "credential": {"key"}}).Body.String()
 	pages["test report"] = rm.post("/connections/web-1/test", nil).Body.String()
 	pages["rekey"] = rm.post("/connections/web-1/rekey", nil).Body.String()
+	pages["export refused"] = rm.post("/credentials/export", url.Values{"passphrase": {"a"}, "confirm": {"b"}}).Body.String()
+	pages["import refused"] = rm.upload("/credentials/import", nil, "", "").Body.String()
+	rm.srv.cfg.Owner.Vault.Set(nil)
+	pages["vault sealed"] = rm.do(req{method: "GET", path: "/vault"}).Body.String()
 	for name, body := range pages {
 		if !strings.Contains(body, "<!doctype html>") {
 			t.Fatalf("%s: not a page:\n%s", name, body)

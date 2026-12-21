@@ -198,7 +198,7 @@
 {{- with $c.Description}}<p>{{.}}</p>{{end}}
 <dl class="facts">
   <dt>Account</dt><dd><code>{{$c.User}}@{{$c.Host}}{{if ne $c.Port 22}}:{{$c.Port}}{{end}}</code></dd>
-  <dt>Credential</dt><dd><code>{{$c.Credential}}</code></dd>
+  <dt>Credential</dt><dd><a href="/credentials/{{$c.Credential}}"><code>{{$c.Credential}}</code></a></dd>
 </dl>
 {{- template "edit-open" (.EditPart "account")}}
 {{end}}
@@ -283,7 +283,7 @@
 
 {{define "conn-secret-list"}}
 {{- if .Sealed}}
-<p class="flash warn" role="status">The vault is sealed: no secret can be set, and scripts on this connection cannot run, until you unlock it.</p>
+<p class="flash warn" role="status">The vault is sealed: no secret can be set, and scripts on this connection cannot run, until you <a href="/vault">unlock it</a>.</p>
 {{- end}}
 {{- template "table" (table "secret-row" .Secrets (cols "Name" "Set" "") (ctx .Sealed) (empty "No secrets. Put passwords and tokens a script needs here rather than in variables."))}}
 {{- if eq .Conn.RunnerMode "none"}}
@@ -370,7 +370,7 @@
 {{- end}}
 {{- template "field" (selectbox "credential" "Credential" $f.CredentialOptions (selected $f.Credential) (blank "Choose…") required)}}
 {{- if not $f.Credentials}}
-<p class="hint">No credentials yet. Add one first.</p>
+<p class="hint">No credentials yet. <a href="/credentials/new">Add one</a> first.</p>
 {{- end}}
 {{end}}
 

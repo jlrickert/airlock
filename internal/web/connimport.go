@@ -23,6 +23,9 @@ type importData struct {
 func (s *Server) renderImport(w http.ResponseWriter, r *http.Request, page string, d importData, code int) {
 	title := "Import connections"
 	path := "/connections"
+	if page == "credentials-import" {
+		title, path = "Import credentials", "/credentials"
+	}
 	s.show(w, r, page, title, path, d, code)
 }
 

@@ -22,7 +22,7 @@
 {{- else if .Filtered}}
 {{- template "nomatch" .Bar}}
 {{- else}}
-<p class="empty">No connections yet. Add a credential first, then a connection that uses it.</p>
+<p class="empty">No connections yet. Add a <a href="/credentials">credential</a> first, then a connection that uses it.</p>
 {{- end}}
 {{end}}
 

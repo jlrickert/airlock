@@ -18,8 +18,9 @@ func TestHelpButtons(t *testing.T) {
 	h.login(testPassword)
 	saveTagged(t, h.st, "uptime", "shell", false, "ops")
 	for _, path := range []string{
-		"/", "/connections", "/connections/new",
+		"/", "/connections", "/connections/new", "/credentials", "/credentials/new",
 		"/scripts", "/scripts/uptime", "/scripts/uptime/access", "/scripts/uptime/edit", "/security",
+		"/vault",
 	} {
 		w := h.do(req{method: "GET", path: path})
 		if w.Code != http.StatusOK {

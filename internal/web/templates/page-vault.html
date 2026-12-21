@@ -1,0 +1,27 @@
+{{define "content"}}
+{{- $v := .Data.Vault}}
+{{- template "pagehead" (pagehead . "Vault" (help "About the vault" "The vault holds the credentials airlockd signs in to servers with."))}}
+{{- template "section" (section "state" "State" "vault-state" . stack
+  (optIf (not $v.Initialized) (badge "err" "not initialized"))
+  (optIf (and $v.Initialized $v.Sealed) (badge "warn" "sealed"))
+  (optIf (and $v.Initialized (not $v.Sealed)) (badge "ok" "unlocked")))}}
+{{end}}
+
+{{define "vault-state"}}
+{{- $d := .Data}}
+{{- if not $d.Vault.Initialized}}
+<p>Run <code>airlockd init</code> on the gateway first.</p>
+{{- else if $d.Vault.Sealed}}
+<p>No tool can run and no credential can be added until the vault is unlocked. Unlocking lasts until airlockd stops.</p>
+<form method="post" action="/vault/unlock" class="stack">
+  {{- template "csrf" .CSRF}}
+  {{- template "field" (field "secret" "Vault secret" (type "password") (autocomplete "off") required autofocus (error $d.Error) (help "The passphrase or key the vault was initialized with."))}}
+  <p class="actions"><button type="submit" class="button">Unlock</button></p>
+</form>
+{{- else}}
+<p>Tools can run, and credentials can be added and exported.</p>
+{{- end}}
+{{- with $d.Vault.KDF}}
+<dl class="facts"><dt>Key derivation</dt><dd><code>{{.}}</code></dd></dl>
+{{- end}}
+{{end}}
