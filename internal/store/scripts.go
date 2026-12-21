@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 	"unicode/utf8"
 
@@ -41,6 +42,7 @@ type ScriptVersion struct {
 	Definition spec.Definition `json:"definition"`
 	Body       []byte          `json:"body"`
 	SHA256     string          `json:"sha256"`
+	Note       string          `json:"note,omitempty"`
 	Created    time.Time       `json:"created"`
 }
 
@@ -56,6 +58,8 @@ const (
 
 // ScriptEdit says how SaveScript saves.
 type ScriptEdit struct {
+	// Note is kept with the version.
+	Note string
 	Mode SaveMode
 	// Base, when set, is the latest version the edit started from. A
 	// later one makes the save ErrStale, so two editors cannot overwrite
@@ -149,7 +153,7 @@ func (s *Store) SaveScript(def spec.Definition, body []byte, e ScriptEdit) (Scri
 		sc.Latest++
 		sc.Current = sc.Latest
 		sc.Updated = now
-		out = ScriptVersion{Script: def.Name, Version: sc.Latest, Definition: def, Body: body, SHA256: sum, Created: now}
+		out = ScriptVersion{Script: def.Name, Version: sc.Latest, Definition: def, Body: body, SHA256: sum, Note: e.Note, Created: now}
 		if err := putJSON(vb, versionKey(out.Version), out); err != nil {
 			return err
 		}
@@ -180,6 +184,17 @@ func (s *Store) GetScript(name string) (Script, ScriptVersion, error) {
 		return err
 	})
 	return sc, v, err
+}
+
+// ScriptVersionAt returns one version of a script.
+func (s *Store) ScriptVersionAt(name string, version int) (ScriptVersion, error) {
+	var v ScriptVersion
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		v, err = scriptVersion(tx, name, version)
+		return err
+	})
+	return v, err
 }
 
 func scriptVersion(tx *bolt.Tx, name string, version int) (ScriptVersion, error) {
@@ -226,6 +241,43 @@ func (s *Store) CurrentScripts() (map[string]ScriptVersion, error) {
 		return nil
 	})
 	return out, err
+}
+
+// ScriptHistory returns every version of a script, oldest first.
+func (s *Store) ScriptHistory(name string) ([]ScriptVersion, error) {
+	var out []ScriptVersion
+	err := s.db.View(func(tx *bolt.Tx) error {
+		vb := tx.Bucket(bScriptVersions).Bucket([]byte(name))
+		if vb == nil {
+			return notFound("script", name)
+		}
+		var err error
+		out, err = listJSON[ScriptVersion](vb)
+		return err
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
+	return out, err
+}
+
+// RollbackScript makes an earlier version current again.
+func (s *Store) RollbackScript(name string, version int) error {
+	return s.update(func(tx *bolt.Tx) error {
+		scripts := tx.Bucket(bScripts)
+		sc, found, err := getJSON[Script](scripts, name)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return notFound("script", name)
+		}
+		v, err := scriptVersion(tx, name, version)
+		if err != nil {
+			return err
+		}
+		sc.Current = v.Version
+		sc.Updated = s.now()
+		return putJSON(scripts, []byte(name), sc)
+	})
 }
 
 // DeleteScript removes a script and all its versions.

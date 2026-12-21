@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
@@ -15,6 +16,7 @@ import (
 	"github.com/jlrickert/airlock/internal/client"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/textdiff"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
@@ -160,7 +162,7 @@ func scriptCmd(a *App) *cobra.Command {
 					if s.Fanout {
 						flags += "fanout "
 					}
-					rows = append(rows, []string{s.Name, s.Type, fmt.Sprintf("v%d", s.Current), orDash(strings.TrimSpace(flags)), orDash(strings.Join(ownTags(s.Tags), " ")), firstLine(s.Description)})
+					rows = append(rows, []string{s.Name, s.Type, fmt.Sprintf("v%d/%d", s.Current, s.Latest), orDash(strings.TrimSpace(flags)), orDash(strings.Join(ownTags(s.Tags), " ")), firstLine(s.Description)})
 				}
 				a.table([]string{"NAME", "TYPE", "VERSION", "FLAGS", "TAGS", "DESCRIPTION"}, rows)
 			})
@@ -170,26 +172,83 @@ func scriptCmd(a *App) *cobra.Command {
 	list.Flags().StringVar(&listType, "type", "", "only scripts of this type")
 	c.AddCommand(list)
 
+	var showVersion int
 	show := &cobra.Command{
 		Use:   "show NAME",
 		Short: "Show a script's definition and body",
 		Args:  nameArg(scriptNameRe, "script"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := client.Path("scripts", args[0])
+			if showVersion > 0 {
+				path += "?version=" + strconv.Itoa(showVersion)
+			}
 			var v wire.ScriptView
 			if err := a.call(cmd.Context(), "GET", path, nil, &v); err != nil {
 				return err
 			}
 			return a.show(v, func() {
-				fmt.Fprintf(a.Out, "# %s version %d\n", v.Name, v.Version.Version)
+				fmt.Fprintf(a.Out, "# %s version %d (current %d, latest %d)\n", v.Name, v.Version.Version, v.Current, v.Latest)
 				dj, _ := json.MarshalIndent(v.Version.Definition, "", "  ")
 				fmt.Fprintf(a.Out, "%s\n%s\n%s", dj, bodyMarker, v.Version.Body)
 			})
 		},
 	}
+	show.Flags().IntVar(&showVersion, "version", 0, "show this version instead of the current one")
 	c.AddCommand(show)
 
-	var typ, defFile, bodyFile string
+	c.AddCommand(&cobra.Command{
+		Use:   "history NAME",
+		Short: "List a script's versions",
+		Args:  nameArg(scriptNameRe, "script"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var hs []wire.ScriptVersion
+			if err := a.call(cmd.Context(), "GET", client.Path("scripts", args[0], "history"), nil, &hs); err != nil {
+				return err
+			}
+			return a.show(hs, func() {
+				var rows [][]string
+				for _, h := range hs {
+					rows = append(rows, []string{strconv.Itoa(h.Version), h.Created.Format("2006-01-02 15:04"), h.SHA256[:12], orDash(h.Note)})
+				}
+				a.table([]string{"VERSION", "SAVED", "SHA256", "NOTE"}, rows)
+			})
+		},
+	})
+
+	var from, to int
+	diff := &cobra.Command{
+		Use:   "diff NAME",
+		Short: "Show what changed between two versions",
+		Args:  nameArg(scriptNameRe, "script"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if from < 1 || to < 1 {
+				return usagef("--from and --to are required")
+			}
+			get := func(n int) (string, error) {
+				var v wire.ScriptView
+				if err := a.call(cmd.Context(), "GET", client.Path("scripts", args[0])+"?version="+strconv.Itoa(n), nil, &v); err != nil {
+					return "", err
+				}
+				dj, _ := json.MarshalIndent(v.Version.Definition, "", "  ")
+				return string(dj) + "\n" + bodyMarker + "\n" + v.Version.Body, nil
+			}
+			x, err := get(from)
+			if err != nil {
+				return err
+			}
+			y, err := get(to)
+			if err != nil {
+				return err
+			}
+			fmt.Fprint(a.Out, textdiff.Unified(fmt.Sprintf("%s@%d", args[0], from), fmt.Sprintf("%s@%d", args[0], to), x, y))
+			return nil
+		},
+	}
+	diff.Flags().IntVar(&from, "from", 0, "older version")
+	diff.Flags().IntVar(&to, "to", 0, "newer version")
+	c.AddCommand(diff)
+
+	var typ, defFile, bodyFile, note string
 	var cTags []string
 	create := &cobra.Command{
 		Use:   "create NAME",
@@ -201,7 +260,7 @@ func scriptCmd(a *App) *cobra.Command {
 				return err
 			}
 			var v wire.ScriptView
-			if err := a.call(cmd.Context(), "POST", "/scripts", wire.ScriptSave{Definition: def, Body: body}, &v); err != nil {
+			if err := a.call(cmd.Context(), "POST", "/scripts", wire.ScriptSave{Definition: def, Body: body, Note: note}, &v); err != nil {
 				return err
 			}
 			return a.show(v, func() { fmt.Fprintf(a.Err, "created %s version %d (live)\n", v.Name, v.Version.Version) })
@@ -210,10 +269,11 @@ func scriptCmd(a *App) *cobra.Command {
 	create.Flags().StringVar(&typ, "type", "", "script type: "+strings.Join(spec.Types(), ", "))
 	create.Flags().StringVar(&defFile, "def", "", "tool definition JSON file")
 	create.Flags().StringVar(&bodyFile, "body", "", "script body file")
+	create.Flags().StringVar(&note, "note", "", "note for this version")
 	create.Flags().StringArrayVar(&cTags, "tag", nil, "tag for the script, added to the definition's own (repeatable)")
 	c.AddCommand(create)
 
-	var uDef, uBody string
+	var uDef, uBody, uNote string
 	var uAddTag, uRmTag []string
 	update := &cobra.Command{
 		Use:   "update NAME",
@@ -250,7 +310,7 @@ func scriptCmd(a *App) *cobra.Command {
 				return err
 			}
 			var v wire.ScriptView
-			if err := a.call(cmd.Context(), "PUT", client.Path("scripts", args[0]), wire.ScriptSave{Definition: def, Body: body, Base: cur.Latest}, &v); err != nil {
+			if err := a.call(cmd.Context(), "PUT", client.Path("scripts", args[0]), wire.ScriptSave{Definition: def, Body: body, Note: uNote, Base: cur.Latest}, &v); err != nil {
 				return err
 			}
 			return a.show(v, func() { a.reportSave(cur, v) })
@@ -258,10 +318,12 @@ func scriptCmd(a *App) *cobra.Command {
 	}
 	update.Flags().StringVar(&uDef, "def", "", "tool definition JSON file")
 	update.Flags().StringVar(&uBody, "body", "", "script body file")
+	update.Flags().StringVar(&uNote, "note", "", "note for this version")
 	update.Flags().StringArrayVar(&uAddTag, "add-tag", nil, "tag to add; a tag change is a new version (repeatable)")
 	update.Flags().StringArrayVar(&uRmTag, "remove-tag", nil, "tag to remove (repeatable)")
 	c.AddCommand(update)
 
+	var eNote string
 	edit := &cobra.Command{
 		Use:   "edit NAME",
 		Short: "Edit a script in $EDITOR and save a new version (terminal only)",
@@ -281,13 +343,33 @@ func scriptCmd(a *App) *cobra.Command {
 				return err
 			}
 			var v wire.ScriptView
-			if err := a.call(cmd.Context(), "PUT", client.Path("scripts", args[0]), wire.ScriptSave{Definition: def, Body: body, Base: cur.Latest}, &v); err != nil {
+			if err := a.call(cmd.Context(), "PUT", client.Path("scripts", args[0]), wire.ScriptSave{Definition: def, Body: body, Note: eNote, Base: cur.Latest}, &v); err != nil {
 				return err
 			}
 			return a.show(v, func() { a.reportSave(cur, v) })
 		},
 	}
+	edit.Flags().StringVar(&eNote, "note", "", "note for this version")
 	c.AddCommand(edit)
+
+	var rbTo int
+	rollback := &cobra.Command{
+		Use:   "rollback NAME",
+		Short: "Make an earlier version current",
+		Args:  nameArg(scriptNameRe, "script"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if rbTo < 1 {
+				return usagef("--to VERSION is required")
+			}
+			var v wire.ScriptView
+			if err := a.call(cmd.Context(), "POST", client.Path("scripts", args[0], "rollback"), wire.RollbackRequest{Version: rbTo}, &v); err != nil {
+				return err
+			}
+			return a.show(v, func() { fmt.Fprintf(a.Err, "%s now runs version %d\n", v.Name, v.Current) })
+		},
+	}
+	rollback.Flags().IntVar(&rbTo, "to", 0, "version to make current")
+	c.AddCommand(rollback)
 
 	c.AddCommand(&cobra.Command{
 		Use:   "delete NAME",
@@ -392,7 +474,7 @@ func scriptCmd(a *App) *cobra.Command {
 				items = append(items, item{d, body})
 			}
 			for _, it := range items {
-				save := wire.ScriptSave{Definition: it.def, Body: string(it.body)}
+				save := wire.ScriptSave{Definition: it.def, Body: string(it.body), Note: "import"}
 				err := a.call(cmd.Context(), "PUT", client.Path("scripts", it.def.Name), save, nil)
 				var ce *client.Error
 				if errors.As(err, &ce) && ce.NotFound() {

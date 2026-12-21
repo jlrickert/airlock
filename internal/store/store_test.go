@@ -75,7 +75,7 @@ func TestFileMode(t *testing.T) {
 func TestScriptVersions(t *testing.T) {
 	s := open(t)
 	d := def(t, "disk_free")
-	v1 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -h\n"), ScriptEdit{Mode: SaveCreate}))
+	v1 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -h\n"), ScriptEdit{Note: "first", Mode: SaveCreate}))
 	if v1.Version != 1 {
 		t.Fatalf("v1 = %d", v1.Version)
 	}
@@ -86,11 +86,11 @@ func TestScriptVersions(t *testing.T) {
 		t.Fatalf("update missing: %v", err)
 	}
 	// Same content: no new version.
-	same := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -h\n"), ScriptEdit{}))
+	same := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -h\n"), ScriptEdit{Note: "again"}))
 	if same.Version != 1 {
 		t.Fatalf("identical save made version %d", same.Version)
 	}
-	v2 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -hT\n"), ScriptEdit{Mode: SaveUpdate}))
+	v2 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -hT\n"), ScriptEdit{Note: "types", Mode: SaveUpdate}))
 	if v2.Version != 2 {
 		t.Fatalf("v2 = %d", v2.Version)
 	}
@@ -98,9 +98,27 @@ func TestScriptVersions(t *testing.T) {
 	if _, err := s.SaveScript(d, []byte("df -i\n"), ScriptEdit{Mode: SaveUpdate, Base: 1}); !errors.Is(err, ErrStale) {
 		t.Fatalf("stale edit: %v", err)
 	}
+	if err := s.RollbackScript("disk_free", 1); err != nil {
+		t.Fatal(err)
+	}
+	sc, cur, err := s.GetScript("disk_free")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.Current != 1 || sc.Latest != 2 || string(cur.Body) != "df -h\n" {
+		t.Fatalf("after rollback: %+v %q", sc, cur.Body)
+	}
+	// A save after rollback gets a new number, never reusing one.
 	v3 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df\n"), ScriptEdit{Mode: SaveUpdate}))
 	if v3.Version != 3 {
 		t.Fatalf("v3 = %d", v3.Version)
+	}
+	hist := must[[]ScriptVersion](t)(s.ScriptHistory("disk_free"))
+	if len(hist) != 3 || hist[0].Version != 1 || hist[2].Version != 3 {
+		t.Fatalf("history %+v", hist)
+	}
+	if err := s.RollbackScript("disk_free", 9); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rollback to missing: %v", err)
 	}
 	all := must[map[string]ScriptVersion](t)(s.CurrentScripts())
 	if all["disk_free"].Version != 3 {
@@ -191,6 +209,9 @@ func TestConnections(t *testing.T) {
 	}
 	if err := s.DeleteScript("uptime"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.ScriptHistory("uptime"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("versions left behind: %v", err)
 	}
 }
 

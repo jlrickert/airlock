@@ -245,6 +245,9 @@ version.
 ```sh
 airlock script create tail_log --type shell --def tool.json --body tail_log.sh
 airlock script edit tail_log            # $EDITOR on definition + body (terminal only)
+airlock script history tail_log
+airlock script diff tail_log --from 1 --to 2
+airlock script rollback tail_log --to 1
 airlock script import --dir tools/      # tools/<name>/tool.json + tools/<name>/script
 ```
 

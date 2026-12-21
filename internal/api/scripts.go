@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
@@ -9,7 +10,7 @@ import (
 )
 
 func versionView(v store.ScriptVersion, withBody bool) wire.ScriptVersion {
-	out := wire.ScriptVersion{Version: v.Version, Definition: v.Definition, SHA256: v.SHA256, Created: v.Created}
+	out := wire.ScriptVersion{Version: v.Version, Definition: v.Definition, SHA256: v.SHA256, Note: v.Note, Created: v.Created}
 	if withBody {
 		out.Body = string(v.Body)
 	}
@@ -42,7 +43,7 @@ func (s *Server) saveScript(w http.ResponseWriter, r *http.Request, mode store.S
 	if name := r.PathValue("name"); name != "" && req.Definition.Name != name {
 		return badRequest("definition name %q does not match %q", req.Definition.Name, name)
 	}
-	v, err := s.Owner.SaveScript(who(r), req.Definition, []byte(req.Body), store.ScriptEdit{Mode: mode, Base: req.Base})
+	v, err := s.Owner.SaveScript(who(r), req.Definition, []byte(req.Body), store.ScriptEdit{Note: req.Note, Mode: mode, Base: req.Base})
 	if err != nil {
 		return err
 	}
@@ -82,7 +83,39 @@ func (s *Server) getScript(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if q := r.URL.Query().Get("version"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || n < 1 {
+			return badRequest("version must be a positive integer")
+		}
+		if v, err = s.Owner.Store.ScriptVersionAt(name, n); err != nil {
+			return err
+		}
+	}
 	return ok(w, wire.ScriptView{Name: sc.Name, Current: sc.Current, Latest: sc.Latest, Version: versionView(v, true)})
+}
+
+func (s *Server) scriptHistory(w http.ResponseWriter, r *http.Request) error {
+	hist, err := s.Owner.Store.ScriptHistory(r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	out := make([]wire.ScriptVersion, len(hist))
+	for i, v := range hist {
+		out[i] = versionView(v, false)
+	}
+	return ok(w, out)
+}
+
+func (s *Server) rollbackScript(w http.ResponseWriter, r *http.Request) error {
+	var req wire.RollbackRequest
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	if err := s.Owner.RollbackScript(who(r), r.PathValue("name"), req.Version); err != nil {
+		return err
+	}
+	return s.getScript(w, r)
 }
 
 func (s *Server) deleteScript(w http.ResponseWriter, r *http.Request) error {
