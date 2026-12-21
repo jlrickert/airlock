@@ -166,12 +166,23 @@ func (s *Store) VaultHeader() (*vault.Header, error) {
 }
 
 // InitVault stores the header of a new vault. It refuses to replace an
-// existing one.
+// existing one; use RekeyVault for that.
 func (s *Store) InitVault(h *vault.Header) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		meta := tx.Bucket(bMeta)
 		if meta.Get(keyVault) != nil {
 			return fmt.Errorf("vault: %w", ErrExists)
+		}
+		return putJSON(meta, keyVault, h)
+	})
+}
+
+// RekeyVault replaces the header with one that wraps the same data key.
+func (s *Store) RekeyVault(h *vault.Header) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		meta := tx.Bucket(bMeta)
+		if meta.Get(keyVault) == nil {
+			return fmt.Errorf("vault: %w", ErrNotFound)
 		}
 		return putJSON(meta, keyVault, h)
 	})

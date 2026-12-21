@@ -1,6 +1,8 @@
 package owner
 
 import (
+	"time"
+
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/store"
 )
@@ -13,17 +15,27 @@ const (
 )
 
 // CreateToken creates an agent token and returns it with its secret,
-// which is shown once.
+// which is shown once. Owner tokens come only from the admin socket, so a
+// session cannot make itself a credential that outlives it.
 func (s *Service) CreateToken(who audit.Actor, in store.Token) (store.Token, string, error) {
 	if in.Kind == "" {
 		in.Kind = store.TokenAgent
 	}
 	if in.Kind != store.TokenAgent {
-		err := badRequest("only agent tokens are made here")
+		err := badRequest("only agent tokens are made here: owner tokens come from airlockd owner-token on the gateway's machine")
 		s.record(TokenCreate, who, "", in.Name, err, "kind", in.Kind)
 		return in, "", err
 	}
 	return s.createToken(who, in)
+}
+
+// CreateOwnerToken creates an owner token. It is for the admin socket, on
+// the gateway's own machine; zero expires never expires.
+func (s *Service) CreateOwnerToken(who audit.Actor, name string, expires time.Time) (store.Token, string, error) {
+	if name == "" {
+		name = "owner-" + s.now().UTC().Format("20060102-150405")
+	}
+	return s.createToken(who, store.Token{Name: name, Kind: store.TokenOwner, Expires: expires})
 }
 
 func (s *Service) createToken(who audit.Actor, in store.Token, attrs ...any) (store.Token, string, error) {
