@@ -177,6 +177,17 @@ func scriptVersion(tx *bolt.Tx, name string, version int) (ScriptVersion, error)
 	return v, nil
 }
 
+// ListScripts returns all scripts sorted by name.
+func (s *Store) ListScripts() ([]Script, error) {
+	var out []Script
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		out, err = listJSON[Script](tx.Bucket(bScripts))
+		return err
+	})
+	return out, err
+}
+
 // CurrentScripts returns the current version of every script, keyed by name.
 func (s *Store) CurrentScripts() (map[string]ScriptVersion, error) {
 	out := map[string]ScriptVersion{}

@@ -5,3 +5,22 @@ type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
+
+// Error codes.
+const (
+	CodeUnauthorized = "unauthorized"
+	CodeBadRequest   = "bad_request"
+	CodeInvalid      = "invalid"
+	CodeNotFound     = "not_found"
+	CodeConflict     = "conflict"
+	CodeStale        = "stale"
+	CodeInUse        = "in_use"
+	CodeSealed       = "vault_sealed"
+	CodeUnreachable  = "unreachable"
+	CodeAuthFailed   = "auth_failed"
+	CodeHostKey      = "host_key_mismatch"
+	CodeBreaker      = "breaker_open"
+	CodeRunner       = "runner_failed"
+	CodeInternal     = "internal"
+	CodeRateLimited  = "rate_limited"
+)

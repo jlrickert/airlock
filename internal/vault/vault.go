@@ -81,6 +81,12 @@ func ParseSecret(b []byte) Secret {
 // IsRaw reports whether the secret is a raw key.
 func (s Secret) IsRaw() bool { return s.raw != nil }
 
+// Wipe zeroes the secret's bytes.
+func (s Secret) Wipe() {
+	clear(s.raw)
+	clear(s.passphrase)
+}
+
 // GenerateKey returns a new raw key, base64-encoded.
 func GenerateKey() string {
 	k := make([]byte, 32)
@@ -280,4 +286,11 @@ func (s *State) Set(k *Keyring) {
 		s.k.Close()
 	}
 	s.k = k
+}
+
+// Sealed reports whether no keyring is installed.
+func (s *State) Sealed() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.k == nil
 }
