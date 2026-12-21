@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/jlrickert/airlock/internal/gateway"
@@ -62,4 +64,35 @@ func agentHarness(t *testing.T) (h *harness, tr *fake.Transport, secret, mcpURL 
 		t.Fatal(err)
 	}
 	return h, tr, secret, srv.URL + "/mcp"
+}
+
+// Output too big to return is kept; tool run says so, and tool output
+// reads it back, as an agent (read_output over MCP) and as the owner (the
+// API).
+func TestToolOutput(t *testing.T) {
+	h, tr, _, _ := agentHarness(t)
+	big := strings.Repeat("0123456789abcdef", 100_000) + "end\n" // ~1.5 MiB, over the 1 MiB inline cap
+	tr.RunFunc = func(_ context.Context, _ store.Connection, req protocol.Request) (protocol.Response, error) {
+		return protocol.Response{V: protocol.Version, OK: true, RequestID: req.RequestID, Stdout: big, Stderr: "warned\n"}, nil
+	}
+	idRe := regexp.MustCompile(`airlock tool output (out_[0-9a-f]{32}) --all`)
+	for _, who := range []string{""} {
+		code, out, errs := h.run("tool run tail_log"+who+" --target web-1 -- --log app", "")
+		m := idRe.FindStringSubmatch(errs)
+		if code != 0 || m == nil || out != big[:1<<20]+"\n" || !strings.Contains(errs, "output truncated") {
+			t.Fatalf("tool run%s: exit %d, %d bytes, stderr %q", who, code, len(out), errs)
+		}
+		if got := h.ok("tool output "+m[1]+who+" --all", ""); got != big {
+			t.Fatalf("tool output%s --all: %d bytes, want %d", who, len(got), len(big))
+		}
+		code, out, errs = h.run("tool output "+m[1]+who+" --length 100 --offset 16", "")
+		if code != 0 || out != big[16:116] || !strings.Contains(errs, "next: --offset 116") {
+			t.Fatalf("one page%s: %q %q", who, out, errs)
+		}
+		if got := h.ok("tool output "+m[1]+who+" --stream stderr", ""); got != "warned\n" {
+			t.Fatalf("stderr%s: %q", who, got)
+		}
+		h.fails("tool output out_00000000000000000000000000000000"+who, "", ExitNotFound, "")
+		h.fails("tool output "+m[1]+who+" --stream both", "", ExitUsage, "--stream")
+	}
 }

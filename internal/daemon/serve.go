@@ -177,6 +177,8 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
 		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
 		SessionTimeout: time.Duration(cfg.API.SessionTimeout),
+		Outputs: gateway.OutputsConfig{TTL: time.Duration(cfg.Outputs.TTL), MaxSize: int(cfg.Outputs.MaxSize),
+			MaxMemory: int(cfg.Outputs.MaxMemory)},
 	})
 	d.onClose(d.gw.Close)
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Audit: events}

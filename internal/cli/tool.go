@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -29,7 +32,14 @@ type toolResult struct {
 	TimedOut  bool            `json:"timed_out"`
 	Truncated bool            `json:"truncated"`
 	DryRun    bool            `json:"dry_run"`
-	Error     *struct {
+	// FullOutput is set when output too big to return was kept.
+	FullOutput *struct {
+		ID          string    `json:"id"`
+		StdoutBytes int       `json:"stdout_bytes"`
+		StderrBytes int       `json:"stderr_bytes"`
+		Expires     time.Time `json:"expires"`
+	} `json:"full_output"`
+	Error *struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
@@ -177,6 +187,81 @@ Exits 1 when the tool or a target reports an error.`,
 	run.Flags().StringVar(&paramsFile, "params-file", "", "JSON object of parameters")
 	run.Flags().BoolVar(&dryRun, "dry-run", false, "ask the tool for a dry run")
 	c.AddCommand(run)
+	c.AddCommand(toolOutputCmd(a))
+	return c
+}
+
+// outputPage is one page of kept output, as read_output and the API give it.
+type outputPage struct {
+	Text       string `json:"text"`
+	NextOffset int    `json:"next_offset"`
+	TotalBytes int    `json:"total_bytes"`
+}
+
+func toolOutputCmd(a *App) *cobra.Command {
+	var stream string
+	var offset, length int
+	var all bool
+	c := &cobra.Command{
+		Use:   "output ID",
+		Short: "Read the full output a tool run kept because it was too big to return",
+		Long: `Read the full output of a tool run that printed more than it may return.
+tool run says when this happens and gives the ID; the output is kept for
+about an hour, for the token (or owner) that ran the tool, and nobody else.
+
+  airlock tool output out_1a2b... --all > dump.txt
+  airlock tool output out_1a2b... --offset 1048576 --length 65536
+  airlock tool output out_1a2b... --stream stderr
+
+Without --all one page is printed, and a note on stderr says where the
+next one starts.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := args[0]
+			if stream != "stdout" && stream != "stderr" {
+				return usagef("--stream must be stdout or stderr")
+			}
+			if offset < 0 || length < 0 {
+				return usagef("--offset and --length must not be negative")
+			}
+			read := func(offset int) (json.RawMessage, error) {
+				q := url.Values{"stream": {stream}, "offset": {strconv.Itoa(offset)}}
+				if length > 0 {
+					q.Set("length", strconv.Itoa(length))
+				}
+				var res json.RawMessage
+				err := a.call(cmd.Context(), "GET", client.Path("outputs", id)+"?"+q.Encode(), nil, &res)
+				return res, err
+			}
+			for {
+				raw, err := read(offset)
+				if err != nil {
+					return err
+				}
+				var page outputPage
+				if err := json.Unmarshal(raw, &page); err != nil {
+					return fmt.Errorf("unexpected answer: %w", err)
+				}
+				if a.jsonOut {
+					fmt.Fprintln(a.Out, strings.TrimRight(string(raw), "\n"))
+				} else {
+					fmt.Fprint(a.Out, page.Text)
+				}
+				if page.NextOffset == 0 {
+					return nil
+				}
+				if !all {
+					fmt.Fprintf(a.Err, "(%d of %d bytes; next: --offset %d, or --all)\n", page.NextOffset, page.TotalBytes, page.NextOffset)
+					return nil
+				}
+				offset = page.NextOffset
+			}
+		},
+	}
+	c.Flags().StringVar(&stream, "stream", "stdout", "stdout or stderr")
+	c.Flags().IntVar(&offset, "offset", 0, "byte offset to start at")
+	c.Flags().IntVar(&length, "length", 0, "most bytes per page (default 64KiB, at most 1MiB)")
+	c.Flags().BoolVar(&all, "all", false, "read every page to the end")
 	return c
 }
 
@@ -305,5 +390,9 @@ func (a *App) showToolResult(raw json.RawMessage) {
 	}
 	if len(notes) > 0 {
 		fmt.Fprintf(a.Err, "(%s)\n", strings.Join(notes, ", "))
+	}
+	if f := r.FullOutput; f != nil {
+		fmt.Fprintf(a.Err, "(full output kept until %s: %d bytes of stdout, %d of stderr; airlock tool output %s --all)\n",
+			f.Expires.Local().Format("15:04"), f.StdoutBytes, f.StderrBytes, f.ID)
 	}
 }

@@ -34,6 +34,9 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:8443"}, "unknown": 1}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:99999"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "tls": {"cert": "x"}}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "25h"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"max_size": "64MiB"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"max_size": "32MiB", "max_memory": "16MiB"}}`,
 	} {
 		if _, err := ParseConfig([]byte(bad)); err == nil {
 			t.Errorf("accepted %s", bad)
@@ -41,6 +44,9 @@ func TestParseConfig(t *testing.T) {
 	}
 	if _, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "0.0.0.0:8443", "allow_plain_http": true}}`)); err != nil {
 		t.Error(err)
+	}
+	if _, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "2h", "max_size": "48MiB", "max_memory": "1GiB"}}`)); err != nil {
+		t.Errorf("outputs: %v", err)
 	}
 }
 

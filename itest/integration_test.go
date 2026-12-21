@@ -29,6 +29,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("tampered runner is replaced", testTamperedRunner)
 	t.Run("stale ephemeral folder is swept", testStaleSweep)
 	t.Run("rejected login blocks once", testBlockedOnce)
+	t.Run("full output and paging", testFullOutput)
 	t.Run("connection secrets reach scripts and never the agent", testSecrets)
 	t.Run("agent sees no connection details", testNoLeaks)
 	t.Run("footprint", func(t *testing.T) { testFootprint(t, before) })
@@ -173,7 +174,7 @@ func testLiveCatalog(t *testing.T) {
 
 	cli(t, "script", "update", "itest_echo", "--add-tag", "itest")
 	eventually(t, 10*time.Second, "the tagged script to be listed", func() bool {
-		return slices.Equal(l.tools(), []string{"itest_echo", "list_targets"})
+		return slices.Equal(l.tools(), []string{"itest_echo", "list_targets", "read_output"})
 	})
 	res, body := l.call("itest_echo", map[string]any{"target": "web-2"})
 	if res.IsError || body["stdout"] != "itest-ok\n" {
@@ -206,7 +207,7 @@ func testAllowDeny(t *testing.T) {
 		"--tool", "uptime", "--tool", "tail_log", "--deny-tool-tag", "logs"))
 	defer cli(t, "token", "revoke", "itest-deny")
 	d := connectAs(t, secret)
-	if got := d.tools(); !slices.Equal(got, []string{"list_targets", "uptime"}) {
+	if got := d.tools(); !slices.Equal(got, []string{"list_targets", "read_output", "uptime"}) {
 		t.Fatalf("tools of a token that denies the tag logs: %v", got)
 	}
 	_, targets := d.call("list_targets", map[string]any{})

@@ -56,7 +56,9 @@ whatever access you gave the credential. That rules out forced commands and
   whole process group; output is capped.
 - **Output is untrusted.** Results pass through your rewrite rules and
   redaction of common secret shapes (private keys, cloud and API tokens), are
-  truncated, and carry `"untrusted_content": true`.
+  truncated, and carry `"untrusted_content": true`. Output too big for a
+  result is cleaned the same way before it is kept, in memory only, for the
+  token that made the call (see [Big output](#big-output)).
 - **Nothing about how a server is reached reaches the agent.** Errors are
   fixed, neutral messages; the real cause goes to the audit log. A leak test
   (`internal/gateway/leak_test.go`) plants markers in every host, user, port,
@@ -150,6 +152,7 @@ a new secret.
 | `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
+| `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
 
 Durations are Go durations such as `90s` or `1h30m`, or whole days such as
 `30d`. Sizes are bytes, or a number with `KiB`, `MiB` or `GiB`.
@@ -283,7 +286,8 @@ exec tail -n "$1" "/var/log/app/$2.log"
 | `writes` | Informational: marks the tool as changing things. |
 | `fanout` | Allow `targets` or `tags` to run on several connections at once. |
 | `dry_run` | `{"args": [...], "env": {...}}` added when the agent asks for a dry run (`AIRLOCK_DRY_RUN=1` is set too). |
-| `timeout`, `max_output`, `stderr` | Defaults 30s (max 10m), 1MiB (max 8MiB), `return` (or `drop`, `on_error`). `max_output` is what comes back inline. |
+| `timeout`, `max_output`, `stderr` | Defaults 30s (max 10m), 1MiB (max 8MiB), `return` (or `drop`, `on_error`). `max_output` is what comes back inline; see `keep_output`. |
+| `keep_output` | `overflow` (default): when output is over `max_output`, the whole of it is kept for the agent to read. `always`: every run's output is kept and only a 4 KiB preview comes back inline, for reports that are big by nature. `never`: cut off at `max_output` and dropped, for output that should not sit in memory. See [Big output](#big-output). |
 
 Scripts also get `AIRLOCK_PARAMS` (all parameters as JSON),
 `AIRLOCK_PARAM_<NAME>` for scalar parameters, `AIRLOCK_VAR_<K>` for the
@@ -307,7 +311,7 @@ A connection has two kinds of named values for its scripts:
   names and when each was set. Scripts get them as `AIRLOCK_SECRET_<NAME>`;
   setting a name again replaces its value. A secret's value that appears in
   a script's stdout, stderr or error message, of four characters or more,
-  comes back as `[redacted]`, to you and to agents, in
+  comes back as `[redacted]`, to you and to agents, in kept output and in
   the audit log too.
 
 Names are letters, digits and `_`, starting with a letter or `_`. While the
@@ -325,6 +329,38 @@ accounts on the server must not see.
 Descriptions and examples are for the agent; airlock never treats them as a
 security control. Write them so a model can pick the right tool and
 parameters without trial and error.
+
+### Big output
+
+A script result holds at most `max_output` inline. When a script prints more,
+the result still starts with the first part, marked `truncated`, and also
+has `full_output`:
+
+```json
+"full_output": {"id": "out_3f…", "uri": "airlock://output/out_3f…",
+  "stdout_bytes": 3600000, "stderr_bytes": 0, "expires": "2026-12-19T15:04:05Z"}
+```
+
+The agent reads the rest two ways:
+
+- **`read_output`**, a tool offered beside `list_targets` to tokens with a
+  script: `id`, `stream` (`stdout` or `stderr`), `offset`
+  in bytes and `length` (64 KiB by default, 1 MiB at most). It returns
+  `text`, `next_offset` while more is left, and `total_bytes`, and never
+  splits a character.
+- **The resource** `airlock://output/ID`, linked from the result
+  (`resource_link`), for clients that read MCP resources: stdout, then stderr
+  as a second item.
+
+What is kept is exactly what the agent would have seen, just longer: the
+whole output goes through the rewrite rules and redaction before it is cut
+for the inline copy. Only the token that made the call can read it (the
+owner's calls are read with `GET /api/v1/outputs/ID` or `airlock tool
+output`); any other ID, expired, someone else's or made up, is the same "no
+such output". Output is held in memory for `outputs.ttl` (1h), up to
+`outputs.max_size` a call and `outputs.max_memory` in all, and is never
+written to disk. Each read is audited. Set `"keep_output": "never"` on a
+script whose output should not be held.
 
 ### Tags, allow and deny
 
@@ -550,6 +586,7 @@ mise run itest         # builds, then runs ./itest against its own stack
 The tests start a separate stack (project `airlock-itest` on
 `127.0.0.1:18443`, state in `.itest/`), so the dev stack keeps running. They
 cover tools end to end (all three runner modes, password logins, fan-out),
+big output (`read_output` pages and the resource compared by SHA-256, another token refused),
 live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the

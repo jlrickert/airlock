@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
@@ -302,6 +303,28 @@ func TestLeak(t *testing.T) {
 		return protocol.Response{V: 1, OK: true, ExitCode: -1, TimedOut: true, Truncated: true, Stdout: "partial"}, nil
 	}
 	try(cs, "tail_log", map[string]any{"target": "web-1", "log": "app"})
+
+	// Output too big to return is kept: what read_output and the
+	// resource give back is rewritten like the inline copy.
+	le.cap.set("full output")
+	le.tr.RunFunc = func(_ context.Context, conn store.Connection, req protocol.Request) (protocol.Response, error) {
+		return protocol.Response{V: 1, OK: true, RequestID: req.RequestID,
+			Stdout: strings.Repeat("x", 2<<20) + "\nlast line from " + conn.Host + "\n", Stderr: "warn on " + conn.Host}, nil
+	}
+	if res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "tail_log",
+		Arguments: map[string]any{"target": "web-1", "log": "app"}}); err == nil {
+		var body struct {
+			Full *Kept `json:"full_output"`
+		}
+		if json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &body) != nil || body.Full == nil {
+			t.Fatal("no full_output")
+		}
+		for _, stream := range []string{"stdout", "stderr"} {
+			try(cs, builtin.ReadOutput, map[string]any{"id": body.Full.ID, "stream": stream, "offset": 2 << 20})
+		}
+		_, _ = cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: body.Full.URI})
+	}
+	try(cs, builtin.ReadOutput, map[string]any{"id": "out_00000000000000000000000000000000"})
 
 	le.cap.set("refusals")
 	for _, c := range []struct {

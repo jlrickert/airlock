@@ -240,6 +240,7 @@ func TestDefinitionRules(t *testing.T) {
 		"timeout":           `{"name":"ok_name","type":"shell","timeout":"11m",` + params + `}`,
 		"output size":       `{"name":"ok_name","type":"shell","max_output":"9MiB",` + params + `}`,
 		"stderr":            `{"name":"ok_name","type":"shell","stderr":"mix",` + params + `}`,
+		"keep_output":       `{"name":"ok_name","type":"shell","keep_output":"sometimes",` + params + `}`,
 		"reserved env":      `{"name":"ok_name","type":"shell","env":{"AIRLOCK_X":"1"},` + params + `}`,
 		"bad env":           `{"name":"ok_name","type":"shell","env":{"A-B":"1"},` + params + `}`,
 		"format":            `{"name":"ok_name","type":"shell","output":{"format":"xml"},` + params + `}`,
@@ -253,6 +254,11 @@ func TestDefinitionRules(t *testing.T) {
 				t.Fatal("accepted")
 			}
 		})
+	}
+	for _, k := range []string{KeepOverflow, KeepAlways, KeepNever} {
+		if d := mustDef(t, `{"name":"ok_name","type":"shell","keep_output":"`+k+`",`+params+`}`); d.Validate() != nil {
+			t.Errorf("keep_output %s rejected: %v", k, d.Validate())
+		}
 	}
 	// Free text is never judged.
 	d := mustDef(t, `{"name":"ok_name","type":"shell","description":"ssh to host 10.0.0.1 via the gateway runner at /srv/x",`+params+`}`)

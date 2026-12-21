@@ -322,7 +322,16 @@ func TestRemoteEndpoints(t *testing.T) {
 }
 
 type fakeRunner struct {
-	got wire.ToolRun
+	got     wire.ToolRun
+	readArg string
+}
+
+func (f *fakeRunner) ReadOutput(id, stream string, offset, length int) (json.RawMessage, bool) {
+	f.readArg = fmt.Sprintf("%s %s %d %d", id, stream, offset, length)
+	if id != "out_1" {
+		return nil, false
+	}
+	return json.RawMessage(`{"id":"out_1","text":"hi","total_bytes":2,"untrusted_content":true}`), true
 }
 
 func (f *fakeRunner) ToolsFor(tok store.Token) ([]store.ToolInfo, error) {
@@ -398,6 +407,16 @@ func TestBulkAndToolRun(t *testing.T) {
 		t.Fatalf("%+v %+v", tr, fr.got)
 	}
 	e.do("POST", "/tools/uptime/run", wire.ToolRun{Connection: "ghost"}, http.StatusNotFound, nil)
+
+	// The full output of an owner's run, a page at a time.
+	var page map[string]any
+	e.do("GET", "/outputs/out_1?stream=stderr&offset=5&length=10", nil, http.StatusOK, &page)
+	if page["text"] != "hi" || fr.readArg != "out_1 stderr 5 10" {
+		t.Fatalf("output page %v, asked %q", page, fr.readArg)
+	}
+	e.do("GET", "/outputs/out_2", nil, http.StatusNotFound, nil)
+	e.do("GET", "/outputs/out_1?stream=both", nil, http.StatusBadRequest, nil)
+	e.do("GET", "/outputs/out_1?offset=-1", nil, http.StatusBadRequest, nil)
 
 	// A token's tools as the gateway resolves them.
 	var tools []store.ToolInfo

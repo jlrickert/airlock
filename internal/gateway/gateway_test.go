@@ -17,6 +17,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/builtin"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -203,13 +204,13 @@ func TestToolListFollowsScope(t *testing.T) {
 	e := setup(t)
 	web := e.connect(e.token(store.Token{Name: "web", Connections: store.Scope{Tags: []string{"web"}}, Tools: store.Scope{All: true}}), nil)
 	// Every script on every connection.
-	want := []string{"app_status", "list_targets", "restart_app", "tail_log"}
+	want := []string{"app_status", "list_targets", "read_output", "restart_app", "tail_log"}
 	slices.Sort(want)
 	if got := toolNames(t, web); !slices.Equal(got, want) {
 		t.Fatalf("web tools %v", got)
 	}
 	narrow := e.connect(e.token(store.Token{Name: "narrow", Connections: store.Scope{Names: []string{"db-1"}}, Tools: store.Scope{Names: []string{"tail_log"}}}), nil)
-	if got := toolNames(t, narrow); !slices.Equal(got, []string{"list_targets", "tail_log"}) {
+	if got := toolNames(t, narrow); !slices.Equal(got, []string{"list_targets", "read_output", "tail_log"}) {
 		t.Fatalf("narrow tools %v", got)
 	}
 	// Tools picked by tag: the script's own, and the automatic ones;
@@ -228,6 +229,12 @@ func TestToolListFollowsScope(t *testing.T) {
 		c.tok.Name, c.tok.Connections.Names = fmt.Sprintf("sel-%d", i), []string{"web-1"}
 		cs := e.connect(e.token(c.tok), nil)
 		want := slices.Clone(c.want)
+		// A token with a script can read the output it keeps.
+		if slices.ContainsFunc(want, func(n string) bool {
+			return n != builtin.ListTargets
+		}) {
+			want = append(want, builtin.ReadOutput)
+		}
 		slices.Sort(want)
 		if got := toolNames(t, cs); !slices.Equal(got, want) {
 			t.Errorf("token %+v: %v, want %v", c.tok, got, want)
@@ -455,7 +462,7 @@ func TestLiveRetag(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no tools/list_changed")
 	}
-	if got := toolNames(t, cs); !slices.Equal(got, []string{"app_status", "list_targets"}) {
+	if got := toolNames(t, cs); !slices.Equal(got, []string{"app_status", "list_targets", "read_output"}) {
 		t.Fatalf("after retag %v", got)
 	}
 	tools, err := ToolsFor(e.st, store.Token{Name: "db", Kind: store.TokenAgent, Connections: store.Scope{Names: []string{"web-1"}}, Tools: store.Scope{Tags: []string{"db"}}})
