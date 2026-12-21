@@ -1,0 +1,14 @@
+# /etc/logrotate.d/airlockd: rotate the audit log weekly, keep a year.
+# airlockd reopens it on reload (SIGHUP), so nothing is copied or lost.
+/var/log/airlock/audit.jsonl {
+	weekly
+	rotate 52
+	compress
+	delaycompress
+	missingok
+	notifempty
+	create 0600 airlock airlock
+	postrotate
+		systemctl reload airlockd.service >/dev/null 2>&1 || true
+	endscript
+}
