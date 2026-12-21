@@ -44,10 +44,13 @@
      card; DEFINE, rendered with DATA, is its body. With no TITLE it is a
      card without a heading. Options: help, count N, badge CLASS TEXT,
      live (the count is announced as it changes), wide (a whole row of a
-     unit grid), stack, class CLASSES, status (the body is a
-     live region). */}}
+     unit grid), stack, stackwide, class CLASSES, status (the body is a
+     live region), onchange URL ID (as a
+     field in it changes, its form is posted to URL and the answer goes
+     into the element ID). */}}
 {{define "section"}}
-<section class="unit{{if .Wide}} wide{{end}}{{with .Class}} {{.}}{{end}}" id="{{.ID}}">
+<section class="unit{{if .Wide}} wide{{end}}{{with .Class}} {{.}}{{end}}" id="{{.ID}}"
+  {{- with .OnChange}} hx-post="{{.URL}}" hx-trigger="change" hx-target="#{{.Target}}" hx-swap="innerHTML" hx-sync="closest form:replace"{{end}}>
   {{- if .Title}}
   <div class="unit-label">
     {{- if .Help.Text}}<div class="titled"><h2>{{.Title}}</h2>{{template "help" .Help}}</div>{{else}}<h2>{{.Title}}</h2>{{end}}
@@ -55,7 +58,7 @@
     {{- if .HasCount}}<span class="count"{{if .Live}} role="status"{{end}}>{{.Count}}</span>{{end -}}
   </div>
   {{- end}}
-  <div class="unit-body{{if .Stack}} stack{{end}}"{{if .Status}} role="status"{{end}}>{{part .Body .Data}}</div>
+  <div class="unit-body{{if .Stack}} stack{{end}}{{if .StackWide}} stack wide{{end}}"{{if .Status}} role="status"{{end}}>{{part .Body .Data}}</div>
 </section>
 {{- end}}
 

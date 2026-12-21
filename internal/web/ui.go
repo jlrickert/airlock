@@ -78,11 +78,14 @@ type Section struct {
 	// makes its body a live region, for a result that replaces it.
 	Class  string
 	Status bool
-	// Wide spans the whole row of a unit grid; Stack space
+	// OnChange posts the form the section is in as any of its fields
+	// changes, and puts the answer in the element with its Target id.
+	OnChange *Validate
+	// Wide spans the whole row of a unit grid; Stack and StackWide space
 	// the body's parts.
-	Wide, Stack bool
-	Body        string
-	Data        any
+	Wide, Stack, StackWide bool
+	Body                   string
+	Data                   any
 }
 
 // HasCount reports whether the section shows a count, zero too.
@@ -121,6 +124,9 @@ type Facts struct {
 	Pairs map[string]string
 	Empty string
 }
+
+// Tri is a — / Allow / Deny choice for one name or tag, posted as Name.
+type Tri struct{ Name, Label, State string }
 
 // Col is one column heading of a Table.
 type Col struct {
@@ -162,7 +168,7 @@ type hiddenField struct{ Name, Value string }
 type Field struct {
 	Kind                                         string
 	Name, Label, ID, Type, Value                 string
-	Hint, Error                                  string
+	Hint, Error, Small                           string
 	Help                                         Help
 	Autocomplete, InputMode, Capitalize, Pattern string
 	Placeholder, Accept                          string
@@ -484,6 +490,14 @@ var uiFuncs = template.FuncMap{
 			return true
 		}}
 	},
+	"onchange": func(url, target string) opt {
+		return opt{"onchange", func(b any) bool {
+			s, ok := b.(*Section)
+			ok = ok && keep(&s.OnChange, &Validate{url, target})
+			return ok
+		}}
+	},
+	"tri":   func(name, label, state string) Tri { return Tri{name, label, state} },
 	"facts": func(pairs map[string]string, empty string) Facts { return Facts{pairs, empty} },
 	"status": func() opt {
 		return opt{"status", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.Status); return ok }}
@@ -499,6 +513,9 @@ var uiFuncs = template.FuncMap{
 	},
 	"stack": func() opt {
 		return opt{"stack", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.Stack); return ok }}
+	},
+	"stackwide": func() opt {
+		return opt{"stackwide", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.StackWide); return ok }}
 	},
 	// Table options.
 	"cols": func(titles ...string) opt {
@@ -583,7 +600,20 @@ var uiFuncs = template.FuncMap{
 			return true
 		}}
 	},
-	"error":        func(e string) opt { return fieldOpt("error", func(f *Field) { f.Error = e }) },
+	"error": func(e string) opt { return fieldOpt("error", func(f *Field) { f.Error = e }) },
+	"small": func(s string) opt {
+		return opt{"small", func(b any) bool {
+			switch b := b.(type) {
+			case *Field:
+				b.Small = s
+			case *option:
+				b.Small = s
+			default:
+				return false
+			}
+			return true
+		}}
+	},
 	"autocomplete": func(a string) opt { return fieldOpt("autocomplete", func(f *Field) { f.Autocomplete = a }) },
 	"inputmode":    func(m string) opt { return fieldOpt("inputmode", func(f *Field) { f.InputMode = m }) },
 	"capitalize":   func(c string) opt { return fieldOpt("capitalize", func(f *Field) { f.Capitalize = c }) },

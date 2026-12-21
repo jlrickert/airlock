@@ -15,11 +15,11 @@
      textarea also source (code, in a monospace font) and validate URL ID
      (as you type, the URL's answer goes into the element ID). A hint's
      `quoted` parts show as code.
-     A checkbox has checked BOOL, mono (the label is a
+     A checkbox has checked BOOL, small TEXT and mono (the label is a
      name). A select has selected VALUE and blank LABEL (a first choice
      with no value, such as Any). Radios have selected VALUE and id PREFIX
      (of each radio's id); CHOICES is (choices (choice VALUE LABEL opts…)…),
-     and a choice may have help, hint and body DEFINE DATA (the
+     and a choice may have small, help, hint and body DEFINE DATA (the
      fields that go with it). */}}
 {{define "field"}}
 {{- $id := .FieldID}}
@@ -103,9 +103,11 @@
 {{- end}}
 {{- end}}
 
-{{/* field-label: a Field's label: its words (as code when Mono). */}}
+{{/* field-label: a Field's label: its words (as code when Mono), its
+     small words. */}}
 {{define "field-label"}}
 {{- if .Mono}}<code>{{.Label}}</code>{{else}}{{.Label}}{{end}}
+{{- with .Small}} <small>{{.}}</small>{{end}}
 {{- end}}
 
 {{/* field-notes: a Field's hint and error, under it. */}}

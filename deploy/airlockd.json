@@ -4,7 +4,8 @@
   "log_level": "info",
   "api": {
     "listen": "0.0.0.0:8443",
-    "tls": {"cert": "/etc/airlock/tls/cert.pem", "key": "/etc/airlock/tls/key.pem"}
+    "tls": {"cert": "/etc/airlock/tls/cert.pem", "key": "/etc/airlock/tls/key.pem"},
+    "public_url": "https://airlock.example.com:8443"
   },
   "web": {
     "listen": "0.0.0.0:8444",

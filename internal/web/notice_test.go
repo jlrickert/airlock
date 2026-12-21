@@ -65,6 +65,7 @@ func TestNotices(t *testing.T) {
 
 func TestNoticeURL(t *testing.T) {
 	for _, c := range [][3]string{
+		{"/tokens", "token-revoked", "/tokens?notice=token-revoked"},
 		{"/connections/web-1#secrets", "secret-saved", "/connections/web-1?notice=secret-saved#secrets"},
 		{"/scripts/x?version=2", "script-tags-saved", "/scripts/x?version=2&notice=script-tags-saved"},
 	} {

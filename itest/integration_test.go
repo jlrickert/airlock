@@ -215,7 +215,7 @@ func testLiveCatalog(t *testing.T) {
 		t.Errorf("tool list --tag:\n%s", out)
 	}
 	web := signInWeb(t)
-	for _, p := range []string{"/scripts?tag=itest"} {
+	for _, p := range []string{"/scripts?tag=itest", "/tokens/itest-tag/tools"} {
 		status, page := web.send("GET", p, nil)
 		if status != 200 || !strings.Contains(page, `href="/scripts/itest_echo"`) || strings.Contains(page, `href="/scripts/uptime"`) {
 			t.Errorf("GET %s: %d\n%.3000s", p, status, page)

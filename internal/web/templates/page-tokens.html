@@ -1,0 +1,18 @@
+{{define "content"}}
+{{- template "pagehead" (pagehead . "Tokens" (help "An agent sees only the connections and tools its token allows.") (actions "tokens-actions" nil))}}
+{{- template "section" (section "tokens" "All tokens" "table" (table "token-row" .Data (cols "Name" "Kind" "Token" "Reaches" "Tools" "Last used" "Expires") (empty "No tokens yet.")) (count (len .Data)))}}
+{{end}}
+
+{{define "tokens-actions"}}<a class="button" href="/tokens/new">New token</a>{{end}}
+
+{{define "token-row"}}
+<tr>
+  <th scope="row" data-label="Name"><a href="/tokens/{{.Name}}"><code>{{.Name}}</code></a></th>
+  <td data-label="Kind">{{.Kind}}</td>
+  <td data-label="Token"><code>{{.Hint}}</code></td>
+  <td data-label="Reaches">{{if eq .Kind "owner"}}everything, through the API{{else}}{{template "scope" .Token.Connections}}{{end}}</td>
+  <td data-label="Tools">{{if ne .Kind "agent"}}—{{else}}{{template "scope" .Token.Tools}}{{end}}</td>
+  <td data-label="Last used">{{if ne .Kind "agent"}}—{{else}}{{with .Used}}<span>{{when .Time}} from <code>{{.Addr}}</code> ({{.Via}})</span>{{else}}<span class="hint">not since airlockd started</span>{{end}}{{end}}</td>
+  <td data-label="Expires">{{if .Expired}}<span class="state err">expired</span>{{else}}{{with when .Expires}}{{.}}{{else}}never{{end}}{{end}}</td>
+</tr>
+{{- end}}

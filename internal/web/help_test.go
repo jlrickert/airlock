@@ -17,8 +17,11 @@ func TestHelpButtons(t *testing.T) {
 	h := setup(t, nil)
 	h.login(testPassword)
 	saveTagged(t, h.st, "uptime", "shell", false, "ops")
+	expect(t, h.do(req{method: "GET", path: "/tokens"}), 200,
+		`<div class="titled"><h1>Tokens</h1><span class="help"><button type="button" interestfor="help-page" popovertarget="help-page" popovertargetaction="show" aria-expanded="false" aria-label="About tokens">?</button>`,
+		`<span id="help-page" popover="hint" role="tooltip">`)
 	for _, path := range []string{
-		"/", "/connections", "/connections/new", "/credentials", "/credentials/new",
+		"/", "/connections", "/connections/new", "/credentials", "/credentials/new", "/tokens", "/tokens/new",
 		"/scripts", "/scripts/uptime", "/scripts/uptime/access", "/scripts/uptime/edit", "/security",
 		"/vault",
 	} {
@@ -41,7 +44,7 @@ func TestHelpButtons(t *testing.T) {
 		}
 	}
 	// The layout loads the script that keeps aria-expanded true.
-	expect(t, h.do(req{method: "GET", path: "/"}), 200, `<script src="/static/help.js" type="module"></script>`)
+	expect(t, h.do(req{method: "GET", path: "/tokens"}), 200, `<script src="/static/help.js" type="module"></script>`)
 	expect(t, h.do(req{method: "GET", path: "/static/help.js"}), 200, "aria-expanded", `probe.popover = "hint"`)
 }
 

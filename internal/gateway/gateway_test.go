@@ -330,6 +330,9 @@ func TestCallSingleTarget(t *testing.T) {
 	if out := body["stdout"].(string); out != "error at web-1 key [redacted aws key id]\n" {
 		t.Fatalf("stdout %q", out)
 	}
+	if u, ok := e.st.TokenUse("a"); !ok || u.Via != "mcp" || u.Addr != "127.0.0.1" {
+		t.Fatalf("token use = %+v %v", u, ok)
+	}
 	calls := e.tr.Calls()
 	if len(calls) != 1 {
 		t.Fatalf("calls %d", len(calls))

@@ -58,6 +58,7 @@ var nav = []navItem{
 	{Title: "Scripts", URL: "/scripts"},
 	{Title: "Connections", URL: "/connections"},
 	{Title: "Credentials", URL: "/credentials"},
+	{Title: "Tokens", URL: "/tokens"},
 	{Title: "Vault", URL: "/vault"},
 	{Title: "Security", URL: "/security"},
 	{Title: "Settings", URL: "/settings"},

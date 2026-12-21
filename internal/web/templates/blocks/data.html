@@ -132,6 +132,19 @@
 {{- if .Tags}}<ul class="chips">{{range .Tags}}<li><a class="chip" href="{{$.Base}}?tag={{.}}" title="{{$.Title}}">{{.}}</a></li>{{end}}</ul>{{end}}
 {{- end}}
 
+{{/* scope: a store.Scope (a token's Connections or Tools). What it allows and
+     denies, as chips: names, tag:T, and the denied ones struck out. */}}
+{{define "scope"}}
+{{- if or .All .Names .Tags}}<ul class="chips">
+  {{- if .All}}<li><span class="chip">all</span></li>{{end}}
+  {{- range .Names}}<li><span class="chip">{{.}}</span></li>{{end}}
+  {{- range .Tags}}<li><span class="chip">tag:{{.}}</span></li>{{end}}
+  {{- range .DenyNames}}<li><span class="chip deny"><span class="visually-hidden">denied </span>{{.}}</span></li>{{end}}
+  {{- range .DenyTags}}<li><span class="chip deny"><span class="visually-hidden">denied </span>tag:{{.}}</span></li>{{end}}
+</ul>
+{{- else}}none{{end}}
+{{- end}}
+
 {{/* params: a tool's parameters, from paramRows. */}}
 {{define "params"}}
 {{- if .}}

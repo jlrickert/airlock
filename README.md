@@ -79,7 +79,7 @@ There are two kinds of credentials, and they must never mix:
 
 | | Agent token (`alk_…`) | Owner credentials |
 |---|---|---|
-| What it is | `airlock token create` | GUI sign-in, `airlockd owner token` (`alo_…`) |
+| What it is | `airlock token create` or the GUI's Tokens page | GUI sign-in, `airlockd owner token` (`alo_…`) |
 | What it reaches | `/mcp`, limited to the token's connections and tools | `/api` and the GUI: scripts, connections, credentials, tokens, vault |
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
@@ -151,7 +151,7 @@ a new secret.
 | `state_dir` | Database and admin socket (mode 0700). |
 | `audit_log` | File for JSON audit records; stderr if empty. |
 | `log_level` | `debug`, `info`, `warn` or `error`. |
-| `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); and `session_timeout`, after which an idle MCP session is closed (1h). |
+| `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
@@ -256,6 +256,22 @@ The other pages do what the CLI does:
 - **Credentials**: generate a key (its public half is shown for
   `authorized_keys`), upload or paste a key, or store a password; import and
   export encrypted bundles.
+- **Tokens**: the secret is shown once, on creation. Each token has four tabs: Overview (what it reaches, last use), Settings (the scope form), Tools (every tool
+  it may call now, why, and on which connections, with the same filters plus
+  one by connection) and Activity (its last 50
+  audit records; tools its choice
+  allows but a deny removes are listed apart). The form has the same chooser
+  for connections and for tools: an "All" switch, then every tag in use (with
+  how many carry it; airlock's own tags are marked) and every name, each set
+  to —, Allow or Deny, with the token's choices listed first. It is built
+  for hundreds of rows: a **Chosen n | All N** switch shows only what the
+  token allows or denies (the default when it has any) or every row; typing
+  in the search box searches all rows, and **Allow all**, **Deny all** and
+  **Clear all** set every row the search shows at once. Without JavaScript
+  every row is listed and the switch and buttons are not offered. A live
+  "Reaches now" summary says what the choice reaches, why, and what deny
+  removed, naming the first 10 of each list with the rest folded under
+  "and N more". Last use (time, address and way in: MCP) is kept in memory only, so it starts empty when airlockd restarts.
 - **Vault**: its state, and unlocking it while sealed.
 
 **Settings** holds what the GUI and new connections start from, saved on the
@@ -287,6 +303,7 @@ opens the page with that dialog open.
 Some actions need a full sign-in within the last five minutes, and the GUI asks
 for one first:
 - creating, importing, exporting or deleting credentials;
+- creating or updating tokens;
 - importing connections;
 - pinning a new host key;
 
@@ -560,7 +577,8 @@ airlock script list --tag db --type shell
 A change to a tag, or to a token's scope, reaches open agent sessions at once
 (`tools/list_changed`). Agents see a tool's tags in its `_meta["airlock/tags"]`,
 and only for tools they may call. On the GUI, a script's Access tab lists the
-tokens that may call it.
+tokens that may call it, and a token's Tools tab what it reaches and what its
+denies removed.
 
 ## Tokens and connecting an agent
 

@@ -1,0 +1,17 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . $d.Token.Name mono (crumbs (crumb "/tokens" "Tokens")))}}
+<div class="unit-grid">
+{{- template "section" (section "secret" "Copy it now" "token-secret" $d (badge "warn" "shown once") stack)}}
+</div>
+{{end}}
+
+{{define "token-secret"}}
+<p>This is the only time the token is shown. airlockd keeps only its hash.</p>
+<p class="secret">{{.Secret}}</p>
+<p>An agent sends it as <code>Authorization: Bearer …</code> to the gateway's <code>/mcp</code>. For Claude Code:</p>
+<pre class="code" tabindex="0" aria-label="Command">claude mcp add --transport http airlock {{.Help.Gateway}}/mcp \
+  --header "Authorization: Bearer {{.Secret}}"</pre>
+<p class="actions"><a class="button" href="/tokens/{{.Token.Name}}">Done</a></p>
+{{end}}
+

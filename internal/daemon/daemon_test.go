@@ -27,6 +27,9 @@ func TestParseConfig(t *testing.T) {
 	if c.LogLevel != "info" || c.Breaker() != time.Hour || c.DBPath() != "/var/lib/airlock/airlock.db" {
 		t.Fatalf("%+v", c)
 	}
+	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "public_url": "https://airlock.example.com:8443/"}}`)); err != nil || c.API.PublicURL == "" {
+		t.Fatalf("public_url refused: %v", err)
+	}
 	for _, bad := range []string{
 		`{"state_dir": "rel", "api": {"listen": "127.0.0.1:1"}}`,
 		`{"state_dir": "/` + strings.Repeat("x", 100) + `", "api": {"listen": "127.0.0.1:1"}}`,
@@ -34,6 +37,8 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:8443"}, "unknown": 1}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:99999"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "tls": {"cert": "x"}}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "public_url": "airlock.example.com"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "public_url": "https://airlock.example.com/mcp"}}`,
 		webCfg(`"listen": "0.0.0.0:8444", "base_url": "https://a.example.com"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://a.example.com"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://10.0.0.1"`),

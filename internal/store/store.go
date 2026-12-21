@@ -66,6 +66,7 @@ type Store struct {
 	mu       sync.Mutex
 	watchers map[int]chan struct{}
 	nextID   int
+	tokenUse map[string]TokenUse // see tokenuse.go
 }
 
 // Open opens or creates the state file with mode 0600.
