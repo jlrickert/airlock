@@ -59,6 +59,10 @@ description = "Agent shell in the dev stack: only the dev-agent token (saved und
 run = "scripts/stack.sh shell agent"
 raw = true
 
+[tasks."bench:tunnel"]
+description = "Tunnel throughput on the dev stack: a PostgreSQL dump and restore to web-1, as is and with added delay (BENCH_SIZE_MB, BENCH_DELAY)"
+run = "scripts/bench-tunnel.sh"
+
 [tasks."release:dry"]
 description = "Build the release archives and SHA256SUMS into ./dist, as the tag workflow does (version 0.0.0-dev)"
 run = "scripts/release.sh v0.0.0-dev"

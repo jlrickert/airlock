@@ -2,13 +2,16 @@ package tunnel
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/jlrickert/airlock/internal/live"
+	"github.com/jlrickert/airlock/internal/transport"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
@@ -61,6 +64,13 @@ func pipe(ctx context.Context, client, remote io.ReadWriteCloser, o pipeOpts) St
 	closeAll := func(reason string, err error) {
 		once.Do(func() {
 			st.Reason, st.Err = reason, err
+			var failed transport.BrokenStream
+			if errors.As(err, &failed) && failed.BrokenStream() {
+				// The far end failed mid-stream: break the client's
+				// connection, so it does not take a cut-off stream for
+				// a complete one.
+				abort(client)
+			}
 			_ = client.Close()
 			_ = remote.Close()
 		})
@@ -151,3 +161,24 @@ func (c *counter) Read(p []byte) (int, error) {
 type writerOnly struct{ w io.Writer }
 
 func (w writerOnly) Write(p []byte) (int, error) { return w.w.Write(p) }
+
+// abort makes closing c look like a failure to its peer where it can: a
+// TCP reset in place of an orderly end, and no TLS close_notify.
+func abort(c io.Closer) {
+	for {
+		switch v := c.(type) {
+		case *tls.Conn:
+			nc := v.NetConn()
+			abort(nc)
+			_ = nc.Close()
+			return
+		case *net.TCPConn:
+			_ = v.SetLinger(0)
+		case interface{ NetConn() net.Conn }:
+			// A wrapper, such as the one that replays early bytes.
+			c = v.NetConn()
+			continue
+		}
+		return
+	}
+}

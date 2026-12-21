@@ -37,6 +37,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("device login approved in the GUI", testDeviceLogin)
 	t.Run("tunnels over HTTPS", testTunnels)
 	t.Run("postgres dump and restore through tunnels", testPostgres)
+	t.Run("tunnel lanes", testTunnelLanes)
 	t.Run("GUI: connection filters", testConnectionFilters)
 	t.Run("dev agent shell holds only its token", testAgentShell)
 	t.Run("a token is saved, used, seen in the GUI and revoked", testTokenUse)
@@ -385,7 +386,8 @@ func testFootprint(t *testing.T, before map[string][]string) {
 	if got := diff("web-2"); len(got) != 0 {
 		t.Errorf("ephemeral mode left %v in web-2's home", got)
 	}
-	kept := diff("web-1")
+	// A tunnel relay stays while its pooled SSH connection does.
+	kept := slices.DeleteFunc(diff("web-1"), func(p string) bool { return strings.HasPrefix(p, "./.airlock/relay-") })
 	if got := kept; !slices.Equal(got, []string{"./.airlock", "./.airlock/airlock-runner"}) {
 		t.Errorf("kept mode changed web-1's home by %v", got)
 	}

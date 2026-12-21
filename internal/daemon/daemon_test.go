@@ -47,6 +47,8 @@ func TestParseConfig(t *testing.T) {
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com", "allowed_cidrs": ["nope"]`),
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"per_connection": -1}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"idle_timeout": "-1s"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 33}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": -1}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "25h"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"max_size": "64MiB"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"max_size": "32MiB", "max_memory": "16MiB"}}`,
@@ -59,11 +61,14 @@ func TestParseConfig(t *testing.T) {
 		t.Error(err)
 	}
 	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"per_connection": 4, "idle_timeout": "1h", "max_duration": "24h"}}`)); err != nil ||
-		c.Tunnels.PerConnection != 4 || time.Duration(c.Tunnels.MaxDuration) != 24*time.Hour {
+		c.Tunnels.PerConnection != 4 || time.Duration(c.Tunnels.MaxDuration) != 24*time.Hour || c.TunnelLanes() != DefaultTunnelLanes {
 		t.Errorf("tunnels: %+v %v", c, err)
 	}
 	if _, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "2h", "max_size": "48MiB", "max_memory": "1GiB"}}`)); err != nil {
 		t.Errorf("outputs: %v", err)
+	}
+	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 1}}`)); err != nil || c.TunnelLanes() != 1 {
+		t.Errorf("tunnels.lanes 1 (off): %v", err)
 	}
 	for _, good := range []string{
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://localhost:8444"`),

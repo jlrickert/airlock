@@ -1,6 +1,6 @@
 // Command airlock-runner runs one approved script or built-in tool on the
 // server it was uploaded to. It reads one JSON request on stdin and writes
-// one JSON response on stdout. airlockd
+// one JSON response on stdout. Started as "airlock-runner relay" it joins the lanes of striped tunnels. airlockd
 // starts it over SSH; it has no other interface.
 package main
 
@@ -25,6 +25,14 @@ func main() {
 	defer stop()
 
 	cfg := runner.Config{Home: home, Version: version}
+	if len(os.Args) == 2 && os.Args[1] == "relay" {
+		// Joins a striped tunnel's lanes until stdin ends.
+		if err := runner.ServeRelay(ctx, os.Stdin, os.Stdout, home); err != nil {
+			fmt.Fprintln(os.Stderr, "airlock-runner:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := runner.Serve(ctx, os.Stdin, os.Stdout, cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "airlock-runner:", err)
 		os.Exit(1)

@@ -181,6 +181,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		sshT := sshtransport.New(sshtransport.Config{
 			Store: st, Vault: vs, BreakerFor: cfg.Breaker(), Log: log,
 			DialTimeout: time.Duration(cfg.Servers.DialTimeout), IdleTimeout: time.Duration(cfg.Servers.IdleTimeout),
+			TunnelLanes: cfg.TunnelLanes(),
 		})
 		d.onClose(sshT.Close)
 		tr = sshT

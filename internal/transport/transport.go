@@ -72,7 +72,7 @@ type Runner interface {
 type Dialer interface {
 	// Dial connects to a destination as seen from the connection's
 	// server. The caller checks that the connection allows it and must
-	// Close the returned connection.
+	// Close the returned connection, which may implement Lanes.
 	Dial(ctx context.Context, conn store.Connection, to Dest) (net.Conn, error)
 }
 
@@ -83,6 +83,19 @@ type Dest struct {
 
 func (d Dest) String() string {
 	return "port " + strconv.Itoa(d.Port)
+}
+
+// Lanes is implemented by a tunnel's connection that is carried on
+// several SSH channels.
+type Lanes interface {
+	Lanes() int
+}
+
+// BrokenStream is implemented by an error that ends a tunnel whose
+// stream failed part way, so the client's connection is reset instead of
+// closed as if the data were complete.
+type BrokenStream interface {
+	BrokenStream() bool
 }
 
 // Admin is what the owner does to a connection's server.

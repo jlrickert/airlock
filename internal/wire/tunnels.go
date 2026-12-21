@@ -73,6 +73,8 @@ type TunnelInfo struct {
 	LastActive time.Time `json:"last_active"`
 	Up         int64     `json:"bytes_up"`
 	Down       int64     `json:"bytes_down"`
+	// Lanes is how many SSH channels carry the tunnel to the server.
+	Lanes int `json:"lanes"`
 }
 
 // Grant lets an owner's CLI open tunnels to one port on

@@ -34,6 +34,8 @@ services:
     image: localhost/airlock-dev/target
     hostname: web-1
     environment: {TARGET_NAME: web-1}
+    # bench:tunnel adds network delay with tc.
+    cap_add: [NET_ADMIN]
     volumes: ["${AIRLOCK_STACK_DIR:-./.dev}:/seed:ro"]
 
   web-2:

@@ -19,7 +19,8 @@ func TestRunnerDependencies(t *testing.T) {
 		"github.com/jlrickert/airlock/internal/protocol",
 		"github.com/jlrickert/airlock/internal/spec",
 		"github.com/jlrickert/airlock/internal/builtin",
-		// Standard library only: the output cap.
+		// Standard library only: the relay's lanes and the output cap.
+		"github.com/jlrickert/airlock/internal/stripe",
 		"github.com/jlrickert/airlock/internal/capbuf",
 		"golang.org/x/sys/",
 	}
