@@ -165,6 +165,8 @@ func (t *Transport) runShell(ctx context.Context, conn store.Connection, req pro
 	}
 	switch req.Op {
 	case protocol.OpRun:
+	case protocol.OpBuiltin:
+		return fail(protocol.CodeUnknownTool, "built-in tools need the runner, and this connection has none")
 	default:
 		return fail(protocol.CodeBadRequest, fmt.Sprintf("op %q is not available without the runner", req.Op))
 	}
@@ -348,7 +350,7 @@ func (t *Transport) testShell(ctx context.Context, conn store.Connection) (rep w
 	if err != nil {
 		return rep, err
 	}
-	probe := &protocol.Probe{Version: "none", Arch: cl.arch, Interpreters: []protocol.InterpreterStatus{}}
+	probe := &protocol.Probe{Version: "none", Arch: cl.arch, Builtins: []string{}, Interpreters: []protocol.InterpreterStatus{}}
 	if len(paths) > 0 {
 		st, err := t.checkInterpreters(ctx, cl, paths)
 		if err != nil {

@@ -61,7 +61,9 @@ type Result struct {
 	Data      any    `json:"data,omitempty"`
 	TimedOut  bool   `json:"timed_out,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
-	DryRun    bool   `json:"dry_run,omitempty"`
+	// NextOffset is the offset of the next page of a built-in's results.
+	NextOffset int  `json:"next_offset,omitempty"`
+	DryRun     bool `json:"dry_run,omitempty"`
 	// Kept is set when the whole output was kept to read later.
 	Kept  *Kept       `json:"full_output,omitempty"`
 	Error *AgentError `json:"error,omitempty"`
@@ -269,7 +271,7 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 
 	perTarget := min(int(e.def.MaxOutput), maxResultTotal/len(targets))
 	keep := 0
-	if e.def.KeepOutput != spec.KeepNever {
+	if !e.builtin && e.def.KeepOutput != spec.KeepNever {
 		keep = g.outputs.cfg.MaxSize
 	}
 	results := make([]Result, len(targets))
@@ -311,7 +313,9 @@ func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.To
 	r := Result{Target: conn.Name, DryRun: a.dryRun}
 	var req protocol.Request
 	var err error
-	if req, err = transport.ScriptRequest(conn, e.raw, e.body, a.params); err != nil {
+	if e.builtin {
+		req = protocol.Request{Op: protocol.OpBuiltin, Builtin: e.name, Roots: conn.Roots, Params: a.params}
+	} else if req, err = transport.ScriptRequest(conn, e.raw, e.body, a.params); err != nil {
 		g.audit(who, e.name, conn.Name, reqID, start, err)
 		r.Error = agentErr(CodeToolFailed, "the tool is not set up for this target")
 		return r
@@ -346,6 +350,9 @@ func (g *Gateway) runOne(ctx context.Context, who access.Principal, tok store.To
 	r.ExitCode, r.TimedOut = resp.ExitCode, resp.TimedOut
 	whole, complete := g.shape(&r, tok, e.name, reqID, conn.Rewrite, resp.Stdout, resp.Stderr, resp.Truncated,
 		maxOut, keep, e.def.KeepOutput == spec.KeepAlways)
+	if resp.NextOffset > 0 && len(r.Stdout) == len(whole) { // a page the gateway did not cut
+		r.NextOffset = resp.NextOffset
+	}
 	if o := e.def.Output; o != nil && len(o.Schema) > 0 && r.ExitCode == 0 && complete {
 		var data any
 		if err := json.Unmarshal([]byte(whole), &data); err != nil {
@@ -407,6 +414,10 @@ func runnerError(e *protocol.Error, conn store.Connection) *AgentError {
 	switch e.Code {
 	case protocol.CodeInvalidParams, protocol.CodeDryRunUnsupported:
 		return agentErr(CodeInvalidParams, "%s", scrub(e.Message, conn))
+	case protocol.CodeUnknownRoot:
+		return agentErr(CodeInvalidParams, "unknown root")
+	case protocol.CodeNotFound:
+		return agentErr(CodeNotFound, "%s", scrub(e.Message, conn))
 	default:
 		return agentErr(CodeToolFailed, "the tool could not run on this target")
 	}

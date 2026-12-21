@@ -45,7 +45,8 @@ type Property struct {
 	AllowLeadingDash bool `json:"x-allowLeadingDash,omitempty"`
 }
 
-// patterns caches compiled patterns. Schemas are shared between goroutines, so the cache lives here rather
+// patterns caches compiled patterns. Schemas are shared between goroutines
+// (built-in tools are package globals), so the cache lives here rather
 // than on the Property.
 var patterns sync.Map // pattern -> *regexp.Regexp
 

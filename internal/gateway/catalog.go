@@ -23,9 +23,10 @@ type entry struct {
 	name    string
 	def     spec.Definition // prepared: defaults applied and validated
 	raw     spec.Definition // as saved, sent to the runner
-	body    []byte          // script body
-	tags    []string        // the script's tags plus the automatic ones
-	targets []string        // sorted connection names
+	body    []byte          // script body; nil for built-ins
+	builtin bool
+	tags    []string // the script's tags plus the automatic ones
+	targets []string // sorted connection names
 }
 
 // catalog is everything one token can reach.
@@ -35,7 +36,8 @@ type catalog struct {
 }
 
 // buildCatalog computes a token's tools: every current script, on every connection the token reaches, filtered by the
-// token's tools (all, names or tags, minus what it denies).
+// token's tools (all, names or tags, minus what it denies). Built-ins are offered
+// on connections that declare roots and have a runner.
 func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 	conns, err := st.ListConnections()
 	if err != nil {
@@ -46,7 +48,7 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 		return nil, err
 	}
 	// Prepare each allowed tool once; it is then added to its targets.
-	var allowed []*entry
+	var allowed, builtins []*entry
 	for _, sname := range slices.Sorted(maps.Keys(scripts)) {
 		v := scripts[sname]
 		tags := v.Definition.ToolTags()
@@ -59,6 +61,19 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 		}
 		allowed = append(allowed, &entry{name: sname, def: def, raw: v.Definition, body: v.Body, tags: tags})
 	}
+	for _, bname := range builtin.Names() {
+		bt, _ := builtin.Get(bname)
+		tags := builtin.Tags()
+		if !tok.AllowsTool(bname, tags) {
+			continue
+		}
+		def := spec.Definition{Name: bt.Name, Type: "shell", Description: bt.Description,
+			Params: bt.Params, Output: bt.Output, Fanout: true}.WithDefaults()
+		if def.Validate() != nil {
+			continue
+		}
+		builtins = append(builtins, &entry{name: bname, def: def, builtin: true, tags: tags})
+	}
 	c := &catalog{conns: map[string]store.Connection{}, tools: map[string]*entry{}}
 	for _, conn := range conns {
 		if !tok.AllowsConnection(&conn) {
@@ -66,6 +81,14 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 		}
 		c.conns[conn.Name] = conn
 		for _, e := range allowed {
+			c.tools[e.name] = e
+			e.targets = append(e.targets, conn.Name)
+		}
+		// Built-ins live in the runner and work only inside roots.
+		if len(conn.Roots) == 0 || conn.RunnerMode == store.RunnerNone {
+			continue
+		}
+		for _, e := range builtins {
 			c.tools[e.name] = e
 			e.targets = append(e.targets, conn.Name)
 		}

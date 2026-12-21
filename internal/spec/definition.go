@@ -129,13 +129,15 @@ const MaxTags = 32
 // Tags every tool gets from what it is. A script cannot set them itself,
 // so a token can rely on them: deny writes and only read-only tools remain.
 const (
-	TagScript = "script"
-	TagWrites = "writes"
+	TagScript  = "script"
+	TagBuiltin = "builtin"
+	TagWrites  = "writes"
 )
 
-// AutoTag reports whether a tag is one airlock sets itself: script, writes, or a script type.
+// AutoTag reports whether a tag is one airlock sets itself: script,
+// builtin, writes, or a script type.
 func AutoTag(t string) bool {
-	if t == TagScript || t == TagWrites || t == TypeCustom {
+	if t == TagScript || t == TagBuiltin || t == TagWrites || t == TypeCustom {
 		return true
 	}
 	_, ok := DefaultInterpreters[t]
@@ -186,6 +188,9 @@ func FirstTag(have, want []string) string {
 	}
 	return ""
 }
+
+// ShortNameRe is the rule for names of a connection's roots.
+var ShortNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // VarNameRe is the rule for environment variable name suffixes.
 var VarNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)

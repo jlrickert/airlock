@@ -35,7 +35,7 @@ case "$0" in
 esac
 in=$(cat)
 case "$in" in
-  *'"op":"probe"'*) printf '{"v":1,"ok":true,"probe":{"version":"` + tag + `","arch":"x","interpreters":[]}}' ;;
+  *'"op":"probe"'*) printf '{"v":1,"ok":true,"probe":{"version":"` + tag + `","arch":"x","builtins":[],"interpreters":[]}}' ;;
   *) printf '{"v":1,"ok":true,"request_id":"r1","exit_code":0,"stdout":"` + tag + `","stderr":""}' ;;
 esac
 `)

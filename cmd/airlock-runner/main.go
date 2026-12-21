@@ -1,4 +1,4 @@
-// Command airlock-runner runs one approved script on the
+// Command airlock-runner runs one approved script or built-in tool on the
 // server it was uploaded to. It reads one JSON request on stdin and writes
 // one JSON response on stdout. airlockd
 // starts it over SSH; it has no other interface.

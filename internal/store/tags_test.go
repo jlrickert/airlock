@@ -21,11 +21,12 @@ func TestScriptTags(t *testing.T) {
 		t.Fatalf("tag change did not make a version: %d", v2.Version)
 	}
 	for name, tags := range map[string][]string{
-		"automatic writes": {"writes"},
-		"automatic type":   {"python"},
-		"upper case":       {"Ops"},
-		"space":            {"a b"},
-		"key=value":        {"env=dev"},
+		"automatic builtin": {"builtin"},
+		"automatic writes":  {"writes"},
+		"automatic type":    {"python"},
+		"upper case":        {"Ops"},
+		"space":             {"a b"},
+		"key=value":         {"env=dev"},
 	} {
 		d.Tags = tags
 		if _, err := s.SaveScript(d, []byte("uptime"), ScriptEdit{Mode: SaveUpdate}); !errors.Is(err, ErrInvalid) {
@@ -79,23 +80,28 @@ func TestAllowsTool(t *testing.T) {
 	writer.Writes, writer.Tags = true, []string{"ops"}
 	reader := def(t, "uptime")
 	reader.Tags = []string{"ops"}
+	bt := builtin.Tags()
 	for _, tc := range []struct {
-		name           string
-		tok            Token
-		writer, reader bool
+		name                    string
+		tok                     Token
+		writer, reader, builtin bool
 	}{
-		{"nothing", Token{}, false, false},
-		{"all", Token{Tools: Scope{All: true}}, true, true},
-		{"all, deny writes", Token{Tools: Scope{All: true, DenyTags: []string{"writes"}}}, false, true},
-		{"tag ops", Token{Tools: Scope{Tags: []string{"ops"}}}, true, true},
-		{"name, denied by name", Token{Tools: Scope{Names: []string{"uptime"}, DenyNames: []string{"uptime"}}}, false, false},
-		{"name, denied by tag", Token{Tools: Scope{Names: []string{"restart_app"}, DenyTags: []string{"writes"}}}, false, false},
+		{"nothing", Token{}, false, false, false},
+		{"all", Token{Tools: Scope{All: true}}, true, true, true},
+		{"all, deny writes", Token{Tools: Scope{All: true, DenyTags: []string{"writes"}}}, false, true, true},
+		{"tag ops", Token{Tools: Scope{Tags: []string{"ops"}}}, true, true, false},
+		{"tag builtin", Token{Tools: Scope{Tags: []string{"builtin"}}}, false, false, true},
+		{"name, denied by name", Token{Tools: Scope{Names: []string{"uptime"}, DenyNames: []string{"uptime"}}}, false, false, false},
+		{"name, denied by tag", Token{Tools: Scope{Names: []string{"restart_app"}, DenyTags: []string{"writes"}}}, false, false, false},
 	} {
 		if got := tc.tok.AllowsTool("restart_app", writer.ToolTags()); got != tc.writer {
 			t.Errorf("%s: writer %v", tc.name, got)
 		}
 		if got := tc.tok.AllowsTool("uptime", reader.ToolTags()); got != tc.reader {
 			t.Errorf("%s: reader %v", tc.name, got)
+		}
+		if got := tc.tok.AllowsTool("read_file", bt); got != tc.builtin {
+			t.Errorf("%s: builtin %v", tc.name, got)
 		}
 		if !tc.tok.AllowsTool(builtin.ListTargets, nil) {
 			t.Errorf("%s: list_targets refused", tc.name)

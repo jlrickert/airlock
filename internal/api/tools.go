@@ -8,9 +8,27 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
 )
+
+func (s *Server) listBuiltins(w http.ResponseWriter, _ *http.Request) error {
+	var out []wire.BuiltinInfo
+	for _, n := range builtin.Names() {
+		t, _ := builtin.Get(n)
+		out = append(out, wire.BuiltinInfo{Tool: t, Tags: builtin.Tags()})
+	}
+	return ok(w, out)
+}
+
+func (s *Server) getBuiltin(w http.ResponseWriter, r *http.Request) error {
+	t, found := builtin.Get(r.PathValue("name"))
+	if !found {
+		return &httpError{status: http.StatusNotFound, body: wire.Error{Code: wire.CodeNotFound, Message: "no such built-in tool"}}
+	}
+	return ok(w, wire.BuiltinInfo{Tool: t, Tags: builtin.Tags()})
+}
 
 // listTags lists every tag in use, with the connections and tools that
 // carry it.

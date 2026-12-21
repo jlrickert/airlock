@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -19,7 +20,7 @@ const (
 	RunnerKept      = "kept"
 	RunnerEphemeral = "ephemeral"
 	// RunnerNone installs nothing: scripts run through a fixed shell
-	// command.
+	// command, and built-in tools are not offered.
 	RunnerNone = "none"
 )
 
@@ -46,6 +47,7 @@ type Connection struct {
 	// last set. Their values are sealed apart (secrets.go) and never read
 	// back; only SetConnectionSecret and DeleteConnectionSecret change them.
 	Secrets map[string]time.Time `json:"secrets,omitempty"`
+	Roots   map[string]string    `json:"roots,omitempty"` // root name -> absolute path
 	Rewrite []Rewrite            `json:"rewrite,omitempty"`
 	Arch    string               `json:"arch,omitempty"`
 	Created time.Time            `json:"created"`
@@ -109,6 +111,9 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 			return invalid("var %s contains a NUL byte", k)
 		}
 	}
+	if err := checkRoots(c.Roots); err != nil {
+		return err
+	}
 	for _, r := range c.Rewrite {
 		if r.From == "" {
 			return invalid("rewrite: from must not be empty")
@@ -130,6 +135,20 @@ func checkLogin(user string, port int, runnerMode string) error {
 	}
 	if runnerMode != RunnerKept && runnerMode != RunnerEphemeral && runnerMode != RunnerNone {
 		return invalid("runner_mode must be kept, ephemeral or none")
+	}
+	return nil
+}
+
+// checkRoots checks a connection's roots: short names for absolute,
+// clean paths.
+func checkRoots(roots map[string]string) error {
+	for name, p := range roots {
+		if !spec.ShortNameRe.MatchString(name) {
+			return invalid("root name %q must match %s", name, spec.ShortNameRe)
+		}
+		if !path.IsAbs(p) || path.Clean(p) != p {
+			return invalid("root %s path %q must be absolute and clean", name, p)
+		}
 	}
 	return nil
 }

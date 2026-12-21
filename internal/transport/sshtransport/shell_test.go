@@ -151,6 +151,11 @@ func TestNoneModeStderrAndRefusals(t *testing.T) {
 	if err != nil || resp.OK || resp.Error.Code != protocol.CodeInvalidParams {
 		t.Fatalf("bad params: %+v %v", resp, err)
 	}
+	// Built-ins need the runner.
+	resp, err = f.tr.Run(context.Background(), f.conn, protocol.Request{Op: protocol.OpBuiltin, Builtin: "read_file"})
+	if err != nil || resp.OK || resp.Error.Code != protocol.CodeUnknownTool {
+		t.Fatalf("built-in: %+v %v", resp, err)
+	}
 	// A missing interpreter is refused the way the runner refuses it.
 	ctx := context.Background()
 	resp, err = f.tr.Run(ctx, f.conn, protocol.Request{Op: protocol.OpRun, Tool: shellDef(t, nil), Script: []byte("true"),

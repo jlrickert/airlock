@@ -34,7 +34,7 @@ func NewCommand(a *App) *cobra.Command {
 
 	root.AddCommand(
 		loginCmd(a), logoutCmd(a), whoamiCmd(a), statusCmd(a), versionCmd(a),
-		scriptCmd(a), tagCmd(a), connectionCmd(a), secretCmd(a), credentialCmd(a),
+		scriptCmd(a), builtinCmd(a), tagCmd(a), connectionCmd(a), secretCmd(a), credentialCmd(a),
 		tokenCmd(a), toolCmd(a), vaultCmd(a),
 	)
 	// A noun alone prints help; unknown subcommands are usage errors.
@@ -245,6 +245,45 @@ func vaultCmd(a *App) *cobra.Command {
 	}
 	unlock.Flags().BoolVar(&secretStdin, "secret-stdin", false, "read the vault secret from stdin")
 	c.AddCommand(unlock)
+	return c
+}
+
+func builtinCmd(a *App) *cobra.Command {
+	c := noun("builtin", "Built-in file tools (read-only, confined to a connection's roots)")
+	c.AddCommand(&cobra.Command{
+		Use:   "list",
+		Short: "List built-in tools",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var ts []struct {
+				Name        string   `json:"name"`
+				Description string   `json:"description"`
+				Tags        []string `json:"tags"`
+			}
+			if err := a.call(cmd.Context(), "GET", "/builtins", nil, &ts); err != nil {
+				return err
+			}
+			return a.show(ts, func() {
+				var rows [][]string
+				for _, t := range ts {
+					rows = append(rows, []string{t.Name, orDash(strings.Join(t.Tags, " ")), firstLine(t.Description)})
+				}
+				a.table([]string{"NAME", "TAGS", "DESCRIPTION"}, rows)
+			})
+		},
+	})
+	c.AddCommand(&cobra.Command{
+		Use:   "show NAME",
+		Short: "Show a built-in tool's parameters",
+		Args:  nameArg(scriptNameRe, "built-in"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var t map[string]any
+			if err := a.call(cmd.Context(), "GET", client.Path("builtins", args[0]), nil, &t); err != nil {
+				return err
+			}
+			return a.printJSON(t)
+		},
+	})
 	return c
 }
 

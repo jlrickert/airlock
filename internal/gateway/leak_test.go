@@ -40,6 +40,7 @@ const (
 	canaryUser2    = "canaryuser7"
 	canaryPort     = 47913
 	canaryCred     = "canarycred"
+	canaryRoot     = "/srv/canaryroot/logs"
 	canaryInterp   = "/opt/canaryinterp/bin/python3"
 	canaryVarValue = "canaryvarvalue"
 	canaryToken    = "canarytoken"
@@ -146,6 +147,7 @@ func setupLeak(t *testing.T) *leakEnv {
 		c.Credential = canaryCred
 		c.HostKey = hostKey.Public
 		c.Tags = []string{"prod", "web"}
+		c.Roots = map[string]string{"logs": canaryRoot}
 		c.Interpreters = map[string]string{"python": canaryInterp}
 		c.Vars = map[string]string{"APP": canaryVarValue}
 		c.RunnerMode = store.RunnerKept
@@ -178,7 +180,7 @@ func setupLeak(t *testing.T) *leakEnv {
 		canary: []string{
 			canaryHost, canaryHost2, canaryUser, canaryUser2, fmt.Sprintf(":%d", canaryPort), fmt.Sprintf("port %d", canaryPort),
 			canaryCred, "canarykeycomment", "canaryhostkey", field(key.Public), key.Fingerprint,
-			field(hostKey.Public), hostKey.Fingerprint, "canaryinterp", canaryVarValue,
+			field(hostKey.Public), hostKey.Fingerprint, "canaryroot", "canaryinterp", canaryVarValue,
 			canaryToken, "kept", "ephemeral", "airlock-runner", ".airlock",
 			"canarydenied", "canarydenytag", "canaryoutside", "canaryouttag",
 			"canarysecretname", "canarysecretvalue",
@@ -210,8 +212,8 @@ func (c *capture) check() {
 // failingErrors returns every kind of transport failure, each carrying all
 // the canaries in its message.
 func (le *leakEnv) failingErrors() []error {
-	detail := fmt.Sprintf("dial tcp %s:%d user %s@%s key %s cred %s interp %s var %s host key %s ~/.airlock/airlock-runner",
-		canaryHost2, canaryPort, canaryUser, canaryHost, le.canary[9], canaryCred, canaryInterp, canaryVarValue, le.hostKey)
+	detail := fmt.Sprintf("dial tcp %s:%d user %s@%s key %s cred %s root %s interp %s var %s host key %s ~/.airlock/airlock-runner",
+		canaryHost2, canaryPort, canaryUser, canaryHost, le.canary[9], canaryCred, canaryRoot, canaryInterp, canaryVarValue, le.hostKey)
 	return []error{
 		fmt.Errorf("%w: %s", transport.ErrUnreachable, detail),
 		fmt.Errorf("%w: %s", transport.ErrAuth, detail),
@@ -286,6 +288,8 @@ func TestLeak(t *testing.T) {
 	try(cs, "tail_log", map[string]any{"targets": []string{"web-1", "web-2"}, "log": "app"})
 	le.cap.set("fan-out by tags")
 	try(cs, "tail_log", map[string]any{"tags": []string{"web"}, "log": "app", "dry_run": true})
+	le.cap.set("built-in")
+	try(cs, "read_file", map[string]any{"target": "web-1", "root": "logs", "path": "app.log"})
 
 	le.cap.set("structured output")
 	le.tr.RunFunc = func(context.Context, store.Connection, protocol.Request) (protocol.Response, error) {
@@ -340,6 +344,7 @@ func TestLeak(t *testing.T) {
 		{"tail_log", map[string]any{"target": "web-1", "targets": []string{"web-2"}, "log": "app"}},
 		{"restart_app", map[string]any{"target": "web-1", "dry_run": true}},
 		{"restart_app", map[string]any{"targets": []string{"web-1"}}},
+		{"read_file", map[string]any{"target": "web-1", "root": "nope", "path": "../../etc/passwd"}},
 		{"no_such_tool", map[string]any{"target": "web-1"}},
 		{"tail_log", "not an object"},
 	} {
@@ -357,18 +362,19 @@ func TestLeak(t *testing.T) {
 
 	// A runner can only know its own connection's details.
 	runnerMsg := func(c store.Connection) string {
-		return fmt.Sprintf("/home/%s/.airlock/airlock-runner; %s on %s:%d as %s; var %s",
-			c.User, c.Interpreters["python"], strings.ToUpper(c.Host), c.Port, c.User, c.Vars["APP"])
+		return fmt.Sprintf("open %s/x: no such file; /home/%s/.airlock/airlock-runner; %s on %s:%d as %s; var %s",
+			c.Roots["logs"], c.User, c.Interpreters["python"], strings.ToUpper(c.Host), c.Port, c.User, c.Vars["APP"])
 	}
 	for _, code := range []string{
 		protocol.CodeBadRequest, protocol.CodeUnknownTool, protocol.CodeInvalidDefinition, protocol.CodeInterpreter,
-		protocol.CodeInvalidParams, protocol.CodeDryRunUnsupported,
+		protocol.CodeInvalidParams, protocol.CodeDryRunUnsupported, protocol.CodeUnknownRoot, protocol.CodeNotFound,
 		protocol.CodeInternal, "something_new",
 	} {
 		le.cap.set("runner error " + code)
 		le.tr.RunFunc = func(_ context.Context, c store.Connection, _ protocol.Request) (protocol.Response, error) {
 			return protocol.Response{V: 1, Error: &protocol.Error{Code: code, Message: runnerMsg(c)}}, nil
 		}
+		try(cs, "read_file", map[string]any{"target": "web-1", "root": "logs", "path": "x"})
 		try(cs, "tail_log", map[string]any{"tags": []string{"prod"}, "log": "app"})
 	}
 
@@ -413,6 +419,7 @@ func TestLeak(t *testing.T) {
 		t.Fatal(err)
 	}
 	try(ns, "list_targets", map[string]any{})
+	try(ns, "read_file", map[string]any{"target": "web-1", "root": "logs", "path": "app.log"})
 	try(ns, "tail_log", map[string]any{"target": "web-1", "log": "app"})
 
 	le.cap.set("revoked mid-session")
@@ -453,12 +460,14 @@ func TestResultFields(t *testing.T) {
 
 func TestScrub(t *testing.T) {
 	conn := store.Connection{Host: "Db.Example.com", User: "pg", Port: 2201,
-		Interpreters: map[string]string{"python": "/opt/py/bin/python3"},
-		Vars:         map[string]string{"A": "x", "B": "s3cretvalue"}}
+		Roots: map[string]string{"logs": "/var/log/app"}, Interpreters: map[string]string{"python": "/opt/py/bin/python3"},
+		Vars: map[string]string{"A": "x", "B": "s3cretvalue"}}
 	for in, want := range map[string]string{
+		"path leaves the root":                    "path leaves the root",
 		"no such file or directory":               "no such file or directory",
 		"lines: must be at most 100":              "lines: must be at most 100",
 		"x: unknown value":                        "x: unknown value",
+		"open /var/log/app/x: denied":             "open [redacted]/x: denied",
 		"db.example.com:2201 refused":             "[redacted][redacted] refused",
 		"/home/pg/.airlock/airlock-runner failed": "[redacted] failed",
 		"read logs/app.log (/etc/shadow)":         "read logs/app.log ([redacted])",

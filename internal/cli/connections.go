@@ -137,7 +137,7 @@ here, after fixing the credential.`,
 
 	var host, user, cred, mode, fp, desc string
 	var port int
-	var tags, vars, interps []string
+	var tags, vars, roots, interps []string
 	create := &cobra.Command{
 		Use:   "create NAME",
 		Short: "Add a server (its host key is fetched and pinned)",
@@ -149,6 +149,9 @@ here, after fixing the credential.`,
 			cn := store.Connection{Name: args[0], Description: desc, Tags: tags, Host: host, Port: port, User: user, Credential: cred, RunnerMode: mode}
 			var err error
 			if cn.Vars, err = kv(vars, "--var"); err != nil {
+				return err
+			}
+			if cn.Roots, err = kv(roots, "--root"); err != nil {
 				return err
 			}
 			if cn.Interpreters, err = kv(interps, "--interpreter"); err != nil {
@@ -170,10 +173,11 @@ here, after fixing the credential.`,
 	f.IntVar(&port, "port", 22, "SSH port")
 	f.StringVar(&user, "user", "", "login user")
 	f.StringVar(&cred, "credential", "", "credential to log in with")
-	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing)")
+	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing and offers no built-ins)")
 	f.StringVar(&desc, "description", "", "description")
 	f.StringArrayVar(&tags, "tag", nil, "tag, such as web or prod (repeatable)")
 	f.StringArrayVar(&vars, "var", nil, "variable K=V passed as AIRLOCK_VAR_K (repeatable)")
+	f.StringArrayVar(&roots, "root", nil, "built-in file root NAME=/abs/path (repeatable)")
 	f.StringArrayVar(&interps, "interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
 	f.StringVar(&fp, "host-key-fingerprint", "", "expected SHA256:… host key fingerprint (skips the prompt)")
 	c.AddCommand(create)
@@ -421,7 +425,7 @@ you confirm it on a terminal.`,
 func connectionUpdateCmd(a *App) *cobra.Command {
 	var host, user, cred, mode, desc string
 	var port int
-	var addTag, rmTag, setV, unsetV, setI, unsetI []string
+	var addTag, rmTag, setV, unsetV, setR, unsetR, setI, unsetI []string
 	cmd := &cobra.Command{
 		Use:   "update NAME",
 		Short: "Change a connection",
@@ -461,6 +465,9 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 			if cn.Vars, err = editMap(cn.Vars, setV, unsetV, "var"); err != nil {
 				return err
 			}
+			if cn.Roots, err = editMap(cn.Roots, setR, unsetR, "root"); err != nil {
+				return err
+			}
 			if cn.Interpreters, err = editMap(cn.Interpreters, setI, unsetI, "interpreter"); err != nil {
 				return err
 			}
@@ -480,12 +487,14 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 	f.IntVar(&port, "port", 22, "new SSH port (re-pins the host key)")
 	f.StringVar(&user, "user", "", "new login user")
 	f.StringVar(&cred, "credential", "", "new credential")
-	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing)")
+	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing and offers no built-ins)")
 	f.StringVar(&desc, "description", "", "new description")
 	f.StringArrayVar(&addTag, "add-tag", nil, "tag to add (repeatable)")
 	f.StringArrayVar(&rmTag, "remove-tag", nil, "tag to remove (repeatable)")
 	f.StringArrayVar(&setV, "set-var", nil, "variable K=V (repeatable)")
 	f.StringArrayVar(&unsetV, "unset-var", nil, "variable to remove (repeatable)")
+	f.StringArrayVar(&setR, "set-root", nil, "built-in root NAME=/abs/path (repeatable)")
+	f.StringArrayVar(&unsetR, "unset-root", nil, "root to remove (repeatable)")
 	f.StringArrayVar(&setI, "set-interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
 	f.StringArrayVar(&unsetI, "unset-interpreter", nil, "interpreter override to remove (repeatable)")
 	return cmd
@@ -551,6 +560,7 @@ func (a *App) showConnection(c store.Connection, b *store.Breaker) {
 		names = append(names, s.Name+" (set "+s.Set.Local().Format("2006-01-02")+")")
 	}
 	p("secrets", orDash(strings.Join(names, " ")))
+	p("roots", orDash(joinKV(c.Roots)))
 	p("interpreters", orDash(joinKV(c.Interpreters)))
 	p("host key", orDash(c.HostKey))
 	if b != nil {

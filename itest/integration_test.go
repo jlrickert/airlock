@@ -38,7 +38,7 @@ func TestIntegration(t *testing.T) {
 func testEndToEnd(t *testing.T) {
 	a := connectAgent(t)
 	got := a.tools()
-	for _, want := range []string{"disk_report", "list_targets", "tail_log", "uptime"} {
+	for _, want := range []string{"disk_report", "list_dir", "list_targets", "read_file", "tail_file", "tail_log", "uptime"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("tools/list lacks %s: %v", want, got)
 		}
@@ -84,10 +84,24 @@ func testEndToEnd(t *testing.T) {
 	if res.IsError || !ok || sc["filesystems"] == nil {
 		t.Errorf("disk_report structured content %v", res.StructuredContent)
 	}
+
+	// Built-ins, confined to the root.
+	res, body = a.call("tail_file", map[string]any{"target": "web-2", "root": "logs", "path": "app.log", "lines": 2})
+	if res.IsError || !strings.Contains(body["stdout"].(string), "request 300 ok") {
+		t.Errorf("tail_file %v", body)
+	}
+	onTarget(t, "web-1", "ln -sfn /etc/passwd /var/log/app/passwd-link")
+	defer onTarget(t, "web-1", "rm -f /var/log/app/passwd-link")
+	for _, p := range []string{"../../../etc/passwd", "passwd-link"} {
+		res, body = a.call("read_file", map[string]any{"target": "web-1", "root": "logs", "path": p})
+		if out, _ := body["stdout"].(string); !res.IsError || strings.Contains(out, "root:") {
+			t.Errorf("read_file %s escaped its root: %v", p, body)
+		}
+	}
 }
 
 // testNoRunner covers runner mode none on web-2-bare: scripts run with
-// parameters intact, a timeout stops the whole
+// parameters intact, built-ins are not offered, a timeout stops the whole
 // script, and nothing is placed (the footprint test checks web-2's home).
 func testNoRunner(t *testing.T) {
 	a := connectAgent(t)
@@ -98,9 +112,13 @@ func testNoRunner(t *testing.T) {
 		for _, x := range m["tools"].([]any) {
 			tools = append(tools, x.(string))
 		}
-		if !slices.Contains(tools, "uptime") {
+		hasBuiltin := slices.Contains(tools, "read_file")
+		if bare := m["name"] == "web-2-bare"; bare == hasBuiltin || !slices.Contains(tools, "uptime") {
 			t.Errorf("tools of %s: %v", m["name"], tools)
 		}
+	}
+	if res, body := a.call("read_file", map[string]any{"target": "web-2-bare", "root": "logs", "path": "app.log"}); !res.IsError {
+		t.Errorf("a built-in ran without the runner: %v", body)
 	}
 
 	// Parameters reach the script as single arguments, unparsed.

@@ -1,5 +1,5 @@
 // Package gateway is airlockd's MCP endpoint. Each agent token gets its own
-// MCP server whose tools are the scripts the token reaches.
+// MCP server whose tools are the scripts and built-ins the token reaches.
 // Tool lists follow changes in the store, and every call is authorized
 // again against the token's current scope.
 package gateway
@@ -249,7 +249,7 @@ func (g *Gateway) refresh(ts *tokenServer) error {
 		want[builtin.ListTargets] = listTargetsTool()
 		keeps := false
 		for _, e := range cat.tools {
-			keeps = keeps || (e.def.KeepOutput != spec.KeepNever)
+			keeps = keeps || (!e.builtin && e.def.KeepOutput != spec.KeepNever)
 		}
 		if keeps {
 			want[builtin.ReadOutput] = readOutputTool()
