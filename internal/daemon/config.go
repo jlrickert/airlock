@@ -1,0 +1,170 @@
+// Package daemon is airlockd: configuration, the HTTP server that carries
+// /mcp and /api/v1, and the admin socket used by airlockd's own commands.
+package daemon
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jlrickert/airlock/internal/spec"
+)
+
+// DefaultConfigPath is used when --config and AIRLOCK_CONFIG are unset.
+const DefaultConfigPath = "/etc/airlock/airlockd.json"
+
+// Config is airlockd's configuration file.
+type Config struct {
+	// StateDir holds airlock.db and admin.sock. Mode 0700.
+	StateDir string `json:"state_dir"`
+	// AuditLog is a file for JSON audit records; empty means stderr.
+	AuditLog string `json:"audit_log,omitempty"`
+	// LogLevel is debug, info, warn or error.
+	LogLevel string `json:"log_level,omitempty"`
+
+	// API is the listener: /mcp and /api/v1.
+	API API `json:"api"`
+
+	// Tools bounds concurrent tool calls.
+	Tools Tools `json:"tools"`
+	// Servers tunes airlockd's SSH connections to servers.
+	Servers Servers `json:"servers"`
+}
+
+// API configures the listener for /mcp and /api/v1.
+type API struct {
+	Listen string `json:"listen"`
+	// TLS serves HTTPS. Without it, Listen must be a loopback address
+	// unless AllowPlainHTTP is set (for a TLS-terminating proxy).
+	TLS            *TLS `json:"tls,omitempty"`
+	AllowPlainHTTP bool `json:"allow_plain_http,omitempty"`
+	// SessionTimeout ends an MCP session idle this long; zero means 1h.
+	SessionTimeout spec.Duration `json:"session_timeout,omitempty"`
+}
+
+// TLS names the certificate and key files.
+type TLS struct {
+	Cert string `json:"cert"`
+	Key  string `json:"key"`
+}
+
+// Tools bounds concurrent tool calls.
+type Tools struct {
+	PerConnection int `json:"per_connection,omitempty"`
+	Total         int `json:"total,omitempty"`
+}
+
+// Servers tunes the SSH transport.
+type Servers struct {
+	DialTimeout spec.Duration `json:"dial_timeout,omitempty"`
+	IdleTimeout spec.Duration `json:"idle_timeout,omitempty"`
+	// BreakerFor is how long an authentication failure blocks a
+	// connection; "0s" means until reset by hand.
+	BreakerFor *spec.Duration `json:"breaker_for,omitempty"`
+}
+
+// DBPath is the state file.
+func (c *Config) DBPath() string { return filepath.Join(c.StateDir, "airlock.db") }
+
+// maxSocketPath is the longest unix socket path that works on both Linux
+// (107) and macOS (103).
+const maxSocketPath = 103
+
+// SocketPath is the admin socket.
+func (c *Config) SocketPath() string { return filepath.Join(c.StateDir, "admin.sock") }
+
+// Breaker returns the breaker duration (default 1h).
+func (c *Config) Breaker() time.Duration {
+	if c.Servers.BreakerFor == nil {
+		return time.Hour
+	}
+	return time.Duration(*c.Servers.BreakerFor)
+}
+
+// LoadConfig reads and checks a configuration file.
+func LoadConfig(path string) (*Config, error) {
+	f, err := os.Open(path) // #nosec G304 G703 -- operator-supplied config path
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfig(data)
+}
+
+// ParseConfig parses configuration JSON strictly and applies defaults.
+func ParseConfig(data []byte) (*Config, error) {
+	var c Config
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if dec.More() {
+		return nil, errors.New("config: trailing data")
+	}
+	if c.LogLevel == "" {
+		c.LogLevel = "info"
+	}
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (c *Config) check() error {
+	var p []string
+	if c.StateDir == "" || !filepath.IsAbs(c.StateDir) {
+		p = append(p, "state_dir must be an absolute path")
+	} else if n := len(c.SocketPath()); n > maxSocketPath {
+		p = append(p, fmt.Sprintf("state_dir is too long: the admin socket path would be %d bytes; unix sockets allow %d", n, maxSocketPath))
+	}
+	p = append(p, c.API.check()...)
+	switch c.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		p = append(p, "log_level must be debug, info, warn or error")
+	}
+	if c.Tools.PerConnection < 0 || c.Tools.Total < 0 {
+		p = append(p, "tools limits must not be negative")
+	}
+	if len(p) > 0 {
+		return fmt.Errorf("config: %s", strings.Join(p, "; "))
+	}
+	return nil
+}
+
+func (a *API) check() []string {
+	var p []string
+	host, port, err := net.SplitHostPort(a.Listen)
+	if err != nil {
+		p = append(p, fmt.Sprintf("api.listen %q must be host:port", a.Listen))
+	} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+		p = append(p, fmt.Sprintf("api.listen port %q is invalid", port))
+	} else if a.TLS == nil && !a.AllowPlainHTTP && !isLoopback(host) {
+		p = append(p, "api.listen is not a loopback address: set api.tls, or api.allow_plain_http behind a TLS-terminating proxy")
+	}
+	if a.TLS != nil && (a.TLS.Cert == "" || a.TLS.Key == "") {
+		p = append(p, "api.tls needs cert and key")
+	}
+	return p
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}

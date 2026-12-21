@@ -1,5 +1,6 @@
 // Package owner is what the owner may change, or take out of the vault,
-// whichever way they come in: the API. Each is one method that takes who is acting, holds
+// whichever way they come in: the API,
+// the admin socket. Each is one method that takes who is acting, holds
 // the rules every way in shares, and writes one audit record. The
 // front-ends decode, call and render.
 package owner
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -36,8 +38,17 @@ type Service struct {
 	Audit *audit.Log
 	// Limit slows wrong vault secrets; nil makes one.
 	Limit *passwd.Limiter
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
 
 	limitOnce sync.Once
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 func (s *Service) limiter() *passwd.Limiter {

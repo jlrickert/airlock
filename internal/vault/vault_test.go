@@ -3,6 +3,8 @@ package vault
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -115,5 +117,43 @@ func TestClosedKeyring(t *testing.T) {
 	var nilK *Keyring
 	if _, err := nilK.Open("x", nil); !errors.Is(err, ErrSealed) {
 		t.Fatalf("nil keyring: %v", err)
+	}
+}
+
+func TestLoadSecretOrder(t *testing.T) {
+	dir := t.TempDir()
+	key := GenerateKey()
+	if err := os.WriteFile(filepath.Join(dir, CredentialName), []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "k")
+	if err := os.WriteFile(file, []byte("file passphrase value"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("CREDENTIALS_DIRECTORY", dir)
+	t.Setenv(EnvKeyFile, file)
+	t.Setenv(EnvKey, "env passphrase value")
+	_, src, err := LoadSecret()
+	if err != nil || src != "systemd credential" {
+		t.Fatalf("got %q %v", src, err)
+	}
+
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+	_, src, err = LoadSecret()
+	if err != nil || src != EnvKeyFile {
+		t.Fatalf("got %q %v", src, err)
+	}
+
+	t.Setenv(EnvKeyFile, "")
+	s, src, err := LoadSecret()
+	if err != nil || src != EnvKey || s.IsRaw() {
+		t.Fatalf("got %q %v", src, err)
+	}
+	if _, ok := os.LookupEnv(EnvKey); ok {
+		t.Fatal("env key not unset after read")
+	}
+	if _, _, err := LoadSecret(); !errors.Is(err, ErrNoSecret) {
+		t.Fatalf("want ErrNoSecret, got %v", err)
 	}
 }

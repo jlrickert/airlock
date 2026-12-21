@@ -16,11 +16,12 @@ const (
 
 // The ways into airlockd.
 const (
-	ViaMCP = "mcp" // an agent on /mcp
-	ViaAPI = "api" // the owner API
+	ViaMCP   = "mcp"   // an agent on /mcp
+	ViaAPI   = "api"   // the owner API
+	ViaAdmin = "admin" // the admin socket on the gateway's own machine
 )
 
-// Owner names the actor when the owner acts without a token.
+// Owner names the actor when the owner acts without a token: on the admin socket.
 const Owner = "owner"
 
 // The keys every record shares. Each means one thing wherever it appears.

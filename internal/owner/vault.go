@@ -13,6 +13,7 @@ import (
 // Vault records.
 const (
 	VaultUnlock = "vault_unlock"
+	VaultRekey  = "vault_rekey"
 )
 
 // VaultStatus reports whether the vault exists and is unlocked.
@@ -69,7 +70,7 @@ var unlocking = make(chan struct{}, 2)
 var (
 	errWrongSecret    = refuse(wire.CodeUnauthorized, "wrong vault secret")
 	errTooManySecrets = refuse(wire.CodeRateLimited, "too many wrong vault secrets; try again later")
-	errNotInitialized = badRequest("the vault is not initialized")
+	errNotInitialized = badRequest("the vault is not initialized; run airlockd init")
 )
 
 // Unlock opens the vault with secret. Wrong secrets count against the
@@ -78,9 +79,11 @@ var (
 // secret.
 func (s *Service) Unlock(ctx context.Context, who audit.Actor, secret []byte) error {
 	var keys []string
-	keys = append(keys, "vault:"+who.Addr)
-	if who.Via == audit.ViaAPI {
-		keys = append(keys, "vault-token:"+who.Name)
+	if who.Via != audit.ViaAdmin {
+		keys = append(keys, "vault:"+who.Addr)
+		if who.Via == audit.ViaAPI {
+			keys = append(keys, "vault-token:"+who.Name)
+		}
 	}
 	for _, k := range keys {
 		if !s.limiter().Allow(k) {
@@ -130,4 +133,24 @@ func (s *Service) unlock(ctx context.Context, secret []byte) error {
 	}
 	s.Vault.Set(k)
 	return nil
+}
+
+// Rekey seals the vault's keys under a new secret and returns the KDF it
+// now uses.
+func (s *Service) Rekey(who audit.Actor, newSecret []byte) (string, error) {
+	k, err := s.Vault.Keyring()
+	if err != nil {
+		return "", err
+	}
+	sec := vault.ParseSecret(newSecret)
+	defer sec.Wipe()
+	h, err := k.Rekey(sec)
+	if err != nil {
+		return "", err
+	}
+	if err := s.Store.RekeyVault(h); err != nil {
+		return "", err
+	}
+	s.record(VaultRekey, who, "", "", nil, "kdf", h.KDF)
+	return h.KDF, nil
 }

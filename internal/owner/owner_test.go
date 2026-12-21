@@ -31,7 +31,8 @@ type env struct {
 }
 
 var (
-	viaAPI = audit.Actor{Name: "laptop", Kind: access.KindOwner, Via: audit.ViaAPI, Addr: "192.0.2.7"}
+	viaAPI   = audit.Actor{Name: "laptop", Kind: access.KindOwner, Via: audit.ViaAPI, Addr: "192.0.2.7"}
+	viaAdmin = audit.Actor{Name: audit.Owner, Kind: access.KindOwner, Via: audit.ViaAdmin}
 )
 
 // setup is a service on a new store with an open vault, host keys read
@@ -115,6 +116,12 @@ func TestRefusalsAreAudited(t *testing.T) {
 	r := recs[0]
 	if r.OK() || r.Str(audit.KeyActor) != "laptop" || r.Str(audit.KeyVia) != audit.ViaAPI || r.Str(audit.KeySubject) != "minted" || r.Str("kind") != store.TokenOwner {
 		t.Fatalf("record %v", r.Attrs)
+	}
+	if _, _, err := e.CreateOwnerToken(viaAdmin, "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if recs := e.records(TokenCreate); len(recs) != 2 || !recs[1].OK() || recs[1].Str(audit.KeyVia) != audit.ViaAdmin {
+		t.Fatalf("records %+v", recs)
 	}
 }
 
@@ -234,6 +241,25 @@ func TestUnlockLimited(t *testing.T) {
 		t.Fatalf("after five wrong secrets: %v", err)
 	}
 	if recs := e.records(VaultUnlock); len(recs) != 6 || recs[0].OK() || recs[5].OK() {
+		t.Fatalf("records %d", len(recs))
+	}
+}
+
+// The admin socket, on the gateway's own machine, is not limited.
+func TestUnlockAdmin(t *testing.T) {
+	e := setup(t)
+	e.Vault.Set(nil)
+	ctx := context.Background()
+	for range 6 {
+		if err := e.Unlock(ctx, viaAdmin, []byte("wrong")); Code(err) != wire.CodeUnauthorized {
+			t.Fatalf("admin: %v", err)
+		}
+	}
+	if err := e.Unlock(ctx, viaAdmin, []byte(e.secret)); err != nil || e.Vault.Sealed() {
+		t.Fatalf("admin unlock: %v", err)
+	}
+	recs := e.records(VaultUnlock)
+	if len(recs) != 7 || recs[0].OK() || !recs[6].OK() {
 		t.Fatalf("records %d", len(recs))
 	}
 }

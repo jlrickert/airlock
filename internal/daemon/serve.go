@@ -1,0 +1,336 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/jlrickert/airlock/internal/access"
+	"github.com/jlrickert/airlock/internal/api"
+	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/gateway"
+	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/transport"
+	"github.com/jlrickert/airlock/internal/transport/sshtransport"
+	"github.com/jlrickert/airlock/internal/vault"
+	"github.com/jlrickert/airlock/internal/wire"
+)
+
+// Options are runtime inputs to Serve besides the config file.
+type Options struct {
+	Version string
+	// Stderr receives operational logs (default os.Stderr).
+	Stderr io.Writer
+	// Ready, if set, receives the bound address once listening.
+	Ready func(addr string)
+	// Transport reaches servers; nil is SSH. FetchHostKey reads a
+	// server's host key for pinning; nil reads it over SSH.
+	Transport    transport.Transport
+	FetchHostKey func(ctx context.Context, host string, port int) (ssh.PublicKey, error)
+}
+
+func newLogger(w io.Writer, level string) *slog.Logger {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(level))
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: l}))
+}
+
+// Serve runs airlockd until ctx is done.
+func Serve(ctx context.Context, cfg *Config, opts Options) error {
+	d, err := build(cfg, opts)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	return d.run(ctx)
+}
+
+// airlockd is the gateway built from its configuration: the state file
+// and vault open, every part wired, nothing listening yet.
+type airlockd struct {
+	cfg  *Config
+	opts Options
+	log  *slog.Logger
+
+	auditF  *auditFile
+	certs   []*certFiles
+	apiCert *certFiles
+
+	st        *store.Store
+	vs        *vault.State
+	authority *access.Authority
+	gw        *gateway.Gateway
+	own       *owner.Service
+	// api serves /api/v1 and /mcp.
+	api http.Handler
+
+	// closers run in reverse when airlockd stops.
+	closers []func()
+}
+
+// build opens the state and wires airlockd's parts.
+func build(cfg *Config, opts Options) (d *airlockd, err error) {
+	if opts.Stderr == nil {
+		opts.Stderr = os.Stderr
+	}
+	d = &airlockd{cfg: cfg, opts: opts, log: newLogger(opts.Stderr, cfg.LogLevel)}
+	defer func() {
+		if err != nil {
+			d.close()
+		}
+	}()
+	log := d.log
+	if err := hardenProcess(); err != nil {
+		log.Warn("could not harden process", "err", err)
+	}
+
+	auditOut := opts.Stderr
+	if cfg.AuditLog != "" {
+		f, err := openAuditFile(cfg.AuditLog)
+		if err != nil {
+			return d, fmt.Errorf("audit log: %w", err)
+		}
+		d.onClose(func() { _ = f.Close() })
+		auditOut, d.auditF = f, f
+	}
+	// TLS pairs load before anything listens, so an unreadable key stops
+	// airlockd with a clear error instead of after it reported listening.
+	if cfg.API.TLS != nil {
+		c, err := loadCert(cfg.API.TLS)
+		if err != nil {
+			return d, err
+		}
+		d.apiCert, d.certs = c, append(d.certs, c)
+	}
+	var auditH slog.Handler = slog.NewJSONHandler(auditOut, nil)
+	auditH = auditH.WithAttrs([]slog.Attr{slog.String("log", "audit")})
+	events := audit.NewLog(auditH)
+
+	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
+		return d, err
+	}
+	st, err := store.Open(cfg.DBPath())
+	if err != nil {
+		return d, err
+	}
+	d.st = st
+	d.onClose(func() { _ = st.Close() })
+
+	vs := &vault.State{}
+	d.vs = vs
+	d.onClose(func() { vs.Set(nil) })
+	h, err := st.VaultHeader()
+	if err != nil {
+		return d, err
+	}
+	if h == nil {
+		return d, errors.New("the vault is not initialized; run airlockd init")
+	}
+	secret, source, err := vault.LoadSecret()
+	switch {
+	case errors.Is(err, vault.ErrNoSecret):
+		log.Warn("no vault secret configured; starting sealed")
+	case err != nil:
+		return d, err
+	default:
+		k, err := vault.Unlock(h, secret)
+		secret.Wipe()
+		if err != nil {
+			return d, fmt.Errorf("vault secret from %s: %w", source, err)
+		}
+		vs.Set(k)
+		log.Info("vault unlocked", "source", source)
+	}
+
+	tr := opts.Transport
+	if tr == nil {
+		sshT := sshtransport.New(sshtransport.Config{
+			Store: st, Vault: vs, BreakerFor: cfg.Breaker(), Log: log,
+			DialTimeout: time.Duration(cfg.Servers.DialTimeout), IdleTimeout: time.Duration(cfg.Servers.IdleTimeout),
+		})
+		d.onClose(sshT.Close)
+		tr = sshT
+	}
+	fetchHostKey := opts.FetchHostKey
+	if fetchHostKey == nil {
+		dialTimeout := time.Duration(cfg.Servers.DialTimeout)
+		if dialTimeout == 0 {
+			dialTimeout = 10 * time.Second
+		}
+		fetchHostKey = func(ctx context.Context, host string, port int) (ssh.PublicKey, error) {
+			return sshtransport.FetchHostKey(ctx, host, port, dialTimeout)
+		}
+	}
+	d.authority = access.New(st, events)
+	d.gw = gateway.New(gateway.Config{
+		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
+		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
+		SessionTimeout: time.Duration(cfg.API.SessionTimeout),
+	})
+	d.onClose(d.gw.Close)
+	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Audit: events}
+
+	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Log: log}
+	mux := http.NewServeMux()
+	mux.Handle(wire.Prefix+"/", apiSrv.Handler())
+	mux.Handle("/mcp", d.gw.Handler())
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "ok\n")
+	})
+	d.api = mux
+
+	return d, nil
+}
+
+func (d *airlockd) onClose(f func()) { d.closers = append(d.closers, f) }
+
+// close releases what build opened, last first.
+func (d *airlockd) close() {
+	for i := len(d.closers) - 1; i >= 0; i-- {
+		d.closers[i]()
+	}
+	d.closers = nil
+}
+
+// listeners is what run listens on.
+type listeners struct {
+	api, admin net.Listener
+}
+
+func (l *listeners) close() {
+	for _, ln := range []net.Listener{l.api, l.admin} {
+		if ln != nil {
+			_ = ln.Close()
+		}
+	}
+}
+
+// listen binds every listener, or none.
+func (d *airlockd) listen(ctx context.Context) (*listeners, error) {
+	cfg := d.cfg
+	var l listeners
+	var lc net.ListenConfig
+	fail := func(what string, err error) (*listeners, error) {
+		l.close()
+		if what != "" {
+			err = fmt.Errorf("%s: %w", what, err)
+		}
+		return nil, err
+	}
+	var err error
+	if l.api, err = lc.Listen(ctx, "tcp", cfg.API.Listen); err != nil {
+		return fail("", err)
+	}
+	if l.admin, err = listenAdmin(cfg.SocketPath()); err != nil {
+		return fail("", err)
+	}
+	return &l, nil
+}
+
+// run listens and serves until ctx is done or a server fails, then
+// shuts the servers down.
+func (d *airlockd) run(ctx context.Context) error {
+	cfg, opts, log := d.cfg, d.opts, d.log
+	// SIGHUP reopens the audit log, after logrotate moved it aside, and
+	// reloads the TLS certificates, after a renewal.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hup:
+				d.reload()
+			}
+		}
+	}()
+
+	l, err := d.listen(ctx)
+	if err != nil {
+		return err
+	}
+	httpServer := func(h http.Handler, readTimeout time.Duration, maxHeader int) *http.Server {
+		return &http.Server{
+			Handler:           h,
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       readTimeout,
+			IdleTimeout:       2 * time.Minute,
+			MaxHeaderBytes:    maxHeader,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		}
+	}
+	srv := httpServer(d.api, 0, 64<<10)
+	if d.apiCert != nil {
+		srv.TLSConfig = d.apiCert.tlsConfig()
+	}
+	admSrv := &http.Server{Handler: adminHandler(admin{st: d.st, vs: d.vs, own: d.own, log: log}), ReadHeaderTimeout: 10 * time.Second}
+
+	// One slot per server that can fail, so none blocks after the first.
+	errc := make(chan error, 4)
+	serve := func(s *http.Server, ln net.Listener, tls bool) {
+		if tls {
+			errc <- s.ServeTLS(ln, "", "")
+		} else {
+			errc <- s.Serve(ln)
+		}
+	}
+	go serve(srv, l.api, cfg.API.TLS != nil)
+	go serve(admSrv, l.admin, false)
+	log.Info("airlockd listening", "addr", l.api.Addr().String(), "tls", cfg.API.TLS != nil, "version", opts.Version)
+	if opts.Ready != nil {
+		opts.Ready(l.api.Addr().String())
+	}
+	notifySystemd("READY=1")
+
+	select {
+	case <-ctx.Done():
+	case err = <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+	}
+	notifySystemd("STOPPING=1")
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, s := range []*http.Server{srv, admSrv} {
+		if s != nil {
+			_ = s.Shutdown(sctx)
+		}
+	}
+	_ = os.Remove(cfg.SocketPath())
+	log.Info("airlockd stopped")
+	return err
+}
+
+// reload reopens the audit log and reloads the TLS certificates.
+func (d *airlockd) reload() {
+	log := d.log
+	if d.auditF == nil {
+		log.Info("SIGHUP: the audit log goes to stderr; nothing to reopen")
+	} else if err := d.auditF.Reopen(); err != nil {
+		log.Error("SIGHUP: could not reopen the audit log", "path", d.cfg.AuditLog, "err", err)
+	} else {
+		log.Info("SIGHUP: audit log reopened", "path", d.cfg.AuditLog)
+	}
+	for _, c := range d.certs {
+		if err := c.reload(); err != nil {
+			log.Error("SIGHUP: could not reload a certificate; the old one stays in use", "err", err)
+		} else {
+			log.Info("SIGHUP: certificate reloaded", "cert", c.cert)
+		}
+	}
+}
