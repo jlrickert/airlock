@@ -112,15 +112,32 @@ airlock use
 echo "claude $(claude --version)"
 echo "statusline setting $(jq -r .statusLine.command /claude/settings.json)"
 echo '{"model":{"display_name":"Test Model"},"workspace":{"current_dir":"/work"}}' | airlock-dev-statusline
+echo "== cli"
+airlock target list
+airlock tool list | awk 'NR>1 {print "tool " $1}'
+airlock tool show tail_log | grep -- '--lines'
+[ -n "$(airlock tool run uptime --target web-1 2>/dev/null)" ] && echo "uptime ran"
+echo "errors: $(airlock tool run tail_log --target web-1 --target web-2 -- --log errors --lines 3 2>/dev/null | wc -l) lines"
+airlock --json tool run disk_report --target web-1 | jq -r '"disk data " + (.data | type) + " untrusted " + (.untrusted_content | tostring)'
+airlock tool run tail_log --target web-1 -- --lines 3 2>&1; echo "missing param exit $?"
+airlock tool run uptime --target no-such 2>&1; echo "unknown target exit $?"
 `)
 	if strings.Contains(out, "LEAK") {
 		t.Fatalf("the agent shell holds more than its token:\n%s", out)
 	}
 	for _, w := range []string{"cwd /work", "mcp url http://gateway:8443/mcp helper airlock mcp headers", "Authorization", "dev-agent", "(Claude Code)",
-		"statusline setting /usr/local/bin/airlock-dev-statusline", "airlock AGENT", "token dev-agent @ gateway:8443 · Test Model · /work"} {
+		"statusline setting /usr/local/bin/airlock-dev-statusline", "airlock AGENT", "token dev-agent @ gateway:8443 · Test Model · /work",
+		"web-2-bare", "tool uptime", "tool read_file", "--lines", "uptime ran", "errors: 6 lines", "disk data object untrusted true",
+		"missing param exit 1", "unknown target exit 4"} {
 		if !strings.Contains(out, w) {
 			t.Fatalf("missing %q in:\n%s", w, out)
 		}
+	}
+	if strings.Contains(out, "tool list_targets") || strings.Contains(out, "web-1.") {
+		t.Fatalf("the CLI shows more than MCP does:\n%s", out)
+	}
+	if audit := cli(t, "audit", "tail", "--tool", "disk_report", "--limit", "5", "--json"); !strings.Contains(audit, `"actor":"dev-agent"`) {
+		t.Errorf("the CLI's call is not audited under the agent's token:\n%.1500s", audit)
 	}
 	if out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", `claude --version; env | grep -ci '^ANTHROPIC' || true
 jq -c .statusLine /claude/settings.json
@@ -144,6 +161,7 @@ func testTokenUse(t *testing.T) {
 airlock token create seen --connection web-1 --all-tools --save 2>/tmp/create.err
 if grep -q alk_ /tmp/create.err; then echo "the secret was printed"; exit 1; fi
 airlock token saved --check --json | jq -e '.[] | select(.name == "seen") | .check == "ok" and .server == "http://gateway:8443"' >/dev/null
+airlock tool list --token-name seen | grep -q uptime
 echo used`)
 	if !strings.Contains(out, "used") {
 		t.Fatalf("create, save and use:\n%s", out)

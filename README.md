@@ -675,6 +675,50 @@ The agent gets one tool per script and built-in it can reach, plus
 `list_targets` (names, descriptions, tags and tools of its targets — no addresses). Each tool takes `target`, and fan-out tools also `targets` or
 `tags` (every target with any of them).
 
+### The same from the CLI
+
+Everything an agent token can do over MCP it can do with the `airlock` CLI,
+for agents that have a shell and would rather pipe and script. Commands and
+options are the tool calls; a tool's output goes to stdout.
+
+| MCP | CLI with an agent token |
+|---|---|
+| `tools/list` | `airlock tool list`, `airlock tool show NAME` |
+| `list_targets` | `airlock target list [--tag T]` |
+| a tool call with `target` | `airlock tool run NAME --target T -- --PARAM VALUE …` |
+| `targets` / `tags` (fan-out) | `--target T1 --target T2` / `--tag T` |
+| `dry_run` | `--dry-run` |
+| `read_output`, `airlock://output/ID` | `airlock tool output ID [--stream stderr] [--offset N] [--length N]`, or `--all` for the whole of it |
+
+```sh
+airlock target list
+airlock tool show tail_log                  # parameters, targets, and the command line to run it
+airlock tool run tail_log --target web-1 -- --log errors --lines 50 | grep -c timeout
+airlock tool run uptime --tag prod          # each target after a "== TARGET" line on stderr
+airlock --json tool run disk_report --target web-1 | jq .data
+airlock tool output out_3f… --all > report.txt   # the whole of a cut-off result
+```
+
+When a result was cut off, `tool run` says so on stderr with the command that
+reads the rest; a built-in cut off by `limit` says `more results: add --
+--offset N`.
+
+After `--`, options are the tool's own parameters, typed as the tool declares
+them: a number where it wants one, a boolean with no value, a repeated option
+for an array. `--param K=V` and `--params-file` work as well. `--json` prints
+the gateway's result exactly as an MCP client receives it. The exit code is 1
+when the tool or a target reports an error and 4 for a tool or target the
+token does not have.
+
+The token is picked: `--token-name NAME`, else the owner
+session when logged in, else the saved token [this folder uses](#per-project-tokens-with-a-headers-helper)
+or the default one. With an agent token the CLI sends the gateway the very
+requests an MCP client sends, so the scope, the parameter checks, the output
+handling, the rate limit and the audit log are the same, and the two cannot
+drift apart. Logged in as the owner, `tool run` works on one connection as
+before, `tool list` lists every script and built-in, and `target list` every
+connection.
+
 ### Per-project tokens with a headers helper
 
 Rather than pasting a token into Claude Code's config, save each agent token
