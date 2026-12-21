@@ -18,3 +18,8 @@ type VaultStatus struct {
 	Sealed      bool   `json:"sealed"`
 	KDF         string `json:"kdf,omitempty"`
 }
+
+// UnlockRequest carries the vault secret.
+type UnlockRequest struct {
+	Secret string `json:"secret"`
+}

@@ -1,9 +1,13 @@
 package wire
 
+// Prefix is where the API is mounted.
+const Prefix = "/api/v1"
+
 // Error is the error body: {"error": {...}}.
 type Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Problems []string `json:"problems,omitempty"`
 }
 
 // Error codes.

@@ -13,6 +13,23 @@ type ConnectionFileItem struct {
 	HostKeyFingerprint string `json:"host_key_fingerprint,omitempty"`
 }
 
+// ConnectionImport creates or replaces connections, all or nothing.
+type ConnectionImport struct {
+	Items   []ConnectionFileItem `json:"items"`
+	Replace bool                 `json:"replace,omitempty"`
+}
+
+// ImportSummary lists what an import did.
+type ImportSummary struct {
+	Results []store.ImportResult `json:"results"`
+}
+
+// HostKeyRequest names a server whose host key to read.
+type HostKeyRequest struct {
+	Host string `json:"host"`
+	Port int    `json:"port,omitempty"`
+}
+
 // HostKey is a server's host key, for confirmation before pinning.
 type HostKey struct {
 	HostKey     string `json:"host_key"`

@@ -1,0 +1,67 @@
+package wire
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/jlrickert/airlock/internal/spec"
+)
+
+// ScriptSave is the body to create or update a script. Base, when set,
+// is the latest version the edit started from: if another was saved
+// since, the update is refused with CodeStale.
+type ScriptSave struct {
+	Definition spec.Definition `json:"definition"`
+	Body       string          `json:"body"`
+	Base       int             `json:"base,omitempty"`
+}
+
+// ScriptSummary is one row of the script list.
+type ScriptSummary struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Description string `json:"description"`
+	Writes      bool   `json:"writes"`
+	Fanout      bool   `json:"fanout"`
+	// Tags are the script's own tags plus the automatic ones.
+	Tags    []string  `json:"tags,omitempty"`
+	Current int       `json:"current"`
+	Latest  int       `json:"latest"`
+	Updated time.Time `json:"updated"`
+}
+
+// ScriptVersion is one version of a script, with its body as text.
+type ScriptVersion struct {
+	Version    int             `json:"version"`
+	Definition spec.Definition `json:"definition"`
+	Body       string          `json:"body,omitempty"`
+	SHA256     string          `json:"sha256"`
+	Created    time.Time       `json:"created"`
+}
+
+// ScriptView is a script with one of its versions.
+type ScriptView struct {
+	Name    string        `json:"name"`
+	Current int           `json:"current"`
+	Latest  int           `json:"latest"`
+	Version ScriptVersion `json:"version"`
+}
+
+// ScriptType is a script type and its default interpreter.
+type ScriptType struct {
+	Type        string   `json:"type"`
+	Interpreter []string `json:"interpreter,omitempty"`
+}
+
+// ToolRun runs a tool on one connection as the owner.
+type ToolRun struct {
+	Connection string                     `json:"connection"`
+	Params     map[string]json.RawMessage `json:"params,omitempty"`
+	DryRun     bool                       `json:"dry_run,omitempty"`
+}
+
+// ToolRunResult is what the agent would have seen.
+type ToolRunResult struct {
+	IsError bool            `json:"is_error"`
+	Result  json.RawMessage `json:"result"`
+}
