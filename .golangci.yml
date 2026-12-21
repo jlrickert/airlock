@@ -16,6 +16,7 @@ linters:
       exclude-functions:
         - (*os.File).Close
         - (io.ReadCloser).Close
+        - (*github.com/jlrickert/airlock/internal/store.Store).Close
         - golang.org/x/sys/unix.Close
         - fmt.Fprint
         - fmt.Fprintf

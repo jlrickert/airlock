@@ -1,0 +1,380 @@
+package store
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/jlrickert/airlock/internal/spec"
+	"github.com/jlrickert/airlock/internal/vault"
+)
+
+func open(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "airlock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func keyring(t *testing.T) *vault.Keyring {
+	t.Helper()
+	_, k, err := vault.Init(vault.ParseSecret([]byte(vault.GenerateKey())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func def(t *testing.T, name string) spec.Definition {
+	t.Helper()
+	var d spec.Definition
+	raw := `{"name":"` + name + `","type":"shell","description":"d",
+		"params":{"type":"object","additionalProperties":false,"properties":{"n":{"type":"integer","minimum":1,"maximum":9}}},
+		"args":["{n}"]}`
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func must[T any](t *testing.T) func(T, error) T {
+	return func(v T, err error) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+func TestFileMode(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "airlock.db")
+	s, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode().Perm())
+	}
+}
+
+func TestScriptVersions(t *testing.T) {
+	s := open(t)
+	d := def(t, "disk_free")
+	v1 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -h\n"), ScriptEdit{Mode: SaveCreate}))
+	if v1.Version != 1 {
+		t.Fatalf("v1 = %d", v1.Version)
+	}
+	if _, err := s.SaveScript(d, []byte("x"), ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrExists) {
+		t.Fatalf("create twice: %v", err)
+	}
+	if _, err := s.SaveScript(def(t, "nope"), []byte("x"), ScriptEdit{Mode: SaveUpdate}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("update missing: %v", err)
+	}
+	// Same content: no new version.
+	same := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -h\n"), ScriptEdit{}))
+	if same.Version != 1 {
+		t.Fatalf("identical save made version %d", same.Version)
+	}
+	v2 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df -hT\n"), ScriptEdit{Mode: SaveUpdate}))
+	if v2.Version != 2 {
+		t.Fatalf("v2 = %d", v2.Version)
+	}
+	// An edit begun at version 1 does not overwrite version 2 unseen.
+	if _, err := s.SaveScript(d, []byte("df -i\n"), ScriptEdit{Mode: SaveUpdate, Base: 1}); !errors.Is(err, ErrStale) {
+		t.Fatalf("stale edit: %v", err)
+	}
+	v3 := must[ScriptVersion](t)(s.SaveScript(d, []byte("df\n"), ScriptEdit{Mode: SaveUpdate}))
+	if v3.Version != 3 {
+		t.Fatalf("v3 = %d", v3.Version)
+	}
+	all := must[map[string]ScriptVersion](t)(s.CurrentScripts())
+	if all["disk_free"].Version != 3 {
+		t.Fatalf("current scripts %+v", all)
+	}
+}
+
+func TestScriptValidation(t *testing.T) {
+	s := open(t)
+	if _, err := s.SaveScript(def(t, "ok_name"), nil, ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty body: %v", err)
+	}
+	bad := def(t, "bad_args")
+	bad.Args = []string{"{missing}"}
+	if _, err := s.SaveScript(bad, []byte("x"), ScriptEdit{Mode: SaveCreate}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("undeclared placeholder: %v", err)
+	}
+}
+
+// fixture creates a script, a credential and a connection.
+func fixture(t *testing.T, s *Store) *vault.Keyring {
+	t.Helper()
+	k := keyring(t)
+	must[ScriptVersion](t)(s.SaveScript(def(t, "uptime"), []byte("uptime"), ScriptEdit{Mode: SaveCreate}))
+	must[Credential](t)(s.PutCredential(Credential{Name: "web-key", Kind: CredentialSSHKey, PublicKey: "ssh-ed25519 AAAA"}, []byte("PRIVATE"), k, false))
+	must[Connection](t)(s.CreateConnection(Connection{
+		Name: "web-1", Host: "web-1.example.com", User: "deploy", Credential: "web-key",
+		Tags: []string{"prod"},
+	}))
+	return k
+}
+
+func TestConnections(t *testing.T) {
+	s := open(t)
+	fixture(t, s)
+
+	c := must[Connection](t)(s.GetConnection("web-1"))
+	if c.Port != 22 || c.RunnerMode != RunnerKept {
+		t.Fatalf("defaults not applied: %+v", c)
+	}
+	if _, err := s.CreateConnection(Connection{Name: "db", Host: "h", User: "u", Credential: "nope"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown credential: %v", err)
+	}
+	for name, bad := range map[string]Connection{
+		"host":   {Name: "a", Host: "bad host", User: "u", Credential: "web-key"},
+		"user":   {Name: "a", Host: "h", User: "-u", Credential: "web-key"},
+		"mode":   {Name: "a", Host: "h", User: "u", Credential: "web-key", RunnerMode: "daemon"},
+		"interp": {Name: "a", Host: "h", User: "u", Credential: "web-key", Interpreters: map[string]string{"python": "python3"}},
+		"type":   {Name: "a", Host: "h", User: "u", Credential: "web-key", Interpreters: map[string]string{"cobol": "/bin/x"}},
+		"name":   {Name: "A", Host: "h", User: "u", Credential: "web-key"},
+	} {
+		if _, err := s.CreateConnection(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: want invalid, got %v", name, err)
+		}
+	}
+
+	if c := must[Connection](t)(s.UpdateConnection("web-1", func(c *Connection) error {
+		c.RunnerMode = RunnerNone
+		return nil
+	})); c.RunnerMode != RunnerNone {
+		t.Fatalf("runner mode none: %+v", c)
+	}
+	c = must[Connection](t)(s.UpdateConnection("web-1", func(c *Connection) error {
+		c.RunnerMode = RunnerEphemeral
+		return nil
+	}))
+	if c.RunnerMode != RunnerEphemeral {
+		t.Fatalf("update: %+v", c)
+	}
+	if _, err := s.UpdateConnection("web-1", func(c *Connection) error { c.Name = "web-2"; return nil }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("rename: %v", err)
+	}
+
+	// Referential integrity.
+	if err := s.DeleteCredential("web-key"); !errors.Is(err, ErrInUse) {
+		t.Fatalf("delete used credential: %v", err)
+	}
+	if err := s.DeleteConnection("web-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteScript("uptime"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCredentials(t *testing.T) {
+	s := open(t)
+	k := fixture(t, s)
+
+	// What the store hands out carries no sealed secret, in any encoding.
+	for _, v := range []any{must[Credential](t)(s.GetCredential("web-key")), must[[]Credential](t)(s.ListCredentials())} {
+		if b, _ := json.Marshal(v); bytes.Contains(b, []byte("sealed")) {
+			t.Fatalf("the sealed secret is exposed: %s", b)
+		}
+	}
+	_, secret, err := s.CredentialSecret("web-key", k)
+	if err != nil || string(secret) != "PRIVATE" {
+		t.Fatalf("secret %q %v", secret, err)
+	}
+	if _, _, err := s.CredentialSecret("web-key", keyring(t)); err == nil {
+		t.Fatal("other vault opened the secret")
+	}
+	if _, err := s.PutCredential(Credential{Name: "web-key", Kind: CredentialPassword, User: "u"}, []byte("pw"), k, false); !errors.Is(err, ErrExists) {
+		t.Fatalf("replace without flag: %v", err)
+	}
+	if _, err := s.PutCredential(Credential{Name: "db", Kind: CredentialPassword}, []byte("pw"), k, false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("password without user: %v", err)
+	}
+	var sealed *vault.Keyring
+	if _, err := s.PutCredential(Credential{Name: "db", Kind: CredentialPassword, User: "u"}, []byte("pw"), sealed, false); !errors.Is(err, vault.ErrSealed) {
+		t.Fatalf("sealed vault: %v", err)
+	}
+}
+
+func TestWatch(t *testing.T) {
+	s := open(t)
+	ch, cancel := s.Watch()
+	defer cancel()
+	must[ScriptVersion](t)(s.SaveScript(def(t, "uptime"), []byte("uptime"), ScriptEdit{Mode: SaveCreate}))
+	must[ScriptVersion](t)(s.SaveScript(def(t, "other"), []byte("x"), ScriptEdit{Mode: SaveCreate}))
+	select {
+	case <-ch:
+	default:
+		t.Fatal("no change signal")
+	}
+	select {
+	case <-ch:
+		t.Fatal("signals did not coalesce")
+	default:
+	}
+	// An identical save is not a change.
+	must[ScriptVersion](t)(s.SaveScript(def(t, "uptime"), []byte("uptime"), ScriptEdit{}))
+	select {
+	case <-ch:
+		t.Fatal("no-op save signalled")
+	default:
+	}
+}
+
+func TestVaultHeader(t *testing.T) {
+	s := open(t)
+	if h, err := s.VaultHeader(); err != nil || h != nil {
+		t.Fatalf("fresh store: %v %v", h, err)
+	}
+	secret := vault.ParseSecret([]byte(vault.GenerateKey()))
+	h, k, err := vault.Init(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InitVault(h); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InitVault(h); !errors.Is(err, ErrExists) {
+		t.Fatalf("init twice: %v", err)
+	}
+	stored, err := s.VaultHeader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k2, err := vault.Unlock(stored, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, _ := k.Seal("a", []byte("b"))
+	if pt, err := k2.Open("a", ct); err != nil || string(pt) != "b" {
+		t.Fatal("stored header does not unlock the same key")
+	}
+}
+
+func TestBatchImports(t *testing.T) {
+	s := open(t)
+	k := fixture(t, s)
+	res, err := s.PutCredentials([]CredentialInput{
+		{Credential: Credential{Name: "db", Kind: CredentialPassword, User: "app"}, Secret: []byte("pw")},
+		{Credential: Credential{Name: "web-key", Kind: CredentialSSHKey, PublicKey: "ssh-ed25519 BBBB"}, Secret: []byte("NEW")},
+	}, k, false)
+	if !errors.Is(err, ErrExists) || res != nil {
+		t.Fatalf("existing name without replace: %v", err)
+	}
+	if _, err := s.GetCredential("db"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("failed batch was partly applied")
+	}
+	res, err = s.PutCredentials([]CredentialInput{
+		{Credential: Credential{Name: "db", Kind: CredentialPassword, User: "app"}, Secret: []byte("pw")},
+		{Credential: Credential{Name: "web-key", Kind: CredentialSSHKey, PublicKey: "ssh-ed25519 BBBB"}, Secret: []byte("NEW")},
+	}, k, true)
+	if err != nil || len(res) != 2 || res[1].Action != ActionReplaced {
+		t.Fatalf("%+v %v", res, err)
+	}
+	exp, err := s.ExportCredentials(nil, k)
+	if err != nil || len(exp) != 2 || string(exp[1].Secret) != "NEW" {
+		t.Fatalf("export %+v %v", exp, err)
+	}
+	if one, err := s.ExportCredentials([]string{"db"}, k); err != nil || len(one) != 1 || one[0].Credential.Name != "db" {
+		t.Fatalf("export one: %+v %v", one, err)
+	}
+	if _, err := s.ExportCredentials([]string{"ghost"}, k); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("export unknown: %v", err)
+	}
+
+	batch := []Connection{
+		{Name: "a", Host: "a.example.com", User: "u", Credential: "db"},
+		{Name: "b", Host: "b.example.com", User: "u", Credential: "nope"},
+	}
+	if _, err := s.ImportConnections(batch, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bad item: %v", err)
+	}
+	if _, err := s.GetConnection("a"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("failed connection batch was partly applied")
+	}
+	batch[1].Credential = "db"
+	if res, err := s.ImportConnections(batch, false); err != nil || len(res) != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+// The store alone sets a connection's creation time and
+// detected architecture; what a caller puts in them is ignored.
+func TestConnectionOwnedFields(t *testing.T) {
+	s := open(t)
+	fixture(t, s)
+	created := must[Connection](t)(s.GetConnection("web-1")).Created
+	if err := s.SetConnectionArch("web-1", "arm64"); err != nil {
+		t.Fatal(err)
+	}
+	forged := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	c, err := s.UpdateConnection("web-1", func(c *Connection) error {
+		*c = Connection{Name: "web-1", Host: c.Host, User: "deploy", Credential: "web-key", Arch: "riscv64",
+			Created: forged}
+		return nil
+	})
+	if err != nil || c.Arch != "arm64" || !c.Created.Equal(created) {
+		t.Fatalf("a replaced connection kept the caller's fields: %+v %v", c, err)
+	}
+	c, err = s.UpdateConnection("web-1", func(c *Connection) error { c.Port = 2222; return nil })
+	if err != nil || c.Arch != "" {
+		t.Fatalf("the architecture outlived a change of port: %+v %v", c, err)
+	}
+	n, err := s.CreateConnection(Connection{Name: "web-2", Host: "h", User: "u", Credential: "web-key", Arch: "arm64",
+		Created: forged})
+	if err != nil || n.Arch != "" || n.Created.Equal(forged) {
+		t.Fatalf("a new connection kept the caller's fields: %+v %v", n, err)
+	}
+}
+
+// Watchers hear about what decides who may do what, and nothing else.
+func TestWatchScope(t *testing.T) {
+	s := open(t)
+	k := fixture(t, s)
+	ch, cancel := s.Watch()
+	defer cancel()
+	signalled := func() bool {
+		select {
+		case <-ch:
+			return true
+		default:
+			return false
+		}
+	}
+	signalled()
+
+	must[Credential](t)(s.PutCredential(Credential{Name: "other", Kind: CredentialPassword, User: "u"}, []byte("pw"), k, false))
+	if signalled() {
+		t.Fatal("a change outside what decides access signalled")
+	}
+	for name, change := range map[string]func() error{
+		"connection": func() error {
+			_, err := s.UpdateConnection("web-1", func(c *Connection) error { c.User = "root"; return nil })
+			return err
+		},
+	} {
+		if err := change(); err != nil {
+			t.Fatal(name, err)
+		}
+		if !signalled() {
+			t.Fatalf("a %s change did not signal", name)
+		}
+	}
+}
