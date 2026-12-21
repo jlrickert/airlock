@@ -3,9 +3,17 @@
 go = "1.27.5"
 golangci-lint = "2.15.0"
 
+[tasks.build]
+description = "Build the runner for linux/amd64+arm64 into ./bin"
+run = "scripts/build.sh"
+
 [tasks.test]
-description = "Unit tests"
+description = "Unit tests (Linux-only runner tests skip on other systems; see test:linux)"
 run = "go test -race ./..."
+
+[tasks."test:linux"]
+description = "All unit tests inside a Linux container (runs the runner's memfd and process tests on macOS)"
+run = "scripts/engine.sh run --rm -v \"$PWD\":/src -v airlock-gomod:/go/pkg/mod -w /src docker.io/library/golang:1.27.5 go test ./..."
 
 [tasks.lint]
 description = "go vet and golangci-lint"
@@ -13,4 +21,4 @@ run = ["go vet ./...", "golangci-lint run ./..."]
 
 [tasks.check]
 description = "Build, lint and unit tests"
-depends = ["lint", "test"]
+depends = ["build", "lint", "test"]

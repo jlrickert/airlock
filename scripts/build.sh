@@ -1,0 +1,11 @@
+#!/bin/sh
+# Builds static binaries into ./bin. The runner is built for both Linux
+# architectures.
+set -eu
+export CGO_ENABLED=0
+flags="-trimpath"
+mkdir -p bin
+for arch in amd64 arm64; do
+  [ -d cmd/airlock-runner ] || break
+  GOOS=linux GOARCH="$arch" go build $flags -o "bin/airlock-runner-linux-$arch" ./cmd/airlock-runner
+done
