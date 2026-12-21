@@ -52,9 +52,14 @@ func sessionID(value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// background lists the pages a tab fetches by itself (polls and
+// long-polls). They do not count as use, so a tab left open still lets
+// the session go idle.
+var background = map[string]bool{"/audit/wait": true}
+
 // loadSession returns the session the request's cookie names, if it is
 // still open. It ends one that has expired and records use at most once a
-// minute.
+// minute, except on background requests.
 func (s *Server) loadSession(r *http.Request) (store.WebSession, bool) {
 	c, err := r.Cookie(s.cookieName(sessionCookie))
 	if err != nil || c.Value == "" {
@@ -70,7 +75,7 @@ func (s *Server) loadSession(r *http.Request) (store.WebSession, bool) {
 		_ = s.cfg.Owner.Store.DeleteWebSessions("", id)
 		return store.WebSession{}, false
 	}
-	if now.Sub(ws.LastSeen) > touchEvery {
+	if now.Sub(ws.LastSeen) > touchEvery && !background[r.URL.Path] {
 		ws.LastSeen = now
 		if err := s.cfg.Owner.Store.PutWebSession(ws, now.Add(-IdleTimeout)); err != nil {
 			s.cfg.Log.Warn("web session touch failed", "err", err)

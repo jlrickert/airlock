@@ -396,6 +396,20 @@ func TestSessionExpiry(t *testing.T) {
 	}
 }
 
+// A tab polling in the background does not keep a session open.
+func TestBackgroundPollsDoNotTouch(t *testing.T) {
+	h := setup(t, nil)
+	h.login(testPassword)
+	for range 4 {
+		h.clock.add(IdleTimeout / 4)
+		h.do(req{method: "GET", path: "/audit/wait"})
+	}
+	h.clock.add(time.Second)
+	if w := h.do(req{method: "GET", path: "/"}); w.Code != http.StatusSeeOther {
+		t.Fatalf("polls kept the session open: %d", w.Code)
+	}
+}
+
 func TestHTMXUnauthorized(t *testing.T) {
 	h := setup(t, nil)
 	w := h.do(req{method: "GET", path: "/", header: map[string]string{"HX-Request": "true"}})

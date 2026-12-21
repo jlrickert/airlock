@@ -225,7 +225,7 @@ func TestTokenForm(t *testing.T) {
 	if strings.Contains(tools.Body.String(), `href="/scripts/db_wipe"`) || strings.Contains(tools.Body.String(), "/builtins/") {
 		t.Fatal("the tools tab lists a tool the token may not call")
 	}
-	expect(t, rm.do(req{method: "GET", path: "/tokens/dbonly/activity"}), 200, `aria-current="page">Activity`, "Nothing recent for this token")
+	expect(t, rm.do(req{method: "GET", path: "/tokens/dbonly/activity"}), 200, `aria-current="page">Activity`, "Nothing recent for this token", `href="/audit?actor=dbonly"`)
 	expect(t, rm.do(req{method: "GET", path: "/tokens/nope/tools"}), 404)
 	expect(t, rm.do(req{method: "GET", path: "/tokens"}), 200, `<span class="chip">tag:db</span>`, "denied </span>tag:writes")
 

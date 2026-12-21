@@ -318,7 +318,7 @@ func TestConnectionPages(t *testing.T) {
 	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/tools"}), 200,
 		`href="/run/uptime?connection=web-1"`, `href="/run/read_file?connection=web-1"`)
 	// What the owner did to it here is on its Activity tab.
-	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/activity"}), 200, "Recent activity",
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/activity"}), 200, "Recent activity", `href="/audit?connection=web-1"`,
 		"connection_create")
 
 	// Update; a new host forgets the architecture.
@@ -580,13 +580,21 @@ func TestTokenPages(t *testing.T) {
 	expect(t, rm.do(req{method: "GET", path: "/tokens"}), 200, "from <code>10.0.0.5</code> (mcp)")
 	one := rm.do(req{method: "GET", path: "/tokens/agent"})
 	expect(t, one, 200, "from <code>10.0.0.5</code> (mcp)")
+	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/activity"}), 200, `href="/audit?actor=agent"`)
 
+	// The audit page filters by who did it.
 	alog := audit.NewLog(rm.ring.Handler(slog.NewTextHandler(io.Discard, nil)))
 	alog.Record(audit.Event{Type: audit.ToolCall, Actor: audit.Actor{Name: "agent"}, Tool: "uptime", Target: "web-1"})
 	alog.Record(audit.Event{Type: audit.ToolCall, Actor: audit.Actor{Name: "other"}, Tool: "read_file", Target: "web-1"})
+	filtered := rm.do(req{method: "GET", path: "/audit?actor=agent"})
+	expect(t, filtered, 200, "uptime", `value="agent"`, "actor=agent")
+	if strings.Contains(filtered.Body.String(), "read_file") {
+		t.Fatal("the token filter let another token's record through")
+	}
+	expect(t, filtered, 200, `href="/audit">who: agent <span`, `href="/audit">Clear all</a>`, `<a href="/connections/web-1"><code>web-1</code></a>`)
 	// A token's activity tab shows its records, each with its connection.
 	act := rm.do(req{method: "GET", path: "/tokens/agent/activity"})
-	expect(t, act, 200, "uptime", `<a href="/connections/web-1"><code>web-1</code></a>`)
+	expect(t, act, 200, "uptime", `<a href="/connections/web-1"><code>web-1</code></a>`, `href="/audit?actor=agent"`)
 	if strings.Contains(act.Body.String(), "read_file") || strings.Contains(act.Body.String(), `data-label="Who"`) {
 		t.Fatal("a token's activity shows another token's record, or the token column")
 	}
@@ -693,8 +701,59 @@ func (h *harness) ran(path string, form url.Values) *httptest.ResponseRecorder {
 	return h.do(req{method: "GET", path: loc})
 }
 
+func TestAuditPage(t *testing.T) {
+	rm := setupRemote(t, true)
+	old := auditWait
+	auditWait = 50 * time.Millisecond
+	t.Cleanup(func() { auditWait = old })
+	rm.login(testPassword) // record 1, the sign-in
+	log := audit.NewLog(rm.ring.Handler(slog.NewTextHandler(io.Discard, nil)))
+	agent := audit.Actor{Name: "agent", Kind: "agent", Via: audit.ViaMCP}
+	log.Record(audit.Event{Type: audit.ToolCall, Actor: agent, Tool: "uptime", Target: "web-1", Attrs: []any{"duration_ms", int64(12), "request_id", "r1"}})
+	log.Record(audit.Event{Type: audit.ToolCall, Actor: agent, Tool: "tail_log", Target: "web-2", Err: errors.New("timed out <x>")})
+
+	w := rm.do(req{method: "GET", path: "/audit"})
+	expect(t, w, 200, `hx-get="/audit/wait?after=3"`, `hx-trigger="load"`, "12 ms", "request_id=r1", "timed out &lt;x&gt;", `aria-current="page"`)
+	if b := w.Body.String(); strings.Index(b, "tail_log") > strings.Index(b, "uptime") {
+		t.Fatal("not newest first")
+	}
+	w = rm.do(req{method: "GET", path: "/audit?tool=uptime"})
+	expect(t, w, 200, `hx-get="/audit/wait?after=3&amp;tool=uptime"`)
+	if strings.Contains(w.Body.String(), "tail_log") {
+		t.Fatal("filter ignored")
+	}
+
+	// A poll with nothing new answers with only the next poll.
+	w = rm.do(req{method: "GET", path: "/audit/wait?after=3", header: map[string]string{"HX-Request": "true"}})
+	expect(t, w, 200, `hx-get="/audit/wait?after=3"`)
+	if strings.Contains(w.Body.String(), "<!doctype") || strings.Contains(w.Body.String(), "uptime") {
+		t.Fatalf("poll answered with:\n%s", w.Body)
+	}
+	// A poll that sees a new record returns it.
+	auditWait = 2 * time.Second
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- rm.do(req{method: "GET", path: "/audit/wait?after=3", header: map[string]string{"HX-Request": "true"}})
+	}()
+	time.Sleep(20 * time.Millisecond)
+	log.Record(audit.Event{Type: "connection_create", Actor: audit.Actor{Name: audit.Owner, Via: audit.ViaWeb}, Target: "web-3"})
+	select {
+	case w = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the poll did not answer")
+	}
+	expect(t, w, 200, `hx-get="/audit/wait?after=4"`, "connection_create", `<a href="/connections/web-3"><code>web-3</code></a>`, "via=web")
+	// The type filter takes a type, or the word its types start with.
+	w = rm.do(req{method: "GET", path: "/audit?type=connection"})
+	expect(t, w, 200, "connection_create", `href="/audit">event: connection <span`)
+	if strings.Contains(w.Body.String(), "tail_log") {
+		t.Fatal("the type filter let a tool call through")
+	}
+	expect(t, rm.do(req{method: "GET", path: "/audit/wait?after=x"}), 400)
+}
+
 // TestRemotePagesHaveNoInlineScript renders the connection, credential,
-// token, run pages, refusals included, through the inline-script
+// token, run and audit pages, refusals included, through the inline-script
 // check.
 func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	rm := setupRemote(t, true)
@@ -715,7 +774,7 @@ func TestRemotePagesHaveNoInlineScript(t *testing.T) {
 	pages := map[string]string{}
 	for _, p := range []string{"/vault", "/connections", "/connections/new", "/connections/import", "/connections/web-1", "/connections/web-1/settings", "/connections/web-1/tools", "/connections/web-1/activity",
 		"/credentials", "/credentials/new", "/credentials/import", "/credentials/key", "/tokens", "/tokens/new", "/tokens/agent",
-		"/run/uptime", "/run/read_file"} {
+		"/run/uptime", "/run/read_file", "/audit"} {
 		pages[p] = rm.do(req{method: "GET", path: p}).Body.String()
 	}
 	pages["host key step"] = rm.post("/connections", url.Values{"name": {"web-2"}, "host": {"web-1.example.com"}, "user": {"deploy"}, "credential": {"key"}}).Body.String()

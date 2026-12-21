@@ -91,7 +91,7 @@
   <dt>Created</dt><dd>{{when $t.Created}}</dd>
   <dt>Expires</dt><dd>{{with when $t.Expires}}{{.}}{{else}}never{{end}}</dd>
   {{- if eq $t.Kind "agent"}}
-  <dt>Last used</dt><dd>{{with .Used}}{{when .Time}} from <code>{{.Addr}}</code> ({{.Via}}){{else}}not since airlockd started{{end}} · <a href="/tokens/{{$t.Name}}/activity">activity</a></dd>
+  <dt>Last used</dt><dd>{{with .Used}}{{when .Time}} from <code>{{.Addr}}</code> ({{.Via}}){{else}}not since airlockd started{{end}} · <a href="/tokens/{{$t.Name}}/activity">activity</a> · <a href="/audit?actor={{$t.Name}}">audit records</a></dd>
   {{- end}}
 </dl>
 {{end}}
@@ -170,4 +170,5 @@
 
 {{define "token-activity"}}
 {{- template "activity" (activity .Live .Activity "Nothing recent for this token." (without "actor"))}}
+<p class="actions"><a class="button quiet" href="/audit?actor={{.Token.Name}}">Watch live in Audit</a></p>
 {{end}}
