@@ -477,15 +477,15 @@ func TestOwnerChangesAudited(t *testing.T) {
 	}
 }
 
-// Only agent tokens are made over the API: an owner token that expires
-// must not mint itself one that never expires.
+// Only agent tokens are made over the API: an owner token that expires,
+// like a CLI session, must not mint itself one that never expires.
 func TestTokensMadeAreAgentTokens(t *testing.T) {
 	e := setup(t)
 	_, session, err := e.st.CreateToken(store.Token{Name: "owner-1", Kind: store.TokenOwner, Expires: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	kinds := []string{store.TokenOwner, "root"}
+	kinds := []string{store.TokenOwner, store.TokenCLI, "root"}
 	for _, kind := range kinds {
 		e.doAs(session, "POST", "/tokens", map[string]any{"name": "minted", "kind": kind}, http.StatusBadRequest, nil)
 		e.do("POST", "/tokens", map[string]any{"name": "minted", "kind": kind}, http.StatusBadRequest, nil)

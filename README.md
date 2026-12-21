@@ -79,7 +79,7 @@ There are two kinds of credentials, and they must never mix:
 
 | | Agent token (`alk_…`) | Owner credentials |
 |---|---|---|
-| What it is | `airlock token create` or the GUI's Tokens page | GUI sign-in, `airlockd owner token` (`alo_…`) |
+| What it is | `airlock token create` or the GUI's Tokens page | GUI sign-in, `airlock login` CLI session (`alc_…`), `airlockd owner token` (`alo_…`) |
 | What it reaches | `/mcp`, limited to the token's connections and tools | `/api` and the GUI: scripts, connections, credentials, tokens, vault |
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
@@ -283,6 +283,8 @@ The other pages do what the CLI does:
 - **Audit**: recent records, newest first, growing live as calls happen;
   filter by connection, tool or token.
 - **Vault**: its state, and unlocking it while sealed.
+- **CLI login** (`/device`, reached from the link `airlock login` prints):
+  approve or deny a waiting login. The overview says when one is waiting.
 
 **Settings** holds what the GUI and new connections start from, saved on the
 gateway so every browser looks the same. Each has its own tab:
@@ -316,6 +318,7 @@ for one first:
 - creating or updating tokens;
 - importing connections;
 - pinning a new host key;
+- approving a CLI login.
 
 `airlockd owner set-password` on the gateway cannot re-encrypt the TOTP key,
 so it turns TOTP off. `airlockd owner reset-factors` is the break-glass: it
@@ -356,8 +359,16 @@ airlock whoami
 airlock status
 ```
 
-`airlock login --token-stdin` reads an owner
-token from `airlockd owner token`:
+`airlock login` signs in with a device code. It prints a link to the web GUI's
+`/device` page and a code like `BCDF-GHJK`. Open the link, check that the page
+shows the same code and the client you expect, and approve. Approving needs a
+recent full sign-in. The CLI then gets an owner session that lasts at most 12
+hours (`whoami` shows when it ends). `airlock logout` ends the session on the
+server too. A login you didn't start can be denied on the same page, and the
+CLI exits with code 3.
+
+On gateways without the web GUI, `airlock login --token-stdin` reads an owner
+token from `airlockd owner token` instead:
 
 ```sh
 airlock login --server https://airlock.example.com:8443 --token-stdin < owner.token
@@ -792,7 +803,7 @@ cover tools end to end (all three runner modes, password logins, fan-out, built-
 big output (`read_output` pages and the resource compared by SHA-256, another token refused) and `find`/`grep` paging,
 live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
-GUI sign-in and sign-out,
+GUI sign-in and sign-out, CLI login,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one, nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

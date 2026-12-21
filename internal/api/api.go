@@ -1,7 +1,8 @@
 // Package api is the owner's JSON API under /api/v1. It is used by the
 // airlock CLI to manage scripts, connections, credentials, tokens,
 // breakers and the vault. Only owner credentials are accepted; agent tokens
-// are refused. Owner credentials are owner tokens.
+// are refused. Owner credentials are owner tokens, and CLI session tokens
+// from an approved device login.
 package api
 
 import (
@@ -14,10 +15,13 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/jlrickert/airlock/internal/access"
+	"github.com/jlrickert/airlock/internal/approval"
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
 )
@@ -35,10 +39,27 @@ type Server struct {
 	// Records holds recent audit records for GET /audit; nil serves none.
 	Records *audit.Ring
 	Log     *slog.Logger
+	// Devices holds pending device logins; WebURL is the GUI's base URL,
+	// where they are approved. Without either, device login is off.
+	Devices *approval.Devices
+	WebURL  string
+	// Limit slows device-login attempts per address; nil makes one.
+	Limit *passwd.Limiter
+
+	limitOnce sync.Once
+}
+
+func (s *Server) limiter() *passwd.Limiter {
+	s.limitOnce.Do(func() {
+		if s.Limit == nil {
+			s.Limit = passwd.NewLimiter(nil)
+		}
+	})
+	return s.Limit
 }
 
 // who is the caller, for the audit record: the owner token the request
-// carries.
+// carries, or its CLI session.
 func who(r *http.Request) audit.Actor {
 	tok, _ := tokenFrom(r.Context())
 	return audit.Actor{Name: tok.Name, Kind: access.KindOwner, Via: audit.ViaAPI, Addr: remoteHost(r)}
@@ -74,6 +95,9 @@ func (s *Server) Handler() http.Handler {
 
 	route("GET /status", s.status)
 	route("GET /session", s.getSession)
+	route("DELETE /session", s.endSession)
+	mux.Handle("POST "+wire.Prefix+"/device", s.public(s.startDevice))
+	mux.Handle("POST "+wire.Prefix+"/device/token", s.public(s.deviceToken))
 
 	route("GET /scripts", s.listScripts)
 	route("POST /scripts", s.createScript)
@@ -135,7 +159,7 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-// auth accepts owner tokens and puts the token in
+// auth accepts owner tokens and CLI session tokens and puts the token in
 // the request context.
 func (s *Server) auth(h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +170,7 @@ func (s *Server) auth(h handler) http.Handler {
 		if ok {
 			tok, err = s.Owner.Store.LookupToken(strings.TrimSpace(secret))
 		}
-		if !ok || err != nil || tok.Kind != store.TokenOwner {
+		if !ok || err != nil || (tok.Kind != store.TokenOwner && tok.Kind != store.TokenCLI) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="airlock"`)
 			writeJSON(w, http.StatusUnauthorized, map[string]wire.Error{"error": {Code: wire.CodeUnauthorized, Message: "owner credentials required"}})
 			return

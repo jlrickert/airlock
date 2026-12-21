@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -280,6 +281,7 @@ func TestTokens(t *testing.T) {
 	// Owner tokens cannot claim limits the API would not apply.
 	for _, tok := range []Token{
 		{Name: "own-cidr", Kind: TokenOwner, CIDRs: []string{"10.0.0.5/32"}},
+		{Name: "cli-rate", Kind: TokenCLI, RatePerMinute: 10},
 	} {
 		if _, _, err := s.CreateToken(tok); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", tok.Name, err)
@@ -441,6 +443,59 @@ func TestBatchImports(t *testing.T) {
 	batch[1].Credential = "db"
 	if res, err := s.ImportConnections(batch, false); err != nil || len(res) != 2 {
 		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+func TestCLITokens(t *testing.T) {
+	s := open(t)
+	base := time.Now().UTC()
+	s.now = func() time.Time { return base }
+
+	tok, secret, err := s.CreateToken(Token{Name: "cli-1", Kind: TokenCLI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(secret, CLIPrefix) || !tok.Expires.Equal(base.Add(CLISessionMax)) {
+		t.Fatalf("secret %q expires %v", secret, tok.Expires)
+	}
+	if got, err := s.LookupToken(secret); err != nil || got.Kind != TokenCLI {
+		t.Fatalf("lookup: %+v %v", got, err)
+	}
+	for _, bad := range []Token{
+		{Name: "cli-2", Kind: TokenCLI, Expires: base.Add(CLISessionMax + time.Minute)},
+		{Name: "cli-3", Kind: TokenCLI, Tools: Scope{All: true}},
+	} {
+		if _, _, err := s.CreateToken(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%+v: %v", bad, err)
+		}
+	}
+	// A session cannot be stretched past its limit, or made endless.
+	for _, exp := range []time.Time{{}, base.Add(48 * time.Hour)} {
+		if _, err := s.UpdateToken("cli-1", func(t *Token) error { t.Expires = exp; return nil }); !errors.Is(err, ErrInvalid) {
+			t.Errorf("update expiry to %v: %v", exp, err)
+		}
+	}
+
+	// Expired CLI sessions are swept when the next one is made; expired
+	// agent tokens stay listed.
+	if _, _, err := s.CreateToken(Token{Name: "old-agent", Kind: TokenAgent, Expires: base.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return base.Add(CLISessionMax + time.Minute) }
+	if _, err := s.LookupToken(secret); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired lookup: %v", err)
+	}
+	if _, _, err := s.CreateToken(Token{Name: "cli-4", Kind: TokenCLI}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetToken("cli-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired session kept: %v", err)
+	}
+	if _, err := s.GetToken("old-agent"); err != nil {
+		t.Fatalf("expired agent token swept: %v", err)
+	}
+	if _, err := s.LookupToken(secret); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("swept secret: %v", err)
 	}
 }
 

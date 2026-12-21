@@ -1,0 +1,45 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "CLI login" (intro "Approve `airlock login` from a terminal. The CLI gets an owner session for up to 12 hours. Never approve a login you did not start."))}}
+{{- if $d.Device}}
+{{- template "section" (section "request" "Waiting login" "device-request" . (badge "warn" "pending") stack)}}
+{{- else}}
+{{- template "section" (section "code" "Code" "device-code" $d)}}
+{{- end}}
+{{end}}
+
+{{define "device-request"}}
+{{- $d := .Data}}
+{{- with $d.Device}}
+<p>Check that your terminal shows exactly this code:</p>
+<p class="user-code"><code>{{.UserCode}}</code></p>
+<dl class="facts">
+  <dt>Client</dt><dd>{{.Client}}</dd>
+  <dt>From address</dt><dd><code>{{.Addr}}</code></dd>
+  <dt>Started</dt><dd>{{when .Created}}</dd>
+  <dt>Expires</dt><dd>{{when .Expires}}</dd>
+</dl>
+{{- if not $d.Fresh}}
+<p class="hint">Approving asks for your password or passkey again first.</p>
+{{- end}}
+<div class="actions">
+  <form method="post" action="/device/approve">
+    {{- template "csrf" $.CSRF}}
+    <input type="hidden" name="code" value="{{.UserCode}}">
+    <button type="submit" class="button">Approve</button>
+  </form>
+  <form method="post" action="/device/deny">
+    {{- template "csrf" $.CSRF}}
+    <input type="hidden" name="code" value="{{.UserCode}}">
+    <button type="submit" class="button danger">Deny</button>
+  </form>
+</div>
+{{- end}}
+{{end}}
+
+{{define "device-code"}}
+<form method="get" action="/device" class="stack">
+  {{- template "field" (field "code" "Code from the terminal" (value .Code) (autocomplete "off") (capitalize "characters") (maxlength 16) required autofocus (error .Error) (hint "Eight letters, like BCDF-GHJK."))}}
+  <p class="actions"><button type="submit" class="button">Continue</button></p>
+</form>
+{{end}}
