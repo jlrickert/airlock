@@ -13,6 +13,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 	berrors "go.etcd.io/bbolt/errors"
 
+	"github.com/jlrickert/airlock/internal/builtin"
 	"github.com/jlrickert/airlock/internal/spec"
 )
 
@@ -65,6 +66,9 @@ type ScriptEdit struct {
 // CheckScript validates a definition and body the way SaveScript does,
 // without touching the store.
 func CheckScript(def spec.Definition, body []byte) error {
+	if builtin.Reserved(def.Name) {
+		return invalid("%q is the name of a built-in tool", def.Name)
+	}
 	if len(body) == 0 {
 		return invalid("script body is empty")
 	}

@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"testing"
+
+	"github.com/jlrickert/airlock/internal/builtin"
 )
 
 func TestScriptTags(t *testing.T) {
@@ -94,6 +96,9 @@ func TestAllowsTool(t *testing.T) {
 		}
 		if got := tc.tok.AllowsTool("uptime", reader.ToolTags()); got != tc.reader {
 			t.Errorf("%s: reader %v", tc.name, got)
+		}
+		if !tc.tok.AllowsTool(builtin.ListTargets, nil) {
+			t.Errorf("%s: list_targets refused", tc.name)
 		}
 	}
 }
