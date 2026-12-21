@@ -51,7 +51,7 @@ func (f *fixture) runShell(def *spec.Definition, body string, params map[string]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return f.tr.Run(ctx, f.conn, protocol.Request{Op: protocol.OpRun, RequestID: "r1", Tool: def,
-		Interpreter: []string{"/bin/sh", "{script}"}, Script: []byte(body), Params: raw})
+		Interpreter: []string{"/bin/sh", "{script}"}, Script: []byte(body), Params: raw, Vars: map[string]string{"SITE": "a b"}})
 }
 
 func TestShellCommandsAreConstantAndPortable(t *testing.T) {
@@ -104,7 +104,7 @@ exit 3
 	if want := "</dev/fd/3><one><" + msg + "><last>"; !strings.HasPrefix(resp.Stdout, want) {
 		t.Fatalf("argv: got\n%q\nwant prefix\n%q", resp.Stdout, want)
 	}
-	for _, want := range []string{"AIRLOCK_PARAM_MSG=it's", "HOME=" + f.srv.home, "stdin empty"} {
+	for _, want := range []string{"AIRLOCK_PARAM_MSG=it's", "AIRLOCK_VAR_SITE=a b", "HOME=" + f.srv.home, "stdin empty"} {
 		if !strings.Contains(resp.Stdout, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, resp.Stdout)
 		}

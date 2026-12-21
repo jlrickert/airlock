@@ -60,12 +60,14 @@ whatever access you gave the credential. That rules out forced commands and
 - **Nothing about how a server is reached reaches the agent.** Errors are
   fixed, neutral messages; the real cause goes to the audit log. A leak test
   (`internal/gateway/leak_test.go`) plants markers in every host, user, port,
-  key, path and fails if any appears in anything airlock sends an
+  key, path and variable and fails if any appears in anything airlock sends an
   agent. This covers what airlock writes; script descriptions, examples and
   script output are yours and are not policed.
 - **Credentials are encrypted at rest** (AES-256-GCM under a data key wrapped
   by a key you supply at runtime). The key is never stored next to the
-  database.
+  database. So are connection [secrets](#variables-and-secrets), which no
+  page, endpoint or command ever shows again, and whose values come back as
+  `[redacted]` in a script's output.
 - **A rejected login blocks the connection** after one attempt, so a bad or
   revoked key cannot hammer a server or lock an account.
 
@@ -209,6 +211,11 @@ airlock connection create web-1 --host web-1.example.com --user deploy \
   --credential deploy-key --tag prod --tag web
 airlock connection test web-1                     # login, architecture, runner
 
+# A secret its scripts get as AIRLOCK_SECRET_PGPASSWORD (sealed; never shown again)
+airlock secret set PGPASSWORD --connection web-1    # prompts; or pipe it with --stdin
+airlock secret list --connection web-1              # names and when each was set
+airlock secret delete PGPASSWORD --connection web-1
+
 # Try a tool exactly as an agent would
 airlock tool run tail_log --connection web-1 --param log=errors --param lines=20
 ```
@@ -279,9 +286,41 @@ exec tail -n "$1" "/var/log/app/$2.log"
 | `timeout`, `max_output`, `stderr` | Defaults 30s (max 10m), 1MiB (max 8MiB), `return` (or `drop`, `on_error`). `max_output` is what comes back inline. |
 
 Scripts also get `AIRLOCK_PARAMS` (all parameters as JSON),
-`AIRLOCK_PARAM_<NAME>` for scalar parameters. The
+`AIRLOCK_PARAM_<NAME>` for scalar parameters, `AIRLOCK_VAR_<K>` for the
+connection's variables and `AIRLOCK_SECRET_<NAME>` for its secrets. The
 working directory is the login user's home; `PATH` is
 `/usr/local/bin:/usr/bin:/bin`.
+
+### Variables and secrets
+
+A connection has two kinds of named values for its scripts:
+
+- **Variables** (`--var K=V`) are plain
+  settings, such as an application's root or a database name. They are
+  stored as typed and shown in `connection
+  show`. Scripts get them as `AIRLOCK_VAR_<K>`.
+- **Secrets** are for passwords and tokens. Set one with `airlock secret set
+  NAME --connection CONN` (from a hidden prompt, or one line on stdin with
+  `--stdin`), the API's `PUT /api/v1/connections/CONN/secrets/NAME`. Each value is sealed by the vault
+  (AES-256-GCM, bound to its connection and name) and is never read back:
+  pages, `connection show`, `--json` output, exports and the API list only
+  names and when each was set. Scripts get them as `AIRLOCK_SECRET_<NAME>`;
+  setting a name again replaces its value. A secret's value that appears in
+  a script's stdout, stderr or error message, of four characters or more,
+  comes back as `[redacted]`, to you and to agents, in
+  the audit log too.
+
+Names are letters, digits and `_`, starting with a letter or `_`. While the
+vault is sealed, no secret can be set and scripts on a connection that has
+secrets cannot run. Removing a secret needs no open vault.
+
+In [runner mode](#runner-modes) `none` there is no runner to hand the
+environment over privately: the server's `timeout` and `env` start the
+script with the variables and secrets as their arguments, so while the
+script runs they show in `ps` to every account on the server (unless `/proc`
+is mounted with `hidepid`). Use `kept` or `ephemeral`, which pass the
+environment straight to the script, on a connection with secrets that other
+accounts on the server must not see.
 
 Descriptions and examples are for the agent; airlock never treats them as a
 security control. Write them so a model can pick the right tool and
@@ -400,7 +439,7 @@ the same keys:
 | `actor`, `actor_kind` | Who did it (a token name, or `owner`) and what they are. |
 | `via`, `addr` | How they came in (`mcp`, `api`, `admin`) and from where. |
 | `target` | The connection it happened on. |
-| `subject` | What was acted on when that is not the connection: a script, token, switch. |
+| `subject` | What was acted on when that is not the connection: a script, token, secret, switch. |
 | `tool` | The tool called. |
 | `ok`, `error` | Whether it happened, and if not the real cause, which an agent is not shown. |
 
@@ -466,7 +505,7 @@ mise run stack         # build and start; bare (empty database)
 mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # connections web-1, web-2 (ephemeral runner),
                        # web-2-bare (no runner), web-1-pw,
-                       # agent token dev-agent (all tools)
+                       # agent token dev-agent (all tools) and agent token dev-db (web-1, tools tagged db)
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner;
                        # `mise run shell` is the same
 mise run stack:logs
@@ -477,7 +516,7 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 | Service | Where | Notes |
 |---|---|---|
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
-| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app` |
+| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`). |
 
 Keys, the vault key and tokens are generated into `.dev/`
 (gitignored) on the first `mise run stack`. To point Claude Code at the stack after seeding:

@@ -34,7 +34,7 @@ func NewCommand(a *App) *cobra.Command {
 
 	root.AddCommand(
 		loginCmd(a), logoutCmd(a), whoamiCmd(a), statusCmd(a), versionCmd(a),
-		scriptCmd(a), tagCmd(a), connectionCmd(a), credentialCmd(a),
+		scriptCmd(a), tagCmd(a), connectionCmd(a), secretCmd(a), credentialCmd(a),
 		tokenCmd(a), toolCmd(a), vaultCmd(a),
 	)
 	// A noun alone prints help; unknown subcommands are usage errors.

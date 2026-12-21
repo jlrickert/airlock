@@ -20,8 +20,8 @@ var (
 )
 
 // scrub removes connection details from a runner message before an agent
-// sees it: the host, port, user and home, interpreter paths,
-// the runner's own files and any absolute path. The runner's
+// sees it: the host, port, user and home, interpreter paths, var
+// values, the runner's own files and any absolute path. The runner's
 // messages are written to be clean; this keeps the gateway from depending
 // on that.
 func scrub(msg string, conn store.Connection) string {
@@ -38,6 +38,9 @@ func scrub(msg string, conn store.Connection) string {
 	}
 	for _, p := range conn.Interpreters {
 		add(p, 1)
+	}
+	for _, v := range conn.Vars {
+		add(v, 3) // shorter values would garble ordinary words
 	}
 	if len(vals) > 0 {
 		slices.SortFunc(vals, func(a, b string) int { return cmp.Compare(len(b), len(a)) })

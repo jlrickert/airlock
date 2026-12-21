@@ -124,3 +124,27 @@ func (s *Server) fetchHostKey(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, hk)
 }
+
+// setSecret is PUT /connections/{name}/secrets/{secret}. It answers with
+// the connection, which lists secret names and when each was set.
+func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) error {
+	var in wire.SecretSet
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	value := []byte(in.Value)
+	defer clear(value)
+	c, err := s.Owner.SetSecret(who(r), r.PathValue("name"), r.PathValue("secret"), value)
+	if err != nil {
+		return err
+	}
+	return ok(w, c)
+}
+
+// deleteSecret is DELETE /connections/{name}/secrets/{secret}.
+func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) error {
+	if _, err := s.Owner.DeleteSecret(who(r), r.PathValue("name"), r.PathValue("secret")); err != nil {
+		return err
+	}
+	return noContent(w)
+}

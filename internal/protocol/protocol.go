@@ -39,6 +39,10 @@ type Request struct {
 	// run
 	Params map[string]json.RawMessage `json:"params,omitempty"`
 	DryRun bool                       `json:"dry_run,omitempty"`
+	Vars   map[string]string          `json:"vars,omitempty"`
+	// Secrets are the connection's secrets, opened by the transport; the
+	// script gets them as AIRLOCK_SECRET_NAME.
+	Secrets map[string]string `json:"secrets,omitempty"`
 
 	// probe
 	Interpreters []string `json:"interpreters,omitempty"`

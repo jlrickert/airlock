@@ -418,7 +418,7 @@ func TestBatchImports(t *testing.T) {
 	}
 }
 
-// The store alone sets a connection's creation time and
+// The store alone sets a connection's secret names, creation time and
 // detected architecture; what a caller puts in them is ignored.
 func TestConnectionOwnedFields(t *testing.T) {
 	s := open(t)
@@ -430,10 +430,10 @@ func TestConnectionOwnedFields(t *testing.T) {
 	forged := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	c, err := s.UpdateConnection("web-1", func(c *Connection) error {
 		*c = Connection{Name: "web-1", Host: c.Host, User: "deploy", Credential: "web-key", Arch: "riscv64",
-			Created: forged}
+			Created: forged, Secrets: map[string]time.Time{"FORGED": forged}}
 		return nil
 	})
-	if err != nil || c.Arch != "arm64" || !c.Created.Equal(created) {
+	if err != nil || c.Arch != "arm64" || !c.Created.Equal(created) || len(c.Secrets) != 0 {
 		t.Fatalf("a replaced connection kept the caller's fields: %+v %v", c, err)
 	}
 	c, err = s.UpdateConnection("web-1", func(c *Connection) error { c.Port = 2222; return nil })
@@ -441,8 +441,8 @@ func TestConnectionOwnedFields(t *testing.T) {
 		t.Fatalf("the architecture outlived a change of port: %+v %v", c, err)
 	}
 	n, err := s.CreateConnection(Connection{Name: "web-2", Host: "h", User: "u", Credential: "web-key", Arch: "arm64",
-		Created: forged})
-	if err != nil || n.Arch != "" || n.Created.Equal(forged) {
+		Created: forged, Secrets: map[string]time.Time{"FORGED": forged}})
+	if err != nil || n.Arch != "" || n.Created.Equal(forged) || len(n.Secrets) != 0 {
 		t.Fatalf("a new connection kept the caller's fields: %+v %v", n, err)
 	}
 }
@@ -497,6 +497,7 @@ func TestWatchScope(t *testing.T) {
 	signalled()
 
 	must[Credential](t)(s.PutCredential(Credential{Name: "other", Kind: CredentialPassword, User: "u"}, []byte("pw"), k, false))
+	must[Connection](t)(s.SetConnectionSecret("web-1", "PGPASSWORD", []byte("x"), k))
 	if signalled() {
 		t.Fatal("a change outside what decides access signalled")
 	}

@@ -41,10 +41,15 @@ type Connection struct {
 	Credential   string            `json:"credential"`
 	RunnerMode   string            `json:"runner_mode"`
 	Interpreters map[string]string `json:"interpreters,omitempty"` // type -> absolute path
-	Rewrite      []Rewrite         `json:"rewrite,omitempty"`
-	Arch         string            `json:"arch,omitempty"`
-	Created      time.Time         `json:"created"`
-	Updated      time.Time         `json:"updated"`
+	Vars         map[string]string `json:"vars,omitempty"`
+	// Secrets are the names of the connection's secrets and when each was
+	// last set. Their values are sealed apart (secrets.go) and never read
+	// back; only SetConnectionSecret and DeleteConnectionSecret change them.
+	Secrets map[string]time.Time `json:"secrets,omitempty"`
+	Rewrite []Rewrite            `json:"rewrite,omitempty"`
+	Arch    string               `json:"arch,omitempty"`
+	Created time.Time            `json:"created"`
+	Updated time.Time            `json:"updated"`
 }
 
 var (
@@ -96,6 +101,14 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 			return invalid("interpreters: %s: %v", t, err)
 		}
 	}
+	for k, v := range c.Vars {
+		if !spec.VarNameRe.MatchString(k) {
+			return invalid("var name %q must match %s", k, spec.VarNameRe)
+		}
+		if strings.ContainsRune(v, 0) {
+			return invalid("var %s contains a NUL byte", k)
+		}
+	}
 	for _, r := range c.Rewrite {
 		if r.From == "" {
 			return invalid("rewrite: from must not be empty")
@@ -128,13 +141,13 @@ func (s *Store) CheckConnection(c Connection) error {
 }
 
 // own sets the fields only the store changes, whatever the caller put in
-// them: when the connection was created, and the
+// them: the secret names, when the connection was created, and the
 // architecture detected on its server, which is forgotten when the host
 // or port changes. old is nil for a new connection.
 func (c *Connection) own(old *Connection, now time.Time) {
-	c.Created, c.Arch = now, ""
+	c.Secrets, c.Created, c.Arch = nil, now, ""
 	if old != nil {
-		c.Created = old.Created
+		c.Secrets, c.Created = old.Secrets, old.Created
 		if old.Host == c.Host && old.Port == c.Port {
 			c.Arch = old.Arch
 		}
@@ -224,6 +237,9 @@ func (s *Store) DeleteConnection(name string) error {
 		}
 		if err := tx.Bucket(bBreakers).Delete([]byte(name)); err != nil {
 			return fmt.Errorf("delete breaker: %w", err)
+		}
+		if err := deleteSecrets(tx, name); err != nil {
+			return fmt.Errorf("delete secrets: %w", err)
 		}
 		return conns.Delete([]byte(name))
 	})

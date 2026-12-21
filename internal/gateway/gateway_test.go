@@ -91,8 +91,8 @@ func setupWith(t *testing.T, hook func(*store.Store, *Config)) *env {
 	}
 	for _, c := range []store.Connection{
 		{Name: "web-1", Host: "web-1.internal.example.com", User: "deploy", Tags: []string{"prod", "web"},
-			Interpreters: map[string]string{"python": "/opt/py/bin/python3"},
-			Rewrite:      []store.Rewrite{{From: "web-1.internal.example.com", To: "web-1"}}},
+			Interpreters: map[string]string{"python": "/opt/py/bin/python3"}, Vars: map[string]string{"APP": "shop"},
+			Rewrite: []store.Rewrite{{From: "web-1.internal.example.com", To: "web-1"}}},
 		{Name: "web-2", Host: "10.0.0.12", User: "deploy", Tags: []string{"prod", "web"}},
 		{Name: "db-1", Host: "db-1.internal.example.com", User: "postgres", Tags: []string{"db", "prod"}},
 		{Name: "stage-1", Host: "stage.internal.example.com", User: "deploy", Tags: []string{"staging"}},
@@ -305,7 +305,7 @@ func TestCallSingleTarget(t *testing.T) {
 		t.Fatalf("calls %d", len(calls))
 	}
 	req := calls[0].Request
-	if req.Op != protocol.OpRun || string(req.Script) != "echo hi\n" || req.Tool.Name != "tail_log" {
+	if req.Op != protocol.OpRun || string(req.Script) != "echo hi\n" || req.Vars["APP"] != "shop" || req.Tool.Name != "tail_log" {
 		t.Fatalf("request %+v", req)
 	}
 	if string(req.Params["log"]) != `"errors"` || req.Params["target"] != nil {

@@ -58,6 +58,11 @@ func TestPlanRun(t *testing.T) {
 	if plan.Argv[len(plan.Argv)-1] != "--dry" || !contains(plan.Env, "MODE=dry") || !contains(plan.Env, "AIRLOCK_DRY_RUN=1") {
 		t.Fatalf("dry run not applied: %q %q", plan.Argv, plan.Env)
 	}
+	req := runReq(t, echoDef, `{"v":"a"}`, false)
+	req.Secrets = map[string]string{"PGPASSWORD": "pw"}
+	if plan, perr = PlanRun(req, "/home/u", allowAll); perr != nil || !contains(plan.Env, "AIRLOCK_SECRET_PGPASSWORD=pw") {
+		t.Fatalf("secret not in env: %v %v", plan, perr)
+	}
 }
 
 func contains(ss []string, s string) bool { return slices.Contains(ss, s) }

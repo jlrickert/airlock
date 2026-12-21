@@ -43,12 +43,12 @@ wait_healthy() {
   done
 }
 
-# wait_targets waits until each target runs sshd; on first
+# wait_targets waits until each target runs sshd and PostgreSQL; on first
 # start they generate test data before that.
 wait_targets() {
   for t in web-1 web-2; do
     i=0
-    until compose exec -T "$t" sh -c 'test -s /run/sshd.pid' >/dev/null 2>&1; do
+    until compose exec -T "$t" sh -c 'test -s /run/sshd.pid && test -e /run/postgres-ready' >/dev/null 2>&1; do
       i=$((i + 1))
       if [ "$i" -ge 90 ]; then
         echo "target $t did not start; see: mise run stack:logs" >&2

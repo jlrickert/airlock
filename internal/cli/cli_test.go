@@ -252,11 +252,38 @@ func TestConnectionsTokens(t *testing.T) {
 	h.ok("connection test web-1", "")
 	h.ok("connection rekey-host web-1 --host-key-fingerprint "+h.fp, "")
 
+	// Secrets: the value only from stdin or a prompt, never shown.
+	h.ok("secret set PGPASSWORD --connection web-1 --stdin", "cli-secret-canary\n")
+	h.fails("secret set PGPASSWORD --connection web-1 cli-secret-canary", "", ExitUsage, "prompt or --stdin")
+	h.fails("secret set OTHER --connection web-1", "", ExitUsage, "--stdin")
+	h.fails("secret set bad-name --connection web-1 --stdin", "x\n", ExitUsage, "secret name")
+	if out := h.ok("secret list --connection web-1", ""); !strings.Contains(out, "PGPASSWORD") {
+		t.Fatalf("secret list: %s", out)
+	}
+	for _, args := range []string{"connection show web-1", "connection show web-1 --json", "secret list --connection web-1 --json", "connection list --json"} {
+		out := h.ok(args, "")
+		if strings.Contains(out, "cli-secret-canary") || !strings.Contains(out, "PGPASSWORD") {
+			t.Fatalf("%s: %s", args, out)
+		}
+	}
+	h.ok("secret set GONE --connection web-1 --stdin", "abc\n")
+	h.ok("secret delete GONE --connection web-1", "")
+	h.fails("secret delete GONE --connection web-1", "", ExitNotFound, "not found")
+	if c, _ := h.st.GetConnection("web-1"); len(c.Secrets) != 1 {
+		t.Fatalf("secrets after rm: %v", c.Secrets)
+	}
+
 	exp := filepath.Join(h.dir, "conns.json")
 	h.ok("connection export --file "+exp, "")
 	h.fails("connection export --file "+exp, "", ExitError, "")
 	h.fails("connection import --file "+exp, "", ExitError, "exists")
+	if b, _ := os.ReadFile(exp); strings.Contains(string(b), "PGPASSWORD") {
+		t.Fatalf("export lists secrets: %s", b)
+	}
 	h.ok("connection import --file "+exp+" --replace", "")
+	if c, _ := h.st.GetConnection("web-1"); len(c.Secrets) != 1 {
+		t.Fatalf("import --replace dropped secrets: %v", c.Secrets)
+	}
 	newConn := h.file("new.json", fmt.Sprintf(`[{"name":"web-2","host":"web2.example.com","user":"deploy","credential":"web-key","tags":["web"],"host_key_fingerprint":%q}]`, h.fp))
 	h.ok("connection import --file "+newConn, "")
 	if out := h.ok("tag list", ""); !strings.Contains(out, "web ") || !strings.Contains(out, "1 (web-2)") {
