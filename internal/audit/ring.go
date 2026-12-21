@@ -1,6 +1,6 @@
 // Package audit writes typed audit records and keeps the most recent ones
-// in memory.
-// The audit log file or stream stays the durable record; the
+// in memory. The owner can read and follow them through the API (airlock
+// audit tail). The audit log file or stream stays the durable record; the
 // ring is a window on it.
 package audit
 
@@ -52,10 +52,11 @@ func (f Filter) match(r Record) bool {
 
 // Ring holds the last records written through its handler.
 type Ring struct {
-	mu    sync.Mutex
-	buf   []Record
-	start int    // index of the oldest record in buf
-	last  uint64 // sequence number of the newest record; 0 when empty
+	mu      sync.Mutex
+	buf     []Record
+	start   int    // index of the oldest record in buf
+	last    uint64 // sequence number of the newest record; 0 when empty
+	changed chan struct{}
 }
 
 // NewRing returns a ring that keeps the last n records.
@@ -63,7 +64,7 @@ func NewRing(n int) *Ring {
 	if n < 1 {
 		n = 1
 	}
-	return &Ring{buf: make([]Record, 0, n)}
+	return &Ring{buf: make([]Record, 0, n), changed: make(chan struct{})}
 }
 
 func (r *Ring) add(rec Record) {
@@ -76,6 +77,8 @@ func (r *Ring) add(rec Record) {
 		r.buf[r.start] = rec
 		r.start = (r.start + 1) % len(r.buf)
 	}
+	close(r.changed)
+	r.changed = make(chan struct{})
 	r.mu.Unlock()
 }
 
@@ -126,6 +129,37 @@ func (r *Ring) read(after uint64, f Filter, limit int) ([]Record, uint64) {
 		next = max(next, r.last)
 	}
 	return out, next
+}
+
+// Wait is Read that, when nothing matches, waits for new records until ctx
+// ends. It returns what it has when ctx ends, without an error.
+func (r *Ring) Wait(ctx context.Context, after uint64, f Filter, limit int) ([]Record, uint64) {
+	return r.wait(ctx, after, f, limit, true)
+}
+
+// WaitNewer is Wait for a reader that has seen everything up to after,
+// after 0 included: it never answers at once with the records already
+// there, so an empty ring is waited on like any other.
+func (r *Ring) WaitNewer(ctx context.Context, after uint64, f Filter, limit int) ([]Record, uint64) {
+	return r.wait(ctx, after, f, limit, false)
+}
+
+func (r *Ring) wait(ctx context.Context, after uint64, f Filter, limit int, newestAtZero bool) ([]Record, uint64) {
+	for {
+		r.mu.Lock()
+		recs, next := r.read(after, f, limit)
+		changed := r.changed
+		r.mu.Unlock()
+		if len(recs) > 0 || (after == 0 && newestAtZero) {
+			return recs, next
+		}
+		after = next
+		select {
+		case <-ctx.Done():
+			return nil, next
+		case <-changed:
+		}
+	}
 }
 
 // Handler returns a slog handler that records into the ring and passes

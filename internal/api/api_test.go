@@ -38,6 +38,7 @@ type env struct {
 	secret string // vault secret
 	owner  string
 	agent  string
+	audit  *slog.Logger // records into the server's audit ring
 	ring   *audit.Ring
 }
 
@@ -76,10 +77,10 @@ func setup(t *testing.T) *env {
 			return nil, fmt.Errorf("%w: refused", transport.ErrUnreachable)
 		}
 		return pub, nil
-	}, Audit: audit.NewLog(records)}}).Handler())
+	}, Audit: audit.NewLog(records)}, Records: ring}).Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, tr: tr, srv: srv, st: st, vs: vs, secret: key, owner: ownerSecret, agent: agent,
-		ring: ring}
+		audit: slog.New(records), ring: ring}
 }
 
 // do sends a request as the owner and decodes the response into out.
@@ -500,4 +501,47 @@ func TestTokensMadeAreAgentTokens(t *testing.T) {
 	if tc.Token.Kind != store.TokenAgent {
 		t.Fatalf("made %+v", tc.Token)
 	}
+}
+
+func TestAudit(t *testing.T) {
+	e := setup(t)
+	var page wire.AuditPage
+	e.do("GET", "/audit", nil, http.StatusOK, &page)
+	if len(page.Records) != 0 || page.Next != 0 {
+		t.Fatalf("empty ring %+v", page)
+	}
+	e.audit.Info("tool_call", "tool", "tail_log", "target", "web-1", "ok", true)
+	e.audit.Info("tool_call", "tool", "restart_app", "target", "web-2", "ok", false)
+	e.do("GET", "/audit?connection=web-2", nil, http.StatusOK, &page)
+	if len(page.Records) != 1 || page.Records[0].Str("tool") != "restart_app" || page.Next != 2 {
+		t.Fatalf("filtered %+v", page)
+	}
+
+	// Long-poll: returns when a matching record arrives.
+	done := make(chan wire.AuditPage, 1)
+	go func() {
+		var p wire.AuditPage
+		e.do("GET", "/audit?after=2&tool=tail_log&wait=10s", nil, http.StatusOK, &p)
+		done <- p
+	}()
+	time.Sleep(50 * time.Millisecond)
+	e.audit.Info("tool_call", "tool", "tail_log", "target", "web-2")
+	select {
+	case p := <-done:
+		if len(p.Records) != 1 || p.Records[0].Seq != 3 || p.Next != 3 {
+			t.Fatalf("long-poll %+v", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("long-poll did not return")
+	}
+	// And returns empty when the wait passes.
+	e.do("GET", "/audit?after=3&wait=50ms", nil, http.StatusOK, &page)
+	if len(page.Records) != 0 || page.Next != 3 {
+		t.Fatalf("timed out poll %+v", page)
+	}
+
+	for _, q := range []string{"after=x", "limit=0", "limit=5000", "wait=2m", "wait=soon"} {
+		e.do("GET", "/audit?"+q, nil, http.StatusBadRequest, nil)
+	}
+	e.doAs(e.agent, "GET", "/audit", nil, http.StatusUnauthorized, nil)
 }
