@@ -3,7 +3,8 @@
 # Keys, the vault key and tokens live in .dev/ (gitignored).
 #
 # AIRLOCK_STACK_PROJECT (default airlock-dev), AIRLOCK_STACK_PORT (8443),
-# and AIRLOCK_STACK_DIR (.dev) select another stack.
+# and AIRLOCK_STACK_DIR (.dev) select another stack; the integration tests use
+# them to run beside the dev stack.
 set -eu
 unset CDPATH
 cd "$(dirname "$0")/.."
