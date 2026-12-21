@@ -54,6 +54,8 @@ func (f connForm) CredentialOptions() []option {
 		switch c.Kind {
 		case store.CredentialSSHKey:
 			kind = "key"
+		case store.CredentialSSHCA:
+			kind = "certificates"
 		}
 		out[i] = option{Value: c.Name, Label: c.Name + " (" + kind + ")"}
 	}

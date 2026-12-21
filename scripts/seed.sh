@@ -10,6 +10,15 @@ trap 'rm -rf "$tmp"' EXIT
 echo "== credentials"
 airlock credential import --file "$fx/credentials.json" --replace
 
+echo "== certificate authority dev-ca (logins with certificates that last minutes)"
+# Kept across runs: the targets trust its public key, which stack.sh
+# installs on them as root after this script.
+airlock credential show dev-ca >/dev/null 2>&1 || airlock credential create dev-ca --type ssh_ca >/dev/null 2>&1
+ca=$(airlock credential show dev-ca --json | jq -r .public_key)
+[ -n "$ca" ] && [ "$ca" != null ] || { echo "dev-ca has no public key" >&2; exit 1; }
+(umask 022; printf '%s airlock-ca:dev-ca\n' "$ca" > /dev-state/airlock_ca.pub)
+chown "$(stat -c %u:%g /dev-state)" /dev-state/airlock_ca.pub 2>/dev/null || true
+
 echo "== scripts"
 airlock script import --dir "$fx"
 
@@ -59,6 +68,7 @@ Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell
   airlock shell web-1 -- uname -a
   ssh -i /dev-state/keys/id_ed25519 -p 2222 web-1@gateway
   airlock recording list
+  airlock tool run uptime --connection web-2-ca   # logs in with a 5-minute certificate
   airlock sshcert issue --key /dev-state/keys/id_ed25519.pub --ttl 1h
 
 Every script is a tool on every connection; a token picks which it may call.

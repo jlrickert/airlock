@@ -14,6 +14,11 @@ type CredentialCreate struct {
 	Password   string `json:"password,omitempty"`
 	Generate   bool   `json:"generate,omitempty"`
 	Replace    bool   `json:"replace,omitempty"`
+	// CertTTL (a Go duration such as 5m) and SourceAddresses (CIDRs) are
+	// for kind ssh_ca: how long its certificates last, and where they may
+	// be used from.
+	CertTTL         string   `json:"cert_ttl,omitempty"`
+	SourceAddresses []string `json:"source_addresses,omitempty"`
 }
 
 // BundleCredential is one credential inside an encrypted export bundle.
@@ -23,6 +28,9 @@ type BundleCredential struct {
 	User       string `json:"user,omitempty"`
 	PrivateKey string `json:"private_key,omitempty"`
 	Password   string `json:"password,omitempty"`
+	// CertTTL and SourceAddresses belong to kind ssh_ca.
+	CertTTL         string   `json:"cert_ttl,omitempty"`
+	SourceAddresses []string `json:"source_addresses,omitempty"`
 }
 
 // CredentialImport adds credentials in one step, all or nothing. Give

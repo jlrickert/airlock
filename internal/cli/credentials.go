@@ -5,14 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jlrickert/airlock/internal/bundle"
 	"github.com/jlrickert/airlock/internal/client"
+	"github.com/jlrickert/airlock/internal/spec"
+	"github.com/jlrickert/airlock/internal/sshca"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
@@ -31,7 +35,7 @@ type credentialFileItem struct {
 }
 
 func credentialCmd(a *App) *cobra.Command {
-	c := noun("credential", "Login credentials in the vault (SSH keys and passwords)")
+	c := noun("credential", "Login credentials in the vault (SSH keys, passwords and certificate authorities)")
 
 	c.AddCommand(&cobra.Command{
 		Use:   "list",
@@ -65,25 +69,36 @@ func credentialCmd(a *App) *cobra.Command {
 		},
 	})
 
-	var kind, keyFile, user string
+	var kind, keyFile, user, caTTL string
 	var keyPassStdin, pwStdin bool
+	var caSources []string
 	create := &cobra.Command{
-		Use:   "create NAME --type ssh_key|password",
-		Short: "Store a credential in the vault: an SSH key or a password",
+		Use:   "create NAME --type ssh_key|password|ssh_ca",
+		Short: "Store a credential in the vault: an SSH key, a password, or a certificate authority",
 		Long: `Stores a credential in the vault. --type says which:
 
   ssh_key   an ed25519 key made in the vault, whose public key is printed;
             or, with --file, an existing OpenSSH private key.
-  password  a login user (--user) and password, from a prompt or stdin.`,
+  password  a login user (--user) and password, from a prompt or stdin.
+  ssh_ca    a certificate authority. A connection that uses it logs in with
+            a key made for that login alone and a certificate lasting
+            minutes, so no long-lived login key exists anywhere.
+
+Each server has to trust an ssh_ca once: either TrustedUserCAKeys in
+sshd_config, or a cert-authority line in the login user's authorized_keys.
+You or your configuration management install that; airlock never writes to a
+server's SSH configuration. Keys already in authorized_keys keep working
+beside it.`,
 		Args: nameArg(resourceNameRe, "credential"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			only := map[string][]string{
 				store.CredentialSSHKey:   {"file", "passphrase-stdin"},
 				store.CredentialPassword: {"user", "password-stdin"},
+				store.CredentialSSHCA:    {"ttl", "source-address"},
 			}
 			allowed, ok := only[kind]
 			if !ok {
-				return usagef("--type must be ssh_key or password")
+				return usagef("--type must be ssh_key, password or ssh_ca")
 			}
 			for _, flags := range only {
 				for _, f := range flags {
@@ -120,6 +135,15 @@ func credentialCmd(a *App) *cobra.Command {
 					return err
 				}
 				req.User, req.Password = user, pw
+			case store.CredentialSSHCA:
+				req.Generate, req.SourceAddresses = true, caSources
+				if caTTL != "" {
+					d, err := spec.ParseDuration(caTTL)
+					if err != nil {
+						return usagef("--ttl: %v", err)
+					}
+					req.CertTTL = d.String()
+				}
 			}
 			defer func() { req.PrivateKey, req.Password, req.Passphrase = "", "", "" }()
 			var cr store.Credential
@@ -130,6 +154,11 @@ func credentialCmd(a *App) *cobra.Command {
 				return a.printJSON(cr)
 			}
 			switch {
+			case kind == store.CredentialSSHCA:
+				fmt.Fprintf(a.Err, "created certificate authority %s (%s); certificates last %s\n", cr.Name, cr.Fingerprint, cr.TTL())
+				trustHelp(a.Err, cr)
+				fmt.Fprintln(a.Err, "The public key:")
+				fmt.Fprintln(a.Out, caLine(cr))
 			case req.Generate:
 				fmt.Fprintf(a.Err, "created %s (%s); public key:\n", cr.Name, cr.Fingerprint)
 				fmt.Fprintln(a.Out, cr.PublicKey)
@@ -141,13 +170,16 @@ func credentialCmd(a *App) *cobra.Command {
 			return nil
 		},
 	}
-	create.Flags().StringVar(&kind, "type", "", "ssh_key or password")
+	create.Flags().StringVar(&kind, "type", "", "ssh_key, password or ssh_ca")
 	create.Flags().StringVar(&keyFile, "file", "", "ssh_key: an existing private key file, instead of making one")
 	create.Flags().BoolVar(&keyPassStdin, "passphrase-stdin", false, "ssh_key: read the key file's passphrase from stdin")
 	create.Flags().StringVar(&user, "user", "", "password: the login user")
 	create.Flags().BoolVar(&pwStdin, "password-stdin", false, "password: read the password from stdin")
+	create.Flags().StringVar(&caTTL, "ttl", "", "ssh_ca: how long each login's certificate lasts, 1m to 24h (default 5m)")
+	create.Flags().StringArrayVar(&caSources, "source-address", nil,
+		"ssh_ca: address or CIDR its certificates may be used from: the gateway's own, as servers see it (repeatable; default: any)")
 	_ = create.RegisterFlagCompletionFunc("type", cobra.FixedCompletions(
-		[]string{store.CredentialSSHKey, store.CredentialPassword}, cobra.ShellCompDirectiveNoFileComp))
+		[]string{store.CredentialSSHKey, store.CredentialPassword, store.CredentialSSHCA}, cobra.ShellCompDirectiveNoFileComp))
 	c.AddCommand(create)
 
 	c.AddCommand(&cobra.Command{
@@ -388,4 +420,31 @@ func (a *App) showCredential(c store.Credential) {
 		fmt.Fprintf(a.Out, "fingerprint: %s\n", c.Fingerprint)
 		fmt.Fprintf(a.Out, "public key:  %s\n", c.PublicKey)
 	}
+	if c.Kind == store.CredentialSSHCA {
+		fmt.Fprintf(a.Out, "cert ttl:    %s\n", c.TTL())
+		fmt.Fprintf(a.Out, "used from:   %s\n", orDash(strings.Join(c.SourceAddresses, ", ")))
+		fmt.Fprintln(a.Out)
+		trustHelp(a.Out, c)
+	}
+}
+
+// trustHelp writes how a server comes to trust an ssh_ca credential.
+func trustHelp(w io.Writer, c store.Credential) {
+	conf, line := sshca.TrustLines(caLine(c))
+	fmt.Fprintln(w, "A server trusts it in one of two ways. Install one yourself; airlock never touches a server's SSH setup.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "1. For every account on the server, as root: put the public key in /etc/ssh/airlock_ca.pub,")
+	fmt.Fprintf(w, "   add this line to /etc/ssh/sshd_config, and reload sshd:\n\n       %s\n\n", conf)
+	fmt.Fprintln(w, "2. For one account only: add this line to its ~/.ssh/authorized_keys:")
+	fmt.Fprintf(w, "\n       %s\n\n", line)
+	fmt.Fprintln(w, "Keys already in authorized_keys keep working.")
+}
+
+// caLine is an authority's public key with a comment naming it, so the
+// line can be recognised on a server later.
+func caLine(c store.Credential) string {
+	if len(strings.Fields(c.PublicKey)) > 2 {
+		return c.PublicKey
+	}
+	return c.PublicKey + " airlock-ca:" + c.Name
 }

@@ -99,3 +99,58 @@ func TestSSHCertCommands(t *testing.T) {
 		t.Fatalf("json: %s", out)
 	}
 }
+
+func TestCredentialGenerateCA(t *testing.T) {
+	h := newHarness(t)
+	code, out, errOut := h.run("credential create ca --type ssh_ca --ttl 10m --source-address 203.0.113.7 --source-address 10.1.2.3/16", "")
+	if code != 0 {
+		t.Fatalf("create --type ssh_ca: %d %s", code, errOut)
+	}
+	// stdout is the public key alone, so it can be piped to a file.
+	pub := strings.TrimSpace(out)
+	pk, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(pub))
+	if err != nil || strings.Contains(pub, "\n") || comment != "airlock-ca:ca" {
+		t.Fatalf("stdout %q: %v", out, err)
+	}
+	for _, want := range []string{"certificates last 10m0s", "TrustedUserCAKeys /etc/ssh/airlock_ca.pub", "cert-authority " + pub,
+		"airlock never touches", "keep working"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, errOut)
+		}
+	}
+	c, err := h.st.GetCredential("ca")
+	if err != nil || c.Kind != "ssh_ca" || c.Fingerprint != ssh.FingerprintSHA256(pk) || c.TTL().String() != "10m0s" ||
+		strings.Join(c.SourceAddresses, ",") != "203.0.113.7/32,10.1.0.0/16" {
+		t.Fatalf("stored %+v %v", c, err)
+	}
+	show := h.ok("credential show ca", "")
+	for _, want := range []string{"kind:        ssh_ca", "cert ttl:    10m0s", "used from:   203.0.113.7/32, 10.1.0.0/16", "cert-authority " + pub} {
+		if !strings.Contains(show, want) {
+			t.Errorf("show lacks %q:\n%s", want, show)
+		}
+	}
+	if strings.Contains(show, "PRIVATE") {
+		t.Fatal("show prints the private key")
+	}
+	if list := h.ok("credential list", ""); !strings.Contains(list, "ssh_ca") {
+		t.Fatalf("list:\n%s", list)
+	}
+	h.fails("credential create ca --type ssh_ca", "", ExitError, "exists")
+	h.fails("credential create short --type ssh_ca --ttl 5s", "", ExitError, "between 1m0s and 24h0m0s")
+	h.fails("credential create far --type ssh_ca --source-address nowhere", "", ExitError, "not an address or CIDR")
+	h.ok("credential create plain --type ssh_ca", "")
+	if c, _ := h.st.GetCredential("plain"); c.TTL().String() != "5m0s" || len(c.SourceAddresses) != 0 {
+		t.Fatalf("defaults %+v", c)
+	}
+
+	// A connection uses it like any credential, and it survives a bundle.
+	h.ok("connection create web-1 --host 10.0.0.1 --user deploy --credential ca --host-key-fingerprint "+h.fp, "")
+	bundle := filepath.Join(h.dir, "ca.bundle")
+	h.ok("credential export --file "+bundle+" --bundle-passphrase-stdin", "a long bundle passphrase\n")
+	h.ok("credential import --file "+bundle+" --bundle-passphrase-stdin --replace", "a long bundle passphrase\n")
+	back, err := h.st.GetCredential("ca")
+	if err != nil || back.Kind != "ssh_ca" || back.Fingerprint != c.Fingerprint || back.TTL() != c.TTL() ||
+		strings.Join(back.SourceAddresses, ",") != strings.Join(c.SourceAddresses, ",") {
+		t.Fatalf("after the bundle round trip %+v %v", back, err)
+	}
+}

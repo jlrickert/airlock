@@ -5,3 +5,8 @@ PasswordAuthentication yes
 KbdInteractiveAuthentication no
 AllowTcpForwarding yes
 X11Forwarding no
+# Certificate logins: any certificate signed by a CA listed in this file is
+# accepted for the principal it names. The file is empty until the seed
+# installs the dev CA (as root, the way config management would on a real
+# server); sshd reads it at each login. authorized_keys keeps working.
+TrustedUserCAKeys /etc/ssh/airlock_ca.pub

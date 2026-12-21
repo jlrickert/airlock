@@ -64,7 +64,7 @@ func testEndToEnd(t *testing.T) {
 	for _, tg := range body["targets"].([]any) {
 		names = append(names, tg.(map[string]any)["name"].(string))
 	}
-	if !slices.Equal(names, []string{"web-1", "web-1-pw", "web-2", "web-2-bare"}) {
+	if !slices.Equal(names, []string{"web-1", "web-1-pw", "web-2", "web-2-bare", "web-2-ca"}) {
 		t.Errorf("targets %v", names)
 	}
 

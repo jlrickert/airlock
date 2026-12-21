@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the fixed host key and the deploy user's authorized_keys
-# from /seed (the stack's .dev folder), writes sample logs, starts a file server
+# Installs the fixed host key, the deploy user's authorized_keys and the
+# trusted CA file from /seed (the stack's .dev folder), writes sample logs, starts a file server
 # and PostgreSQL on the loopback only (for tunnels), then runs sshd.
 #
 # authorized_keys is owned and writable by deploy, as on a real server.
@@ -12,6 +12,13 @@ install -m 644 "/seed/hostkeys/$name/ssh_host_ed25519_key.pub" /etc/ssh/ssh_host
 install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 install -m 600 -o deploy -g deploy /seed/keys/id_ed25519.pub /home/deploy/.ssh/authorized_keys
 sha256sum /home/deploy/.ssh/authorized_keys > /root/authorized_keys.sha256
+# The CA that sshd trusts for certificate logins (TrustedUserCAKeys). Empty
+# until the seed makes the dev CA; `stack.sh seed` installs it here as root.
+if [ -s /seed/airlock_ca.pub ]; then
+  install -m 644 /seed/airlock_ca.pub /etc/ssh/airlock_ca.pub
+else
+  : > /etc/ssh/airlock_ca.pub
+fi
 
 if [ ! -s /var/log/app/app.log ]; then
   i=1
