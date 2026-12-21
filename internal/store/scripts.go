@@ -162,6 +162,26 @@ func (s *Store) SaveScript(def spec.Definition, body []byte, e ScriptEdit) (Scri
 	return out, err
 }
 
+// GetScript returns a script and its current version.
+func (s *Store) GetScript(name string) (Script, ScriptVersion, error) {
+	var sc Script
+	var v ScriptVersion
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var found bool
+		var err error
+		sc, found, err = getJSON[Script](tx.Bucket(bScripts), name)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return notFound("script", name)
+		}
+		v, err = scriptVersion(tx, name, sc.Current)
+		return err
+	})
+	return sc, v, err
+}
+
 func scriptVersion(tx *bolt.Tx, name string, version int) (ScriptVersion, error) {
 	vb := tx.Bucket(bScriptVersions).Bucket([]byte(name))
 	if vb == nil {

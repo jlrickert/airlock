@@ -1,11 +1,12 @@
 // Package owner is what the owner may change, or take out of the vault,
-// whichever way they come in. Each is one method that takes who is acting, holds
+// whichever way they come in: the API. Each is one method that takes who is acting, holds
 // the rules every way in shares, and writes one audit record. The
 // front-ends decode, call and render.
 package owner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -115,4 +116,22 @@ func Code(err error) string {
 		return wire.CodeRunner
 	}
 	return wire.CodeInternal
+}
+
+// Problems are an error's problems as a list: a definition's, or the one
+// message.
+func Problems(err error) []string {
+	var pe *spec.ProblemError
+	if errors.As(err, &pe) {
+		return pe.Problems
+	}
+	return nil
+}
+
+// ToolRunner runs a tool on one connection through the agents' call path,
+// as the owner. The gateway is one.
+type ToolRunner interface {
+	RunAsOwner(ctx context.Context, who audit.Actor, tool, connection string, params map[string]json.RawMessage, dryRun bool) (isError bool, result json.RawMessage, err error)
+	// ToolsFor lists what a token's scope resolves to now.
+	ToolsFor(tok store.Token) ([]store.ToolInfo, error)
 }
