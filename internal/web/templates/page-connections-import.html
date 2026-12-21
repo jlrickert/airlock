@@ -1,0 +1,30 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Import connections" (crumbs (crumb "/connections" "Connections")))}}
+{{- range $d.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- with $d.Results}}
+{{- template "section" (section "results" "Imported" "table" (table "connection-import-row" . (cols "Connection" "Done")) (count (len .)))}}
+{{- end}}
+<form method="post" action="/connections/import" enctype="multipart/form-data">
+  {{- template "csrf" .CSRF}}
+  {{- template "section" (section "file" "File" "connection-import-file" $d stack)}}
+  <p class="actions page-actions">
+    <button type="submit" class="button">Import</button>
+    <a class="button quiet" href="/connections">Cancel</a>
+  </p>
+</form>
+{{end}}
+
+{{define "connection-import-row"}}
+<tr><th scope="row" data-label="Connection"><a href="/connections/{{.Name}}"><code>{{.Name}}</code></a></th><td data-label="Done">{{.Action}}</td></tr>
+{{- end}}
+
+{{define "connection-import-file"}}
+<p>A JSON list in the format <code>airlock connection export</code> writes. All of it is imported, or nothing.</p>
+{{- template "field" (field "file" "JSON file" (type "file") (accept ".json,application/json"))}}
+{{- template "field" (field "json" "Or paste it" (value .JSON) (rows 8))}}
+<p class="hint">Each item needs <code>host_key</code>, or <code>host_key_fingerprint</code>: the key is then read from the server and pinned only if it matches.</p>
+{{- template "field" (checkbox "replace" "Replace connections that already exist" (checked .Replace))}}
+{{end}}

@@ -23,6 +23,46 @@
 {{- end}}
 {{- end}}
 
+{{/* activity: an Activity (activity LIVE ROWS EMPTY opts…). Audit records
+     as a table, or why there are none. Options: without actor|connection
+     (the column the page is about). */}}
+{{define "activity"}}
+{{- if not .Live}}
+{{- template "empty" "This gateway keeps no recent records."}}
+{{- else if .Rows}}
+<table class="data collapse">
+  <thead>
+    <tr><th scope="col">Time</th><th scope="col">Event</th>{{if ne .Without "actor"}}<th scope="col">Who</th>{{end}}<th scope="col">Tool</th>{{if ne .Without "connection"}}<th scope="col">Connection</th>{{end}}<th scope="col">Result</th><th scope="col" class="num">Took</th><th scope="col">Details</th></tr>
+  </thead>
+  <tbody>
+    {{- template "activity-rows" .}}
+  </tbody>
+</table>
+{{- else}}
+{{- template "empty" .Empty}}
+{{- end}}
+{{- end}}
+
+{{/* activity-rows: an Activity's rows. */}}
+{{define "activity-rows"}}
+{{- range .Rows}}
+<tr>
+  <td data-label="Time">{{when .Time}}</td>
+  <th scope="row" data-label="Event">{{.Type}}</th>
+  {{- if ne $.Without "actor"}}
+  <td data-label="Who">{{with .Actor}}<code>{{.}}</code>{{end}}</td>
+  {{- end}}
+  <td data-label="Tool">{{with .Tool}}<code>{{.}}</code>{{end}}</td>
+  {{- if ne $.Without "connection"}}
+  <td data-label="Connection">{{with .Target}}<a href="/connections/{{.}}"><code>{{.}}</code></a>{{end}}</td>
+  {{- end}}
+  <td data-label="Result">{{if .HasOK}}{{if .OK}}<span class="state ok">ok</span>{{else}}<span class="state err">failed</span>{{end}}{{end}}</td>
+  <td data-label="Took" class="num">{{.Duration}}</td>
+  <td data-label="Details">{{.Error}}{{if and .Error .Other}} {{end}}{{with .Other}}<small>{{.}}</small>{{end}}</td>
+</tr>
+{{- end}}
+{{- end}}
+
 {{/* diffs: a list of diffSection, each a section with its changes as a
      side-by-side table, or "unchanged". */}}
 {{define "diffs"}}
@@ -60,6 +100,20 @@
 {{- end}}
 {{- end}}
 
+{{/* facts: a Facts (facts MAP EMPTY). Each name and its value, as code,
+     sorted by name; or EMPTY as a line. */}}
+{{define "facts"}}
+{{- if .Pairs}}
+<dl class="facts">
+  {{- range $k, $v := .Pairs}}
+  <dt><code>{{$k}}</code></dt><dd><code>{{$v}}</code></dd>
+  {{- end}}
+</dl>
+{{- else}}
+{{- template "empty" .Empty}}
+{{- end}}
+{{- end}}
+
 {{/* tool-name: a toolRow's name cell: a link to its page, and what it
      does (writes). Its Type column says whether it is built in. */}}
 {{define "tool-name"}}
@@ -70,6 +124,12 @@
      narrow its list; one already in force is marked. */}}
 {{define "chiplinks"}}
 {{- if .}}<ul class="chips">{{range .}}<li><a class="chip{{if .On}} on{{end}}" href="{{.URL}}"{{if not .On}} title="Narrow the list to this tag"{{end}}>{{.Text}}</a></li>{{end}}</ul>{{end}}
+{{- end}}
+
+{{/* tagchips: a tagLinks (tagchips TAGS BASE TITLE): Base is the list page to filter. Each tag a
+     link to the list filtered by it. */}}
+{{define "tagchips"}}
+{{- if .Tags}}<ul class="chips">{{range .Tags}}<li><a class="chip" href="{{$.Base}}?tag={{.}}" title="{{$.Title}}">{{.}}</a></li>{{end}}</ul>{{end}}
 {{- end}}
 
 {{/* params: a tool's parameters, from paramRows. */}}

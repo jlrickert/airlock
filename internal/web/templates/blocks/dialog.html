@@ -5,14 +5,19 @@
      DEFINE DATA), then the submit button and Cancel. A button with
      commandfor=ID command="show-modal" opens it. Options: danger, wide,
      hidden NAME VALUE (repeatable), text, body, get (a GET form, no CSRF
-     token), open BOOL (shown as the page loads), back URL (where Cancel goes without script). */}}
+     token), open BOOL (shown as the page loads), errors LIST (why it was
+     refused), back URL (where Cancel goes without script), nofill (the
+     browser fills in nothing). */}}
 {{define "confirm"}}
 <dialog class="confirm{{if .Wide}} wide{{end}}" id="{{.ID}}" aria-labelledby="{{.ID}}-title"{{if .Open}} open{{end}}>
   <h2 id="{{.ID}}-title">{{.Title}}</h2>
-  <form method="{{if .Get}}get{{else}}post{{end}}" action="{{.Action}}" class="stack">
+  <form method="{{if .Get}}get{{else}}post{{end}}" action="{{.Action}}" class="stack"{{if .NoFill}} autocomplete="off"{{end}}>
     {{- if not .Get}}{{template "csrf" .CSRF}}{{end}}
     {{- range .Hidden}}
     <input type="hidden" name="{{.Name}}" value="{{.Value}}">
+    {{- end}}
+    {{- range .Errors}}
+    <p class="error" role="alert">{{.}}</p>
     {{- end}}
     {{- with .Text}}
     <p>{{codeText .}}</p>

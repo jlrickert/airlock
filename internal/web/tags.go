@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/jlrickert/airlock/internal/spec"
+	"github.com/jlrickert/airlock/internal/store"
 )
 
 // tagPick is a tag field on a form: the tags already in use, each a
@@ -72,6 +73,26 @@ func tagProblem(tags []string) string {
 		return "Tags: " + err.Error() + ". Lowercase letters, digits, '.', '_' and '-'."
 	}
 	return ""
+}
+
+// tagIndex lists every tag in use, on connections and tools.
+func (s *Server) tagIndex() ([]store.TagUse, error) {
+	return s.cfg.Owner.Store.TagIndex()
+}
+
+// connectionTags are the tags in use on connections.
+func (s *Server) connectionTags() ([]string, error) {
+	idx, err := s.tagIndex()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, u := range idx {
+		if len(u.Connections) > 0 {
+			out = append(out, u.Tag)
+		}
+	}
+	return out, nil
 }
 
 // scriptTags are the tags owners have put on scripts, without the ones

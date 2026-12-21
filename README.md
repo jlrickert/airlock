@@ -236,16 +236,54 @@ The other pages do what the CLI does:
   Tags are edited with **Edit tags** on the Overview, or as chips in the
   editor (the definition's JSON leaves them out); either way a save makes a
   new version.
+- **Connections**: the list filters as you type. Search matches every word
+  against name, description, host, user and tags; further filters are
+  tags (picked from the tags in use; each one added narrows the list), runner
+  mode and state. A tag on a row or on a
+  connection's page is a link to everything else with it. A connection's
+  Settings offer the tags in use to tick, and a field for new ones.
+  The filters live in the address (`/connections?tag=prod&q=billing`),
+  so a filtered list can be bookmarked. The list shows 100 rows a page.
+  Creating a connection reads the server's host key and shows its
+  fingerprint for you to compare before it is pinned; an expected fingerprint
+  given up front saves in one step when it matches. Each connection has four
+  tabs: Overview (state, a summary, the host key, the last test), Settings
+  (the edit form), Tools (what it offers, with the
+  Scripts list's filters: search, tags, kind, type and writes) and Activity
+  (its last 50 audit records). Its page also tests it, clears a block and
+  removes what airlock placed on the server. Import takes the JSON of
+  `airlock connection export`.
 
 **Settings** holds what the GUI and new connections start from, saved on the
 gateway so every browser looks the same. Each has its own tab:
 - **Appearance**: the theme (airlock; Kanagawa, which is Lotus when light and
   Wave when dark; or Kanagawa Dragon, which is Lotus and Dragon) and the
   scheme (system, light or dark). Every theme keeps text at WCAG AA contrast.
-- **New connections**: A connection created with
+- **New connections**: the runner mode, user, port, credential, tags and
+  roots the New connection form starts with. A connection created with
   the CLI or the API takes the runner mode, user, port and credential when it
-  leaves them out. `airlock settings show` and `airlock settings set --runner-mode
+  leaves them out; its tags and roots only ever come from what it
+  gives. `airlock settings show` and `airlock settings set --runner-mode
   ephemeral --user deploy …` do the same from the CLI.
+
+A connection's page edits it three ways:
+- on the **Overview**, each section (account, runner, tags, variables,
+  secrets, roots and interpreters) has an **Edit** button
+  that opens just that part in a dialog;
+- the **Settings** tab is the whole form, for many changes at once;
+- its **JSON** sub-tab is the same settings as text, in the format of
+  `airlock connection export`, checked as you type. The name, the pinned host
+  key and the secrets are not in it: they change on the Overview.
+
+Lists of `NAME=value` (variables, roots, interpreters and new secrets) are
+edited as **Rows** or as **Text**; switching carries what is typed across.
+Without script, only the text box shows and every Edit button is a link that
+opens the page with that dialog open.
+
+Some actions need a full sign-in within the last five minutes, and the GUI asks
+for one first:
+- importing connections;
+- pinning a new host key;
 
 `airlockd owner set-password` on the gateway cannot re-encrypt the TOTP key,
 so it turns TOTP off. `airlockd owner reset-factors` is the break-glass: it
@@ -401,13 +439,14 @@ working directory is the login user's home; `PATH` is
 
 A connection has two kinds of named values for its scripts:
 
-- **Variables** (`--var K=V`) are plain
+- **Variables** (`--var K=V`, the Variables field in the GUI) are plain
   settings, such as an application's root or a database name. They are
-  stored as typed and shown in `connection
+  stored as typed and shown on the connection's page and in `connection
   show`. Scripts get them as `AIRLOCK_VAR_<K>`.
 - **Secrets** are for passwords and tokens. Set one with `airlock secret set
   NAME --connection CONN` (from a hidden prompt, or one line on stdin with
-  `--stdin`), the API's `PUT /api/v1/connections/CONN/secrets/NAME`. Each value is sealed by the vault
+  `--stdin`), the API's `PUT /api/v1/connections/CONN/secrets/NAME`, or the
+  Secrets section of the connection's page. Each value is sealed by the vault
   (AES-256-GCM, bound to its connection and name) and is never read back:
   pages, `connection show`, `--json` output, exports and the API list only
   names and when each was set. Scripts get them as `AIRLOCK_SECRET_<NAME>`;

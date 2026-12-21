@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -29,13 +30,16 @@ func settingsCmd(a *App) *cobra.Command {
 
 	var theme, scheme, mode, user, cred string
 	var port int
+	var addTag, rmTag, setR, unsetR []string
 	set := &cobra.Command{
 		Use:   "set",
 		Short: "Change settings; flags not given keep their value",
 		Long: `Change settings; flags not given keep their value.
 
-New connection defaults: A connection created with the CLI or the API takes the runner mode,
-user, port and credential when it leaves them out. An empty value (--user "") clears one.`,
+New connection defaults: the GUI's New connection form starts from all of
+them. A connection created with the CLI or the API takes the runner mode,
+user, port and credential when it leaves them out; tags and roots
+only ever come from what it gives. An empty value (--user "") clears one.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !localChanged(cmd) {
@@ -64,6 +68,13 @@ user, port and credential when it leaves them out. An empty value (--user "") cl
 			if fl.Changed("credential") {
 				d.Credential = cred
 			}
+			var err error
+			if d.Tags, err = editList(d.Tags, addTag, rmTag, "tag"); err != nil {
+				return err
+			}
+			if d.Roots, err = editMap(d.Roots, setR, unsetR, "root"); err != nil {
+				return err
+			}
 			if err := a.call(cmd.Context(), "PUT", "/settings", st, &st); err != nil {
 				return err
 			}
@@ -77,6 +88,10 @@ user, port and credential when it leaves them out. An empty value (--user "") cl
 	f.StringVar(&user, "user", "", "new connections' login user")
 	f.IntVar(&port, "port", 0, "new connections' SSH port (0 for 22)")
 	f.StringVar(&cred, "credential", "", "new connections' credential")
+	f.StringArrayVar(&addTag, "add-tag", nil, "tag new connections in the GUI start with (repeatable)")
+	f.StringArrayVar(&rmTag, "remove-tag", nil, "tag to drop from the defaults (repeatable)")
+	f.StringArrayVar(&setR, "set-root", nil, "root NAME=/abs/path new connections in the GUI start with (repeatable)")
+	f.StringArrayVar(&unsetR, "unset-root", nil, "root to drop from the defaults (repeatable)")
 	c.AddCommand(set)
 	return c
 }
@@ -94,4 +109,6 @@ func (a *App) showSettings(st store.Settings) {
 	}
 	p("new connections: port", port)
 	p("new connections: credential", orDash(d.Credential))
+	p("new connections: tags", orDash(strings.Join(d.Tags, " ")))
+	p("new connections: roots", orDash(joinKV(d.Roots)))
 }

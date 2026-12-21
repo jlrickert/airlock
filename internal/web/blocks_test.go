@@ -183,3 +183,15 @@ func TestDataAttributesRead(t *testing.T) {
 		}
 	}
 }
+
+// TestEditOrder: the Overview's edit dialogs cover every part, once.
+func TestEditOrder(t *testing.T) {
+	if len(editOrder) != len(editParts) {
+		t.Fatalf("editOrder has %d parts, editParts %d", len(editOrder), len(editParts))
+	}
+	for _, p := range editOrder {
+		if _, ok := editParts[p]; !ok {
+			t.Errorf("editOrder names %q, which editParts lacks", p)
+		}
+	}
+}

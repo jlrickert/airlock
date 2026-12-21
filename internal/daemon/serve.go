@@ -212,7 +212,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		if d.gui, err = web.New(web.Config{
 			Owner: d.own, Log: log, BaseURL: cfg.Web.BaseURL,
 			AllowedCIDRs: prefixes(cfg.Web.AllowedCIDRs), TrustedProxies: prefixes(cfg.Web.TrustedProxies),
-			Version: opts.Version,
+			Version: opts.Version, Records: d.ring,
 		}); err != nil {
 			return d, fmt.Errorf("web: %w", err)
 		}

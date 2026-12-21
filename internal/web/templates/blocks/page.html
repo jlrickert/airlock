@@ -44,7 +44,8 @@
      card; DEFINE, rendered with DATA, is its body. With no TITLE it is a
      card without a heading. Options: help, count N, badge CLASS TEXT,
      live (the count is announced as it changes), wide (a whole row of a
-     unit grid), class CLASSES. */}}
+     unit grid), stack, class CLASSES, status (the body is a
+     live region). */}}
 {{define "section"}}
 <section class="unit{{if .Wide}} wide{{end}}{{with .Class}} {{.}}{{end}}" id="{{.ID}}">
   {{- if .Title}}
@@ -54,7 +55,7 @@
     {{- if .HasCount}}<span class="count"{{if .Live}} role="status"{{end}}>{{.Count}}</span>{{end -}}
   </div>
   {{- end}}
-  <div class="unit-body">{{part .Body .Data}}</div>
+  <div class="unit-body{{if .Stack}} stack{{end}}"{{if .Status}} role="status"{{end}}>{{part .Body .Data}}</div>
 </section>
 {{- end}}
 

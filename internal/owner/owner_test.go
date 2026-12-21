@@ -189,7 +189,7 @@ func TestImportConnections(t *testing.T) {
 	if c.RunnerMode != store.RunnerEphemeral {
 		t.Fatalf("defaults not applied: %+v", c)
 	}
-	// One record per connection.
+	// One record per connection, so each one's Activity tab shows it.
 	recs := e.records(ConnectionImport)
 	if len(recs) != 2 {
 		t.Fatalf("records %+v", recs)

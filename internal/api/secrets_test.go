@@ -66,7 +66,7 @@ func TestSettingsAPI(t *testing.T) {
 	}
 	e.do("POST", "/credentials", wire.CredentialCreate{Name: "k", Kind: store.CredentialSSHKey, Generate: true}, http.StatusCreated, nil)
 	in := store.Settings{Theme: store.ThemeKanagawaDragon, Scheme: store.SchemeDark,
-		NewConnection: store.ConnectionDefaults{RunnerMode: store.RunnerEphemeral, User: "deploy", Credential: "k"}}
+		NewConnection: store.ConnectionDefaults{RunnerMode: store.RunnerEphemeral, User: "deploy", Credential: "k", Tags: []string{"web"}}}
 	e.do("PUT", "/settings", in, http.StatusOK, &got)
 	if got.Theme != store.ThemeKanagawaDragon || got.NewConnection.RunnerMode != store.RunnerEphemeral {
 		t.Fatalf("saved %+v", got)

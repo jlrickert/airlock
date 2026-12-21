@@ -61,3 +61,15 @@
 {{define "nomatch"}}
 <p class="empty">Nothing matches. <a href="{{.Base}}">Clear the filters</a>.</p>
 {{- end}}
+
+{{/* pager: a Pager. Where this page is in the list, with Previous and
+     Next; nothing when the list fits on one page. */}}
+{{define "pager"}}
+{{- if or .Prev .Next}}
+<nav class="pager" aria-label="{{.Label}}">
+  <span>{{.From}}–{{.To}} of {{.Of}}</span>
+  {{if .Prev}}<a href="{{.Prev}}" rel="prev">Previous</a>{{else}}<span aria-disabled="true">Previous</span>{{end}}
+  {{if .Next}}<a href="{{.Next}}" rel="next">Next</a>{{else}}<span aria-disabled="true">Next</span>{{end}}
+</nav>
+{{- end}}
+{{- end}}

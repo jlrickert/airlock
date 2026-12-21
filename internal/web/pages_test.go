@@ -1,15 +1,28 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"html"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/wire"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
@@ -17,6 +30,49 @@ import (
 	"github.com/jlrickert/airlock/internal/transport/fake"
 	"github.com/jlrickert/airlock/internal/vault"
 )
+
+// upload posts a multipart form, as a page with a file field sends it.
+func (h *harness) upload(path string, fields map[string]string, field, content string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if h.cookie != nil {
+		_ = mw.WriteField("csrf", h.session().CSRF)
+	}
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	if field != "" {
+		fw, err := mw.CreateFormFile(field, "upload.json")
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		_, _ = fw.Write([]byte(content))
+	}
+	_ = mw.Close()
+	return h.do(req{method: "POST", path: path, body: &buf, contentType: mw.FormDataContentType()})
+}
+
+// esc is text as html/template writes it.
+func esc(s string) string { return strings.ReplaceAll(html.EscapeString(s), "+", "&#43;") }
+
+// stale moves the clock past the re-authentication window.
+func (h *harness) stale() { h.clock.add(ReauthWindow + time.Second) }
+
+// refresh signs in again, which counts as a full sign-in.
+func (h *harness) refresh() {
+	h.t.Helper()
+	if w := h.post("/reauth", url.Values{"password": {testPassword}, "next": {"/"}}); w.Code != http.StatusSeeOther {
+		h.t.Fatalf("reauth: %d %s", w.Code, w.Body)
+	}
+}
+
+func reauthRedirect(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/reauth?next=") {
+		t.Fatalf("got %d to %q, want a redirect to /reauth; body:\n%s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+}
 
 // hostKeys stands in for reading servers' host keys.
 type hostKeys struct {
@@ -36,6 +92,12 @@ func newHostKey(t *testing.T) ssh.PublicKey {
 		t.Fatal(err)
 	}
 	return pk
+}
+
+func (k *hostKeys) set(host string, pk ssh.PublicKey) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.keys[host] = pk
 }
 
 func (k *hostKeys) fetch(_ context.Context, host string, port int) (ssh.PublicKey, error) {
@@ -58,7 +120,8 @@ type remote struct {
 	k    *vault.Keyring
 }
 
-// setupRemote is a harness with a fake transport, host keys, an initialized vault holding the keyring k, and the
+// setupRemote is a harness with a fake transport, host keys
+// and an initialized vault holding the keyring k, and the
 // script uptime.
 func setupRemote(t *testing.T, unlocked bool) *remote {
 	t.Helper()
@@ -107,4 +170,223 @@ func (rm *remote) connection(name string, pk ssh.PublicKey) store.Connection {
 		rm.t.Fatal(err)
 	}
 	return c
+}
+
+func TestConnectionPages(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	pk := newHostKey(t)
+	fp := ssh.FingerprintSHA256(pk)
+	rm.keys.set("web-1.example.com:22", pk)
+	rm.login(testPassword)
+	expect(t, rm.do(req{method: "GET", path: "/connections"}), 200, "No connections yet")
+	expect(t, rm.do(req{method: "GET", path: "/connections/new"}), 200, `value="key"`, "Read the host key", `id="mode-none"`)
+
+	form := url.Values{"name": {"web-1"}, "description": {"first"}, "host": {"web-1.example.com"}, "port": {"22"},
+		"user": {"deploy"}, "credential": {"key"}, "runner_mode": {"kept"},
+		"tags": {"dev"}, "new_tags": {"ops"}, "roots": {"logs=/var/log"}}
+	// Step one reads the key and asks.
+	w := rm.post("/connections", form)
+	expect(t, w, 200, esc(fp), "Pin the key and create", `name="host_key_for" value="web-1.example.com:22"`)
+	if _, err := rm.st.GetConnection("web-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("saved before the key was confirmed: %v", err)
+	}
+	// Step two pins it.
+	form.Set("host_key", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk))))
+	form.Set("host_key_for", "web-1.example.com:22")
+	seeOther(t, rm.post("/connections", form), "/connections/web-1?notice=connection-saved")
+	c, err := rm.st.GetConnection("web-1")
+	if err != nil || owner.Fingerprint(c.HostKey) != fp || fmt.Sprint(c.Tags) != "[dev ops]" || c.Roots["logs"] != "/var/log" || c.Description != "first" {
+		t.Fatalf("saved %+v %v", c, err)
+	}
+	expect(t, rm.post("/connections", form), http.StatusConflict, "already a connection named web-1")
+
+	// A key read for another address is read again.
+	other := newHostKey(t)
+	rm.keys.set("web-2.example.com:2222", other)
+	form.Set("name", "web-2")
+	form.Set("host", "web-2.example.com")
+	form.Set("port", "2222")
+	expect(t, rm.post("/connections", form), 200, esc(ssh.FingerprintSHA256(other)), `value="web-2.example.com:2222"`)
+	// A fingerprint given up front saves in one step, or nothing.
+	form.Del("host_key")
+	form.Set("expected", fp)
+	expect(t, rm.post("/connections", form), 422, "not the "+esc(fp))
+	form.Set("expected", strings.TrimPrefix(ssh.FingerprintSHA256(other), "SHA256:"))
+	seeOther(t, rm.post("/connections", form), "/connections/web-2?notice=connection-saved")
+	// The form keeps what was sent when it is refused.
+	bad := url.Values{"name": {"web-3"}, "host": {"web-3.example.com"}, "user": {"deploy"}, "credential": {"key"},
+		"roots": {"no equals sign"}, "description": {"kept <b>"}}
+	expect(t, rm.post("/connections", bad), 422, "Roots, line 1", "kept &lt;b&gt;")
+	expect(t, rm.post("/connections", url.Values{"name": {"web-3"}, "host": {"nowhere.example.com"}, "user": {"deploy"}}), http.StatusBadGateway, "Could not read the host key")
+
+	// The page.
+	expect(t, rm.do(req{method: "GET", path: "/connections"}), 200, "/connections/web-1", "deploy@web-2.example.com:2222", "ready")
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1"}), 200, esc(fp), `aria-current="page">Overview`,
+		`href="/connections?tag=dev"`, `href="/connections/web-1/tools" id="tab-tools">Tools <span class="count">`)
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/settings?notice=connection-saved"}), 200, "Connection saved.",
+		`aria-current="page">Settings`, `name="tags" value="ops" checked`)
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/tools"}), 200)
+	// What the owner did to it here is on its Activity tab.
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/activity"}), 200, "Recent activity",
+		"connection_create")
+
+	// Update; a new host forgets the architecture.
+	if err := rm.st.SetConnectionArch("web-1", "x86_64"); err != nil {
+		t.Fatal(err)
+	}
+	upd := url.Values{"description": {"edited"}, "host": {"web-1b.example.com"}, "port": {"22"}, "user": {"deploy"},
+		"credential": {"key"}, "runner_mode": {"none"}, "roots": {"logs=/var/log"}}
+	seeOther(t, rm.post("/connections/web-1", upd), "/connections/web-1/settings?notice=connection-saved")
+	c, _ = rm.st.GetConnection("web-1")
+	if c.Description != "edited" || c.Host != "web-1b.example.com" || c.RunnerMode != store.RunnerNone || c.Arch != "" ||
+		owner.Fingerprint(c.HostKey) != fp || len(c.Tags) != 0 {
+		t.Fatalf("updated %+v", c)
+	}
+	page := rm.do(req{method: "GET", path: "/connections/web-1/tools"})
+	expect(t, page, 200, "Built-ins are not offered")
+	if strings.Contains(page.Body.String(), "read_file") {
+		t.Fatal("a runner-less connection offers a built-in")
+	}
+	upd.Set("runner_mode", "sometimes")
+	expect(t, rm.post("/connections/web-1", upd), 422, "runner_mode must be kept, ephemeral or none")
+	upd.Set("runner_mode", "kept")
+	upd.Set("credential", "missing")
+	expect(t, rm.post("/connections/web-1", upd), 422, "missing")
+	expect(t, rm.post("/connections/nope", upd), 404)
+	upd.Set("credential", "key")
+
+	// Test, with and without success.
+	rm.tr.TestFunc = func(_ context.Context, c store.Connection) (wire.TestReport, error) {
+		return wire.TestReport{Connection: c.Name, Arch: "aarch64", RunnerMode: "kept", RunnerStatus: wire.RunnerInstalled,
+			Probe:      &protocol.Probe{Interpreters: []protocol.InterpreterStatus{{Path: "/bin/sh", OK: true}, {Path: "/usr/bin/python3", Reason: "missing"}}},
+			DurationMS: 42}, nil
+	}
+	expect(t, rm.post("/connections/web-1/test", nil), 200, "passed", "aarch64", "installed (kept)", "/usr/bin/python3", "missing", "42 ms")
+	rm.tr.TestFunc = func(context.Context, store.Connection) (wire.TestReport, error) {
+		return wire.TestReport{}, fmt.Errorf("dial tcp: no route to host: %w", transport.ErrUnreachable)
+	}
+	expect(t, rm.post("/connections/web-1/test", nil), 200, "failed", "no route to host: server unreachable")
+	rm.tr.TestFunc = func(context.Context, store.Connection) (wire.TestReport, error) {
+		return wire.TestReport{}, errors.New("a secret detail")
+	}
+	w = rm.post("/connections/web-1/test", nil)
+	expect(t, w, 200, "The test failed. The gateway&#39;s log has the details.")
+	if strings.Contains(w.Body.String(), "secret detail") {
+		t.Fatal("an unclassified error reached the page")
+	}
+
+	// Uninstall.
+	seeOther(t, rm.post("/connections/web-1/uninstall", nil), "/connections/web-1/settings?notice=runner-removed")
+	rm.tr.UninstallFunc = func(context.Context, store.Connection) error { return fmt.Errorf("x: %w", transport.ErrAuth) }
+	expect(t, rm.post("/connections/web-1/uninstall", nil), 200, "X: authentication failed.")
+
+	// Blocked, then unblocked.
+	if _, _, err := rm.st.TripBreaker("web-1", "the server refused the credential", 0); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, rm.do(req{method: "GET", path: "/connections"}), 200, "blocked")
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1"}), 200, "the server refused the credential", "Unblock")
+	seeOther(t, rm.post("/connections/web-1/unblock", nil), "/connections/web-1?notice=connection-unblocked")
+	if _, open, _ := rm.st.OpenBreaker("web-1"); open {
+		t.Fatal("still blocked")
+	}
+
+	// Re-key needs a fresh sign-in, then a confirmation.
+	newer := newHostKey(t)
+	rm.keys.set("web-1b.example.com:22", newer)
+	rm.stale()
+	// So does creating one: a stale session could otherwise pin a key it
+	// chose and point a credential at its own host.
+	reauthRedirect(t, rm.post("/connections", url.Values{"name": {"evil"}, "host": {"evil.example.com"}, "user": {"deploy"}, "credential": {"key"},
+		"host_key": {string(ssh.MarshalAuthorizedKey(newer))}, "host_key_for": {"evil.example.com:22"}}))
+	if _, err := rm.st.GetConnection("evil"); err == nil {
+		t.Fatal("a stale session created a connection")
+	}
+	reauthRedirect(t, rm.post("/connections/web-1/rekey", nil))
+	reauthRedirect(t, rm.post("/connections/web-1/rekey/confirm", url.Values{"host_key": {string(ssh.MarshalAuthorizedKey(newer))}}))
+	rm.refresh()
+	expect(t, rm.post("/connections/web-1/rekey", nil), 200, "The server presents <code>"+esc(ssh.FingerprintSHA256(newer)))
+	if c, _ := rm.st.GetConnection("web-1"); owner.Fingerprint(c.HostKey) != fp {
+		t.Fatal("pinned before confirming")
+	}
+	expect(t, rm.post("/connections/web-1/rekey/confirm", url.Values{"host_key": {"not a key"}}), 422, "not a host key")
+	seeOther(t, rm.post("/connections/web-1/rekey/confirm", url.Values{"host_key": {string(ssh.MarshalAuthorizedKey(newer))}}),
+		"/connections/web-1?notice=host-key-pinned")
+	if c, _ := rm.st.GetConnection("web-1"); owner.Fingerprint(c.HostKey) != ssh.FingerprintSHA256(newer) {
+		t.Fatal("not pinned")
+	}
+
+	// Delete.
+	seeOther(t, rm.post("/connections/web-2/delete", nil), "/connections?notice=connection-deleted")
+	if _, err := rm.st.GetConnection("web-2"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("not deleted")
+	}
+	expect(t, rm.post("/connections/web-2/delete", nil), 404)
+
+	// Changes need the CSRF token.
+	expect(t, rm.do(req{method: "POST", path: "/connections/web-1/delete", form: url.Values{}}), http.StatusForbidden)
+}
+
+func TestConnectionImport(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	pk := newHostKey(t)
+	rm.keys.set("db-1.example.com:22", pk)
+	rm.login(testPassword)
+	expect(t, rm.do(req{method: "GET", path: "/connections/import"}), 200, `enctype="multipart/form-data"`)
+
+	item := func(fp string) string {
+		return fmt.Sprintf(`[{"name":"db-1","host":"db-1.example.com","user":"deploy","credential":"key","tags":["base"],"host_key_fingerprint":%q}]`, fp)
+	}
+	expect(t, rm.upload("/connections/import", nil, "file", item("SHA256:wrong")), 422, "Connection db-1: the server presents host key", "not SHA256:wrong; nothing was imported")
+	expect(t, rm.upload("/connections/import", nil, "file", `[{"name":"db-1","host":"db-1.example.com","user":"deploy","credential":"key"}]`), 422, "give host_key, or host_key_fingerprint")
+	expect(t, rm.upload("/connections/import", nil, "file", `{"name":"x"}`), 422, "not a JSON list")
+	expect(t, rm.upload("/connections/import", nil, "file", `[]`), 422, "lists no connections")
+	expect(t, rm.upload("/connections/import", nil, "file", item(ssh.FingerprintSHA256(pk))), 200, "Imported", "/connections/db-1")
+	c, err := rm.st.GetConnection("db-1")
+	if err != nil || owner.Fingerprint(c.HostKey) != ssh.FingerprintSHA256(pk) {
+		t.Fatalf("imported %+v %v", c, err)
+	}
+	// Pasted text works too; an existing name needs Replace.
+	pasted := strings.Replace(item(ssh.FingerprintSHA256(pk)), `"user":"deploy"`, `"user":"admin"`, 1)
+	expect(t, rm.upload("/connections/import", map[string]string{"json": pasted}, "", ""), http.StatusConflict, "Tick Replace")
+	expect(t, rm.upload("/connections/import", map[string]string{"json": pasted, "replace": "1"}, "", ""), 200, "Imported")
+	if c, _ := rm.st.GetConnection("db-1"); c.User != "admin" {
+		t.Fatalf("not replaced: %+v", c)
+	}
+	// Importing can pin keys, so it needs a fresh sign-in.
+	rm.stale()
+	reauthRedirect(t, rm.upload("/connections/import", nil, "file", item(ssh.FingerprintSHA256(pk))))
+}
+
+// TestRemotePagesHaveNoInlineScript renders the connection
+// pages, refusals included, through the inline-script
+// check.
+func TestRemotePagesHaveNoInlineScript(t *testing.T) {
+	rm := setupRemote(t, true)
+	rm.credential("key")
+	pk := newHostKey(t)
+	rm.connection("web-1", pk)
+	rm.keys.set("web-1.example.com:22", pk)
+	if _, _, err := rm.st.TripBreaker("web-1", "refused", 0); err != nil {
+		t.Fatal(err)
+	}
+	rm.tr.TestFunc = func(context.Context, store.Connection) (wire.TestReport, error) {
+		return wire.TestReport{RunnerStatus: wire.RunnerNone, Probe: &protocol.Probe{}}, nil
+	}
+	rm.login(testPassword)
+	pages := map[string]string{}
+	for _, p := range []string{"/connections", "/connections/new", "/connections/import", "/connections/web-1", "/connections/web-1/settings", "/connections/web-1/tools", "/connections/web-1/activity"} {
+		pages[p] = rm.do(req{method: "GET", path: p}).Body.String()
+	}
+	pages["host key step"] = rm.post("/connections", url.Values{"name": {"web-2"}, "host": {"web-1.example.com"}, "user": {"deploy"}, "credential": {"key"}}).Body.String()
+	pages["test report"] = rm.post("/connections/web-1/test", nil).Body.String()
+	pages["rekey"] = rm.post("/connections/web-1/rekey", nil).Body.String()
+	for name, body := range pages {
+		if !strings.Contains(body, "<!doctype html>") {
+			t.Fatalf("%s: not a page:\n%s", name, body)
+		}
+		checkNoInline(t, name, body)
+	}
 }

@@ -3,18 +3,20 @@
 {{/* csrf: the session's CSRF token, as every form that posts sends it. */}}
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 
-{{/* field: a Field. An input (field NAME LABEL opts…), a select (selectbox NAME LABEL OPTIONS
+{{/* field: a Field. An input (field NAME LABEL opts…), a checkbox
+     (checkbox NAME LABEL opts…), a select (selectbox NAME LABEL OPTIONS
      opts…) or a set of radios (radios NAME LEGEND CHOICES opts…), or one
      a handler built with the form's values and errors.
      Options: id, type, value, hint (a rule needed while typing, under the
      field), help (what the field is, behind a "?"), error, autocomplete,
      inputmode, minlength, maxlength, pattern, capitalize, placeholder,
      required, autofocus, prose (ordinary words, so spelling is checked),
-     rows N (a textarea); a
+     rows N (a textarea), labelhidden, accept TYPES (a file input); a
      textarea also source (code, in a monospace font) and validate URL ID
      (as you type, the URL's answer goes into the element ID). A hint's
      `quoted` parts show as code.
-     A select has selected VALUE. Radios have selected VALUE and id PREFIX
+     A checkbox has checked BOOL. A select has selected VALUE and blank LABEL (a first choice
+     with no value, such as Any). Radios have selected VALUE and id PREFIX
      (of each radio's id). */}}
 {{define "field"}}
 {{- $id := .FieldID}}
@@ -52,7 +54,7 @@
   {{- if .Help.Text}}
   <div class="field-head"><label for="{{$id}}">{{template "field-label" .}}</label>{{template "help" .Help}}</div>
   {{- else}}
-  <label for="{{$id}}">{{template "field-label" .}}</label>
+  <label for="{{$id}}"{{if .LabelHidden}} class="visually-hidden"{{end}}>{{template "field-label" .}}</label>
   {{- end}}
   {{- if eq .Kind "select"}}
   <select id="{{$id}}" name="{{.Name}}"
@@ -85,6 +87,7 @@
     {{- if .Pattern}} pattern="{{.Pattern}}"{{end}}
     {{- if .Capitalize}} autocapitalize="{{.Capitalize}}"{{end}}
     {{- if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}
+    {{- if .Accept}} accept="{{.Accept}}"{{end}}
     {{- if not (or .Prose (eq .Type "file" "number"))}} spellcheck="false"{{end}}
     {{- with .Described}} aria-describedby="{{.}}"{{end}}
     {{- if .Error}} aria-invalid="true"{{end}}
@@ -140,6 +143,49 @@
   {{- end}}
 </fieldset>
 {{end}}
+
+{{/* kvfield: a NAME=value list as rows or as text (a kvView). Without
+     script only the text shows; kv.js shows the tabs and switches. The
+     panels' initial state is in the HTML, as the tabs pattern needs. */}}
+{{define "kvfield"}}
+{{- $id := .ID}}
+{{- $rows := eq .Mode "rows"}}
+<div class="field kv" data-kv="{{.Name}}">
+  <div class="field-head">
+    <label for="{{$id}}-text" id="{{$id}}-label">{{.Label}}</label>
+    {{- with .Help}}{{template "help" (helpOf $id (print "About " $.Label) .)}}{{end}}
+  </div>
+  <input type="hidden" name="{{.Name}}_mode" value="{{.Mode}}" data-kv-mode>
+  <div class="tabs small" role="tablist" aria-label="{{.Label}}: edit as" hidden data-kv-tabs>
+    <button type="button" role="tab" id="{{$id}}-tab-rows" aria-selected="{{$rows}}" tabindex="{{if $rows}}0{{else}}-1{{end}}" data-kv-tab="rows">Rows</button>
+    <button type="button" role="tab" id="{{$id}}-tab-text" aria-selected="{{not $rows}}" tabindex="{{if $rows}}-1{{else}}0{{end}}" data-kv-tab="text">Text</button>
+  </div>
+  <div role="tabpanel" aria-labelledby="{{$id}}-tab-rows" data-kv-panel="rows"{{if not $rows}} hidden{{end}}>
+    <div class="kv-rows" data-kv-rows>
+      {{- range $i, $r := .Rows}}
+      {{- template "kvrow" (kvrow $ $r.Key $r.Val)}}
+      {{- end}}
+    </div>
+    <template data-kv-template>{{template "kvrow" (kvrow $ "" "")}}</template>
+    <p><button type="button" class="button quiet" data-kv-add>Add a row</button></p>
+  </div>
+  <div role="tabpanel" aria-labelledby="{{$id}}-tab-text" data-kv-panel="text"{{if $rows}} hidden{{end}}>
+    <textarea id="{{$id}}-text" name="{{.Name}}" rows="{{.Lines}}" spellcheck="false" autocomplete="off"{{if or .Hint .Extra}} aria-describedby="{{$id}}-hint"{{end}}>{{.Text}}</textarea>
+  </div>
+  {{- if or .Hint .Extra}}
+  <p class="hint" id="{{$id}}-hint">{{.Hint}}{{with .Extra}} {{.}}{{end}}</p>
+  {{- end}}
+</div>
+{{end}}
+
+{{/* kvrow: one row of a kvfield (kvrow VIEW KEY VALUE). */}}
+{{define "kvrow"}}
+<div class="kv-row" data-kv-row>
+  <input type="text" name="{{.F.Name}}_key" value="{{.Key}}" aria-label="{{.F.KeyLabel}}" spellcheck="false" autocomplete="off" autocapitalize="none" placeholder="{{.F.KeyLabel}}">
+  <input type="{{if .F.Secret}}password{{else}}text{{end}}" name="{{.F.Name}}_val" value="{{if not .F.Secret}}{{.Val}}{{end}}" aria-label="{{.F.ValLabel}}" spellcheck="false" autocomplete="off" placeholder="{{.F.ValLabel}}">
+  <button type="button" class="button quiet" data-kv-remove>Remove<span class="visually-hidden"> this row</span></button>
+</div>
+{{- end}}
 
 {{/* check: a list of problems, as a live check of what is typed shows
      them, or that it is valid. */}}

@@ -19,16 +19,20 @@
 {{define "overview-counts"}}
 <dl class="facts">
   <dt><a href="/scripts">Scripts</a></dt><dd>{{.Scripts}}</dd>
+  <dt><a href="/connections">Connections</a></dt><dd>{{.Connections}}</dd>
 </dl>
 {{end}}
 
 {{define "overview-blocked"}}
 {{- template "table" (table "breaker-row" . (cols "Connection" "Reason" "Since" "Until") (empty "No connection is blocked."))}}
+{{- if .}}
+<p class="hint">Open a connection to clear its block once the cause is fixed.</p>
+{{- end}}
 {{end}}
 
 {{define "breaker-row"}}
 <tr>
-  <th scope="row" data-label="Connection"><code>{{.Connection}}</code></th>
+  <th scope="row" data-label="Connection"><a href="/connections/{{.Connection}}"><code>{{.Connection}}</code></a></th>
   <td data-label="Reason">{{.Reason}}</td>
   <td data-label="Since">{{when .Tripped}}</td>
   <td data-label="Until">{{with when .Until}}{{.}}{{else}}cleared by hand{{end}}</td>

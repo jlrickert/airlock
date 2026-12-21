@@ -9,30 +9,42 @@ import (
 // notices are the messages a page shows after a change, by the key in its
 // ?notice= parameter, so no text from the address reaches the page.
 var notices = map[string]string{ // #nosec G101 -- messages shown after a change, not credentials
-	"password":           "Password changed. Your other sessions have ended.",
-	"totp-on":            "TOTP is on. Sign-in now asks for a code.",
-	"totp-off":           "TOTP is off.",
-	"session-ended":      "Session ended.",
-	"others-ended":       "All other sessions have ended.",
-	"passkey-added":      "Passkey added.",
-	"passkey-renamed":    "Passkey renamed.",
-	"passkey-removed":    "Passkey removed.",
-	"password-on":        "Password sign-in is on.",
-	"password-off":       "Password sign-in is off. Sign in with a passkey from now on.",
-	"script-saved":       "Saved. The new version is live.",
-	"script-tags-saved":  "Tags saved, as a new version.",
-	"settings-saved":     "Settings saved.",
-	"script-rolled-back": "Done. That version is live now.",
-	"script-deleted":     "Script deleted.",
+	"password":             "Password changed. Your other sessions have ended.",
+	"totp-on":              "TOTP is on. Sign-in now asks for a code.",
+	"totp-off":             "TOTP is off.",
+	"session-ended":        "Session ended.",
+	"others-ended":         "All other sessions have ended.",
+	"passkey-added":        "Passkey added.",
+	"passkey-renamed":      "Passkey renamed.",
+	"passkey-removed":      "Passkey removed.",
+	"password-on":          "Password sign-in is on.",
+	"password-off":         "Password sign-in is off. Sign in with a passkey from now on.",
+	"script-saved":         "Saved. The new version is live.",
+	"script-tags-saved":    "Tags saved, as a new version.",
+	"connection-saved":     "Connection saved.",
+	"settings-saved":       "Settings saved.",
+	"secret-set":           "Secret saved. Scripts get it from their next run.",
+	"secret-removed":       "Secret removed.",
+	"connection-deleted":   "Connection deleted.",
+	"connection-unblocked": "Unblocked. The next call tries to log in again.",
+	"runner-removed":       "Removed everything airlock placed on the server.",
+	"host-key-pinned":      "Host key pinned.",
+	"script-rolled-back":   "Done. That version is live now.",
+	"script-deleted":       "Script deleted.",
 }
 
-// noticeURL is path with the notice to show there; a ?query keeps its parameters.
+// noticeURL is path with the notice to show there. A #fragment in path
+// stays last; a ?query keeps its parameters.
 func noticeURL(path, key string) string {
+	path, frag, hasFrag := strings.Cut(path, "#")
 	sep := "?"
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
 	u := path + sep + "notice=" + url.QueryEscape(key)
+	if hasFrag {
+		u += "#" + frag
+	}
 	return u
 }
 

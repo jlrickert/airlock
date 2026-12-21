@@ -1,0 +1,37 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Connections" (help "A connection is one account on one server, reached with a credential from the vault.") (actions "connections-actions" nil))}}
+{{- if $d.Total}}
+{{- template "filterbar" $d.Bar}}
+{{- end}}
+<div id="results">
+{{- template "filterstate" $d.Bar}}
+{{- template "section" (section "connections" (or (and $d.Filtered "Matching connections") "All connections") "connection-list" $d live (count $d.Count))}}
+</div>
+{{end}}
+
+{{define "connections-actions"}}
+<a class="button" href="/connections/new">New connection</a>
+<a class="button quiet" href="/connections/import">Import</a>
+{{- end}}
+
+{{define "connection-list"}}
+{{- template "table" (table "connection-row" .Connections (cols "Name" "Account" "Runner" "Tags" "State"))}}
+{{- if .Connections}}
+{{- template "pager" .Pager}}
+{{- else if .Filtered}}
+{{- template "nomatch" .Bar}}
+{{- else}}
+<p class="empty">No connections yet. Add a credential first, then a connection that uses it.</p>
+{{- end}}
+{{end}}
+
+{{define "connection-row"}}
+<tr>
+  <th scope="row" data-label="Name"><a href="/connections/{{.Name}}"><code>{{.Name}}</code></a>{{with .Description}}<br><small>{{.}}</small>{{end}}</th>
+  <td data-label="Account"><code>{{.User}}@{{.Host}}{{if ne .Port 22}}:{{.Port}}{{end}}</code></td>
+  <td data-label="Runner">{{.RunnerMode}}</td>
+  <td data-label="Tags">{{template "chiplinks" .Chips}}</td>
+  <td data-label="State">{{if .Blocked}}<span class="state err">blocked</span>{{else}}<span class="state ok">ready</span>{{end}}</td>
+</tr>
+{{- end}}
