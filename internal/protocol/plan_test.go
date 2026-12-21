@@ -1,0 +1,119 @@
+package protocol
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jlrickert/airlock/internal/spec"
+)
+
+func allowAll(string) error { return nil }
+
+const echoDef = `{"name":"echo_args","type":"shell","description":"x",
+  "args":["{v}","{list...}"],
+  "dry_run":{"args":["--dry"],"env":{"MODE":"dry"}},
+  "params":{"type":"object","additionalProperties":false,"required":["v"],"properties":{
+    "v":{"type":"string","pattern":"(?s)^.*$","maxLength":200},
+    "list":{"type":"array","maxItems":4,"items":{"type":"string","pattern":"(?s)^.*$","maxLength":200}}}}}`
+
+func runReq(t *testing.T, def string, params string, dry bool) *Request {
+	t.Helper()
+	var d spec.Definition
+	if err := json.Unmarshal([]byte(def), &d); err != nil {
+		t.Fatal(err)
+	}
+	var p map[string]json.RawMessage
+	if params != "" {
+		if err := json.Unmarshal([]byte(params), &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &Request{V: 1, Op: OpRun, Tool: &d, Interpreter: []string{"/bin/sh", "{script}"},
+		Script: []byte("echo hi\n"), Params: p, DryRun: dry}
+}
+
+func TestPlanRun(t *testing.T) {
+	_, perr := PlanRun(runReq(t, echoDef, `{"v":"a b; $(id)","list":["x","-y"]}`, false), "/home/u", allowAll)
+	if perr == nil {
+		t.Fatal("leading dash in array item accepted")
+	}
+	plan, perr := PlanRun(runReq(t, echoDef, `{"v":"a b; $(id)","list":["x","y z"]}`, false), "/home/u", allowAll)
+	if perr != nil {
+		t.Fatal(perr.Message)
+	}
+	want := []string{"/bin/sh", spec.ScriptPath, "a b; $(id)", "x", "y z"}
+	if strings.Join(plan.Argv, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("argv %q", plan.Argv)
+	}
+	if plan.Dir != "/home/u" {
+		t.Fatalf("dir %q", plan.Dir)
+	}
+	plan, perr = PlanRun(runReq(t, echoDef, `{"v":"a"}`, true), "/home/u", allowAll)
+	if perr != nil {
+		t.Fatal(perr.Message)
+	}
+	if plan.Argv[len(plan.Argv)-1] != "--dry" || !contains(plan.Env, "MODE=dry") || !contains(plan.Env, "AIRLOCK_DRY_RUN=1") {
+		t.Fatalf("dry run not applied: %q %q", plan.Argv, plan.Env)
+	}
+}
+
+func contains(ss []string, s string) bool { return slices.Contains(ss, s) }
+
+func TestPlanRunRefusals(t *testing.T) {
+	noDry := strings.Replace(echoDef, `"dry_run":{"args":["--dry"],"env":{"MODE":"dry"}},`, "", 1)
+	cases := map[string]struct {
+		req  *Request
+		code string
+	}{
+		"extra param": {runReq(t, echoDef, `{"v":"a","x":1}`, false), CodeInvalidParams},
+		"missing":     {runReq(t, echoDef, `{}`, false), CodeInvalidParams},
+		"dry unsupp":  {runReq(t, noDry, `{"v":"a"}`, true), CodeDryRunUnsupported},
+		"bad def":     {runReq(t, strings.Replace(echoDef, `"additionalProperties":false`, `"additionalProperties":true`, 1), `{"v":"a"}`, false), CodeInvalidDefinition},
+		"relative int": {func() *Request {
+			r := runReq(t, echoDef, `{"v":"a"}`, false)
+			r.Interpreter = []string{"sh", "{script}"}
+			return r
+		}(), CodeInterpreter},
+		"no script ph": {func() *Request {
+			r := runReq(t, echoDef, `{"v":"a"}`, false)
+			r.Interpreter = []string{"/bin/sh", "-c", "id"}
+			return r
+		}(), CodeInterpreter},
+		"empty script": {func() *Request { r := runReq(t, echoDef, `{"v":"a"}`, false); r.Script = nil; return r }(), CodeBadRequest},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, perr := PlanRun(c.req, "/home/u", allowAll)
+			if perr == nil || perr.Code != c.code {
+				t.Fatalf("got %+v, want %s", perr, c.code)
+			}
+		})
+	}
+	_, perr := PlanRun(runReq(t, echoDef, `{"v":"a"}`, false), "/home/u", func(string) error { return errors.New("not owned by root") })
+	if perr == nil || perr.Code != CodeInterpreter {
+		t.Fatalf("unsafe interpreter accepted: %+v", perr)
+	}
+}
+
+func TestResultResponse(t *testing.T) {
+	for _, c := range []struct {
+		mode   string
+		res    Result
+		stderr string
+	}{
+		{spec.StderrReturn, Result{Stderr: []byte("warn")}, "warn"},
+		{spec.StderrDrop, Result{ExitCode: 1, Stderr: []byte("warn")}, ""},
+		{spec.StderrOnError, Result{Stderr: []byte("warn")}, ""},
+		{spec.StderrOnError, Result{ExitCode: 3, Stderr: []byte("warn")}, "warn"},
+		{spec.StderrOnError, Result{TimedOut: true, Stderr: []byte("warn")}, "warn"},
+	} {
+		c.res.Stdout = []byte("out")
+		r := c.res.Response(spec.Definition{Stderr: c.mode})
+		if !r.OK || r.V != Version || r.Stdout != "out" || r.Stderr != c.stderr || r.ExitCode != c.res.ExitCode || r.TimedOut != c.res.TimedOut {
+			t.Errorf("%s %+v: %+v", c.mode, c.res, r)
+		}
+	}
+}
