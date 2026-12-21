@@ -130,11 +130,15 @@ func (s *Service) Open(ctx context.Context, who access.Principal, conn store.Con
 		s.audit(audit.TunnelOpen, who, conn.Name, d, err)
 		return nil, err
 	}
+	lanes := 1
+	if l, ok := remote.(transport.Lanes); ok {
+		lanes = l.Lanes()
+	}
 	t := &Tunnel{s: s, id: newTunnelID(), who: who, conn: conn.Name, dest: d, entry: req.Entry, remote: remote,
-		opened: time.Now(), live: sess}
+		opened: time.Now(), live: sess, lanes: lanes}
 	t.last.Store(t.opened.UnixNano())
 	sess.Open(t.id, func() any { return t.info() })
-	s.audit(audit.TunnelOpen, who, conn.Name, d, nil, "tunnel", t.id)
+	s.audit(audit.TunnelOpen, who, conn.Name, d, nil, "tunnel", t.id, "lanes", lanes)
 	return t, nil
 }
 
@@ -159,6 +163,7 @@ type Tunnel struct {
 	opened time.Time
 	live   *live.Session
 	once   sync.Once
+	lanes  int
 
 	up, down, last atomic.Int64
 }
@@ -170,7 +175,7 @@ func (t *Tunnel) info() wire.TunnelInfo {
 	return wire.TunnelInfo{ID: t.id, Kind: t.who.Kind, Name: t.who.Name, Addr: t.who.Addr, Connection: t.conn,
 		Port: t.dest.port,
 		Via:  t.who.Via, Parent: t.who.Parent(), Entry: t.entry, Opened: t.opened, LastActive: time.Unix(0, t.last.Load()),
-		Up: t.up.Load(), Down: t.down.Load()}
+		Up: t.up.Load(), Down: t.down.Load(), Lanes: t.lanes}
 }
 
 // Serve pipes client to the server's port until either side ends, a

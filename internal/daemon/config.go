@@ -19,6 +19,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/stripe"
 )
 
 // DefaultConfigPath is used when --config and AIRLOCK_CONFIG are unset.
@@ -65,11 +66,27 @@ type API struct {
 }
 
 // Tunnels bounds tunnels. Zero fields take the defaults: 16 per
-// connection, 30m idle, 12h at most.
+// connection, 30m idle, 12h at most, 8 lanes.
 type Tunnels struct {
 	PerConnection int           `json:"per_connection,omitempty"`
 	IdleTimeout   spec.Duration `json:"idle_timeout,omitempty"`
 	MaxDuration   spec.Duration `json:"max_duration,omitempty"`
+	// Lanes is how many SSH channels, each on its own connection to the
+	// server, carry one port tunnel where the connection has a
+	// runner: one channel moves at most 2 MiB a round trip. 1 turns lanes
+	// off; at most 32.
+	Lanes int `json:"lanes,omitempty"`
+}
+
+// DefaultTunnelLanes is tunnels.lanes when unset.
+const DefaultTunnelLanes = 8
+
+// TunnelLanes is tunnels.lanes with its default.
+func (c *Config) TunnelLanes() int {
+	if c.Tunnels.Lanes == 0 {
+		return DefaultTunnelLanes
+	}
+	return c.Tunnels.Lanes
 }
 
 // Outputs bounds kept output. Zero fields take the defaults: kept 1h, at
@@ -188,6 +205,9 @@ func (c *Config) check() error {
 	}
 	if c.Tunnels.PerConnection < 0 {
 		p = append(p, "tunnels limits must not be negative")
+	}
+	if c.Tunnels.Lanes < 0 || c.Tunnels.Lanes > stripe.MaxLanes {
+		p = append(p, fmt.Sprintf("tunnels.lanes must be between 1 and %d (0 for the default, %d)", stripe.MaxLanes, DefaultTunnelLanes))
 	}
 	if o := c.Outputs; o.TTL > spec.Duration(24*time.Hour) {
 		p = append(p, "outputs.ttl must be between 0 (the default, 1h) and 24h")

@@ -48,6 +48,11 @@ type Config struct {
 	BreakerFor time.Duration
 	// MaxResponse bounds the runner's JSON response. Default 64 MiB.
 	MaxResponse int
+	// TunnelLanes is how many SSH channels, each on its own pooled
+	// connection, carry one port tunnel on a connection with a
+	// runner. One channel moves at most 2 MiB a round trip; lanes add up.
+	// 0 or 1: one channel, as on connections without a runner.
+	TunnelLanes int
 	Log         *slog.Logger
 }
 
@@ -71,6 +76,11 @@ type client struct {
 	inUse    int
 	// shell is runner mode none's setup, under mu.
 	shell shellState
+	// relay joins striped tunnels' lanes on the server; relayErr says why
+	// it could not start, so tunnels on this client use one channel.
+	relayMu  sync.Mutex
+	relay    *relayProc
+	relayErr error
 }
 
 type dialCall struct {
@@ -81,6 +91,7 @@ type dialCall struct {
 
 var (
 	_ transport.Transport = (*Transport)(nil)
+	_ transport.Lanes     = (*tunnelConn)(nil)
 )
 
 // New returns a Transport. Call Close to drop pooled connections.
@@ -504,6 +515,7 @@ func (t *Transport) Uninstall(ctx context.Context, conn store.Connection) error 
 		return err
 	}
 	defer t.release(cl)
+	t.stopRelay(conn.Name)
 	r, err := run(ctx, cl.c, cmdUninstall, nil, 4096)
 	if err != nil || r.exit != 0 {
 		return fmt.Errorf("%w: uninstall: %w", transport.ErrRunner, errOrExit(err, r))
@@ -519,6 +531,14 @@ func (t *Transport) Dial(ctx context.Context, conn store.Connection, to transpor
 	cl, err := t.acquireKey(ctx, conn, conn.Name+tunnelPool)
 	if err != nil {
 		return nil, err
+	}
+	if t.cfg.TunnelLanes > 1 && conn.RunnerMode != store.RunnerNone {
+		if c, ok, err := t.dialLanes(ctx, conn, cl, network, addr, what); ok {
+			if err != nil {
+				t.release(cl)
+			}
+			return c, err
+		}
 	}
 	c, err := cl.c.DialContext(ctx, network, addr)
 	if err != nil {
@@ -537,7 +557,12 @@ type tunnelConn struct {
 	net.Conn
 	once sync.Once
 	done func()
+	// lanes is how many channels carry it; 0 means one.
+	lanes int
 }
+
+// Lanes implements transport.Lanes.
+func (c *tunnelConn) Lanes() int { return max(c.lanes, 1) }
 
 func (c *tunnelConn) Close() error {
 	err := c.Conn.Close()

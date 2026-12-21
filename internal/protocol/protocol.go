@@ -26,6 +26,13 @@ const (
 // everything before it (what the account's shell startup files printed).
 const Mark = "airlock-out-7f3a9c1e"
 
+// RelayReady is what "airlock-runner relay" prints after Mark: where it
+// listens for a striped tunnel's lanes.
+type RelayReady struct {
+	V      int    `json:"v"`
+	Socket string `json:"socket"`
+}
+
 // Request is everything the runner needs for one call.
 type Request struct {
 	V         int    `json:"v"`

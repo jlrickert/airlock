@@ -31,6 +31,9 @@ type testServer struct {
 	// banner, if set, is printed on stdout and stderr before each command,
 	// as a login shell's startup files might.
 	banner string
+	// noStreamLocal refuses socket forwarding, as sshd with
+	// AllowStreamLocalForwarding no.
+	noStreamLocal bool
 }
 
 func newTestServer(t *testing.T, userKey ssh.PublicKey, password string) *testServer {
@@ -85,7 +88,16 @@ func (s *testServer) serve(nc net.Conn, cfg *ssh.ServerConfig) {
 	s.mu.Unlock()
 	go ssh.DiscardRequests(reqs)
 	for nch := range chans {
-		if nch.ChannelType() == "direct-tcpip" {
+		if nch.ChannelType() == "direct-streamlocal@openssh.com" {
+			s.mu.Lock()
+			no := s.noStreamLocal
+			s.mu.Unlock()
+			if no {
+				_ = nch.Reject(ssh.Prohibited, "streamlocal forwarding disabled")
+				continue
+			}
+		}
+		if nch.ChannelType() == "direct-tcpip" || nch.ChannelType() == "direct-streamlocal@openssh.com" {
 			go s.forward(nch)
 			continue
 		}
@@ -184,6 +196,18 @@ func (s *testServer) forward(nch ssh.NewChannel) {
 			return
 		}
 		addr = net.JoinHostPort(req.Host, strconv.Itoa(int(req.Port)))
+	} else {
+		// A unix socket, as OpenSSH forwards them.
+		var sl struct {
+			SocketPath string
+			Reserved0  string
+			Reserved1  uint32
+		}
+		if err := ssh.Unmarshal(nch.ExtraData(), &sl); err != nil {
+			_ = nch.Reject(ssh.ConnectionFailed, "bad request")
+			return
+		}
+		network, addr = "unix", sl.SocketPath
 	}
 	s.mu.Lock()
 	s.forwards = append(s.forwards, addr)

@@ -165,7 +165,7 @@ a new secret.
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
-| `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h); see [Tunnels](#tunnels). |
+| `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). |
 | `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
 
 Durations are Go durations such as `90s` or `1h30m`, or whole days such as
@@ -909,6 +909,22 @@ airlock tunnel open db-1 --port 5432 --listen 127.0.0.1:15432 &
 pg_dump -h 127.0.0.1 -p 15432 -Fd -j 4 -f app.dump app
 ```
 
+- **Lanes.** One SSH channel moves at most one flow-control window (2 MiB) per
+  round trip, about 25 MB/s at 80 ms, and one TCP connection is held back by
+  the server's send buffer as well. So airlockd stripes each tunnel over
+  several **lanes** (`tunnels.lanes`, default 8), each a channel on its own
+  pooled SSH connection, and `airlock-runner relay` on the server puts the
+  bytes back in order before they reach the port. The client sees
+  one ordinary connection. In the dev stack with 80 ms added
+  (`mise run bench:tunnel`), a binary `COPY` through one tunnel went from about
+  20 MB/s to about 100 MB/s each way.
+- Lanes need a runner on the connection (`kept` or `ephemeral`) and
+  `AllowStreamLocalForwarding` on the server (the OpenSSH default). Without
+  them, a tunnel uses one channel; the
+  lane count is in the `tunnel_open` audit record.
+- `pg_dump` and `pg_restore` make many small round trips of their own (catalog
+  queries, one connection per `-j` job), so over a long link they gain less
+  than a plain `COPY`. Parallel jobs (`-Fd -j 4`) still add up.
 - A reverse proxy in front of airlockd must pass HTTP/1.1 upgrades (in nginx:
   `proxy_http_version 1.1` with the `Upgrade` and `Connection` headers), and
   its own timeouts must be longer than `idle_timeout`.
@@ -962,6 +978,7 @@ connections start with under Settings (`airlock settings set --runner-mode`):
     inside `roots` needs the runner's kernel-enforced path checks;
   - the script reaches the interpreter through a pipe rather than a sealed
     in-memory file, so an interpreter that must seek in its script file won't work;
+  - tunnels use one SSH channel, with no [lanes](#tunnels);
   - stopping a timed-out script relies on the server's `timeout`, and the output
     limit is enforced by closing the session.
 
@@ -969,7 +986,15 @@ In every mode, whatever the account's shell startup files print (a
 banner, a terminal title) is dropped before airlock reads a command's
 output, so a chatty `.bashrc` does not get in the way.
 
-For a script the runner is one-shot in both of its modes. The commands airlockd runs over
+For a script the runner is one-shot in both of its modes. The one thing that
+stays running is a tunnel **relay** (`airlock-runner relay`), one per pooled
+SSH connection that carries striped tunnels: it listens on a socket in a
+private folder under `~/.airlock/relay-*`, accepts only lanes that present the
+secret airlockd gave it on stdin, reaches only the loopback port the
+tunnel was granted, and exits and removes its folder when that SSH connection
+closes (leftovers are swept by the next one). `airlock connection uninstall
+NAME` removes the runner and stops the relay, which ends striped tunnels open
+on it. The commands airlockd runs over
 SSH are fixed strings; the only variable part is a random hex nonce.
 
 ### Blocked connections
@@ -1139,8 +1164,9 @@ live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
 GUI sign-in and sign-out, CLI login and `mcp headers`, tunnels over HTTPS (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
 PostgreSQL `pg_dump`/`pg_restore` through tunnels, compared row for row,
+striped tunnels (lanes in the audit log, one lane without a runner),
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
-ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one, nothing
+ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up
 for a look afterwards. CI runs them on Docker and Podman.
 

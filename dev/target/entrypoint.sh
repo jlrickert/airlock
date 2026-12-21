@@ -42,6 +42,9 @@ runuser -u nobody -- python3 -m http.server 8080 --bind 127.0.0.1 --directory /s
   if [ "$(runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = 'app'")" != 1 ]; then
     runuser -u postgres -- psql -q -c "create role app login password 'airlock-dev-db'" -c "create database app owner app"
   fi
+  if [ "$(runuser -u postgres -- psql -tAc "select 1 from pg_database where datname = 'app_copy'")" != 1 ]; then
+    runuser -u postgres -- psql -q -c "create database app_copy owner app"
+  fi
   touch /run/postgres-ready
 ) &
 exec /usr/sbin/sshd -D -e
