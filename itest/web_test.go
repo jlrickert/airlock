@@ -121,6 +121,11 @@ echo "errors: $(airlock tool run tail_log --target web-1 --target web-2 -- --log
 airlock --json tool run disk_report --target web-1 | jq -r '"disk data " + (.data | type) + " untrusted " + (.untrusted_content | tostring)'
 airlock tool run tail_log --target web-1 -- --lines 3 2>&1; echo "missing param exit $?"
 airlock tool run uptime --target no-such 2>&1; echo "unknown target exit $?"
+echo "== role"
+airlock --help | awk '/^Available Commands:/,/^$/ {print $1}' | grep -qx connection && echo "LEAK: help lists connection"
+airlock --help | grep -q 'airlock tool run NAME --target T' && echo "help leads with the workflow"
+airlock connection list 2>&1; echo "owner command exit $?"
+airlock whoami
 `)
 	if strings.Contains(out, "LEAK") {
 		t.Fatalf("the agent shell holds more than its token:\n%s", out)
@@ -128,13 +133,17 @@ airlock tool run uptime --target no-such 2>&1; echo "unknown target exit $?"
 	for _, w := range []string{"cwd /work", "mcp url http://gateway:8443/mcp helper airlock mcp headers", "Authorization", "dev-agent", "(Claude Code)",
 		"statusline setting /usr/local/bin/airlock-dev-statusline", "airlock AGENT", "token dev-agent @ gateway:8443 · Test Model · /work",
 		"web-2-bare", "tool uptime", "tool read_file", "--lines", "uptime ran", "errors: 6 lines", "disk data object untrusted true",
-		"missing param exit 1", "unknown target exit 4"} {
+		"missing param exit 1", "unknown target exit 4",
+		"help leads with the workflow", "no permission: this needs the owner", "owner command exit 3", "saved agent token dev-agent at http://gateway:8443"} {
 		if !strings.Contains(out, w) {
 			t.Fatalf("missing %q in:\n%s", w, out)
 		}
 	}
 	if strings.Contains(out, "tool list_targets") || strings.Contains(out, "web-1.") {
 		t.Fatalf("the CLI shows more than MCP does:\n%s", out)
+	}
+	if help := cli(t, "--help"); !strings.Contains(help, "connection") || strings.Contains(help, "This machine uses saved token") {
+		t.Errorf("the owner's help changed:\n%s", help)
 	}
 	if audit := cli(t, "audit", "tail", "--tool", "disk_report", "--limit", "5", "--json"); !strings.Contains(audit, `"actor":"dev-agent"`) {
 		t.Errorf("the CLI's call is not audited under the agent's token:\n%.1500s", audit)

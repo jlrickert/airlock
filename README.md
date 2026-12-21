@@ -719,6 +719,17 @@ drift apart. Logged in as the owner, `tool run` works on one connection as
 before, `tool list` lists every script and built-in, and `target list` every
 connection.
 
+On a machine with a saved agent token and no owner session, the CLI shows
+only what that token can use. Owner commands (`script`, `connection`,
+`credential`, `token create`, …) are left out of `airlock --help` and of Tab
+completion, and the help starts with the four commands an agent needs. An AI
+reading the help so learns the workflow without spending tokens on commands
+it can never run. Run anyway, an owner command stops with exit code 3 and
+`no permission: this needs the owner`, before any request is sent. This is
+decided from local files only (`session.json`, `.airlock.json`, the default
+token), so it costs no request. It is a convenience, not a boundary: the
+gateway refuses an agent token on the owner API whatever the CLI shows.
+
 ### Per-project tokens with a headers helper
 
 Rather than pasting a token into Claude Code's config, save each agent token
