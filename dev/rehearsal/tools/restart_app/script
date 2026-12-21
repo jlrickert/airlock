@@ -1,0 +1,2 @@
+#!/bin/sh
+if [ "${1:-}" = --dry-run ] && [ "${AIRLOCK_DRY_RUN:-}" = 1 ]; then echo "would restart app"; else echo "restarted app"; fi

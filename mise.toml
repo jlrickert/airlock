@@ -63,6 +63,10 @@ raw = true
 description = "Tunnel throughput on the dev stack: a PostgreSQL dump and restore to web-1, as is and with added delay (BENCH_SIZE_MB, BENCH_DELAY)"
 run = "scripts/bench-tunnel.sh"
 
+[tasks.rehearse]
+description = "Real-server rehearsal: install from the release tarball by the README on systemd hosts, then run the acceptance (needs podman or docker)"
+run = "go test -tags rehearsal -count=1 -timeout 30m -v ./rehearsal/"
+
 [tasks."release:dry"]
 description = "Build the release archives and SHA256SUMS into ./dist, as the tag workflow does (version 0.0.0-dev)"
 run = "scripts/release.sh v0.0.0-dev"
