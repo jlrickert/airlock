@@ -125,7 +125,8 @@ func checkConnection(tx *bolt.Tx, c *Connection) error {
 	return nil
 }
 
-// checkLogin checks the user, port and runner mode of a connection.
+// checkLogin checks the user, port and runner mode of a connection, which
+// the defaults for new connections (settings.go) share.
 func checkLogin(user string, port int, runnerMode string) error {
 	if port < 1 || port > 65535 {
 		return invalid("port %d out of range", port)

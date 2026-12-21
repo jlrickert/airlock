@@ -1,0 +1,42 @@
+package store
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestSettings(t *testing.T) {
+	s := open(t)
+	fixture(t, s)
+	in := Settings{NewConnection: ConnectionDefaults{
+		RunnerMode: RunnerEphemeral, User: "deploy", Port: 2222, Credential: "web-key"}}
+	must[Settings](t)(s.SaveSettings(in))
+	if again := s.Settings(); again.NewConnection.Port != 2222 {
+		t.Fatalf("saved %+v", again)
+	}
+
+	for name, bad := range map[string]Settings{
+		"runner": {NewConnection: ConnectionDefaults{RunnerMode: "sometimes"}},
+		"user":   {NewConnection: ConnectionDefaults{User: "bad user"}},
+		"port":   {NewConnection: ConnectionDefaults{Port: 70000}},
+	} {
+		if _, err := s.SaveSettings(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := s.SaveSettings(Settings{NewConnection: ConnectionDefaults{Credential: "nope"}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown credential: %v", err)
+	}
+
+	// A create takes runner mode, user, port and credential.
+	c := Connection{Name: "web-9", Host: "web-9.example.com"}
+	s.ApplyDefaults(&c)
+	if c.RunnerMode != RunnerEphemeral || c.User != "deploy" || c.Port != 2222 || c.Credential != "web-key" {
+		t.Fatalf("applied %+v", c)
+	}
+	c = Connection{RunnerMode: RunnerNone, User: "root", Port: 22, Credential: "other"}
+	s.ApplyDefaults(&c)
+	if c.RunnerMode != RunnerNone || c.User != "root" || c.Port != 22 || c.Credential != "other" {
+		t.Fatalf("defaults replaced given values: %+v", c)
+	}
+}
