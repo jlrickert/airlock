@@ -261,8 +261,8 @@ func (a *Authority) permits(p *Principal, act Action) (store.Connection, error) 
 func offers(conn *store.Connection, act Action, was *store.Service) string {
 	switch {
 	case act.Reach:
-		if !conn.HasTunnels() {
-			return "connection has no tunnel ports or services"
+		if !conn.HasTunnels() && (!act.Shell || !conn.AllowShell) {
+			return "connection has no tunnel ports or services, and no shells"
 		}
 	case act.Shell:
 		if !conn.AllowShell {
@@ -290,6 +290,9 @@ func covers(tok *store.Token, conn *store.Connection, act Action) string {
 	case !tok.AllowsConnection(conn):
 		return "token does not reach this connection"
 	case act.Reach:
+		if act.Shell && tok.AllowsShell(conn) {
+			return ""
+		}
 		for name := range conn.Services {
 			if tok.AllowsService(conn, name) {
 				return ""

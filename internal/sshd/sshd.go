@@ -2,7 +2,9 @@
 // public key they registered (airlock sshkey create), as
 // the user named after a connection. They may open direct-tcpip channels to localhost
 // ports in that connection's tunnel_ports, which airlockd carries to
-// 127.0.0.1:PORT on the server through its own SSH login. There is no agent forwarding, X11 or remote
+// 127.0.0.1:PORT on the server through its own SSH login; and, when the
+// connection allows shells, sessions: a shell, a command or sftp, each
+// recorded (package shell). There is no agent forwarding, X11 or remote
 // forwarding.
 package sshd
 
@@ -27,6 +29,8 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/recording"
+	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -52,12 +56,15 @@ type Config struct {
 	// Live lists the logins and ends them.
 	Live    *live.Registry
 	Tunnels *tunnel.Service
+	// Shells opens sessions on connections that allow shells; nil refuses
+	// every session.
+	Shells  *shell.Service
 	HostKey ssh.Signer
 	// AllowedCIDRs limits client addresses; empty allows any.
 	AllowedCIDRs []netip.Prefix
 	Log          *slog.Logger
 	// Audit receives one ssh_login and one ssh_logout record for each
-	// login; tunnels audit themselves.
+	// login; tunnels audit themselves, and so do shells.
 	Audit *audit.Log
 	// Limit slows failed logins per address; nil makes one.
 	Limit *passwd.Limiter
@@ -119,7 +126,7 @@ type admitted struct {
 type admittedKey struct{}
 
 // checkKey accepts a registered key for a user that names a connection with something
-// the key may use: a tunnel port or a service. Every refusal
+// the key may use: a tunnel port or a service, or a shell. Every refusal
 // looks the same.
 func (s *Server) checkKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	ap, err := netip.ParseAddrPort(meta.RemoteAddr().String())
@@ -139,9 +146,9 @@ func (s *Server) checkKey(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permis
 	}
 	adm.rec = []any{"key", k.Name, "fingerprint", k.Fingerprint}
 	// The login stands while the connection has something for it.
-	adm.who, _, err = s.cfg.Access.Allow(adm.who, access.Action{Connection: meta.User(), Reach: true})
+	adm.who, _, err = s.cfg.Access.Allow(adm.who, access.Action{Connection: meta.User(), Reach: true, Shell: s.cfg.Shells != nil})
 	if err != nil {
-		return nil, errors.New("no such connection with tunnel ports for this key")
+		return nil, errors.New("no such connection with tunnel ports or shells for this key")
 	}
 	return &ssh.Permissions{ExtraData: map[any]any{admittedKey{}: &adm}}, nil
 }
@@ -404,7 +411,7 @@ func loopbackName(h string) bool {
 
 // channel serves one channel of a login: a forward to one of the
 // connection's services (named as the destination host) or loopback
-// tunnel ports. What an agent's key
+// tunnel ports, or a session where shells are served. What an agent's key
 // may open is what its token lists.
 func (s *Server) channel(ctx context.Context, connName string, nch ssh.NewChannel, who access.Principal) {
 	if err := who.Check(); err != nil {
@@ -412,9 +419,23 @@ func (s *Server) channel(ctx context.Context, connName string, nch ssh.NewChanne
 		_ = nch.Reject(ssh.Prohibited, "this key is no longer accepted")
 		return
 	}
+	if nch.ChannelType() == "session" && s.cfg.Shells != nil {
+		who, conn, err := s.cfg.Access.Allow(who, access.Action{Connection: connName, Shell: true})
+		if err != nil {
+			s.cfg.Shells.Refused(who, connName, recording.KindShell, err)
+			msg := connName + " does not allow shells; this endpoint only forwards its ports"
+			if errors.Is(err, access.ErrScope) {
+				msg = "this key may not open a shell on " + connName
+			}
+			_ = nch.Reject(ssh.Prohibited, msg)
+			return
+		}
+		s.session(ctx, conn, nch, who)
+		return
+	}
 	if nch.ChannelType() != "direct-tcpip" {
 		s.cfg.Tunnels.Refused(who, connName, tunnel.Request{}, errors.New(nch.ChannelType()+" channel refused"))
-		_ = nch.Reject(ssh.Prohibited, "this endpoint only forwards ports")
+		_ = nch.Reject(ssh.Prohibited, "this endpoint only forwards ports and, where allowed, runs shells")
 		return
 	}
 	var d directTCPIP

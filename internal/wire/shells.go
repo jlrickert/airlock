@@ -153,7 +153,7 @@ type ShellStatus struct {
 	Limits   LimitView   `json:"limits"`
 }
 
-// ShellInfo describes an open shell or command.
+// ShellInfo describes an open shell or command, or a file transfer.
 type ShellInfo struct {
 	ID string `json:"id"` // its recording ID
 	// Mode is the kind of session, as its recording names it.
@@ -164,7 +164,7 @@ type ShellInfo struct {
 	Addr       string `json:"addr,omitempty"`
 	Via        string `json:"via,omitempty"`
 	Connection string `json:"connection"`
-	// Parent is the owner's grant it belongs to.
+	// Parent is the owner's grant it belongs to, or the SSH login.
 	Parent     string    `json:"parent,omitempty"`
 	Opened     time.Time `json:"opened"`
 	LastActive time.Time `json:"last_active"`

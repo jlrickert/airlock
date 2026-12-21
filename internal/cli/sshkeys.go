@@ -41,8 +41,9 @@ func sshkeyCmd(a *App) *cobra.Command {
 		Use:   "create NAME",
 		Short: "Register a public key (one line of a .pub file)",
 		Long: "Registers a public key for the SSH endpoint. Without --token it is your own key: it logs in as any " +
-			"connection's name, forwards that connection's tunnel ports. Never register a key an agent can read that way. For an agent's key give --token: the key " +
-			"is then held to that agent token's scope (its connections, tunnel ports, addresses and " +
+			"connection's name, forwards that connection's tunnel ports and, where the connection allows shells, " +
+			"opens one. Never register a key an agent can read that way. For an agent's key give --token: the key " +
+			"is then held to that agent token's scope (its connections, tunnel ports, shell switch, addresses and " +
 			"expiry) and is removed when the token is revoked.",
 		Args: nameArg(resourceNameRe, "ssh key"),
 		RunE: func(cmd *cobra.Command, args []string) error {

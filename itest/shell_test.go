@@ -20,7 +20,8 @@ func recordings(t *testing.T, args ...string) []map[string]any {
 }
 
 // testShells opens shells on web-1 (the one fixture connection that allows
-// them) every way airlock offers: airlock shell over HTTPS as the owner and as
+// them) every way airlock offers: OpenSSH against the SSH endpoint (a
+// terminal, a command, scp), airlock shell over HTTPS as the owner and as
 // an agent. It checks exit codes come back,
 // that both switches are needed, and that every session left a transcript.
 //
@@ -32,7 +33,24 @@ func testShells(t *testing.T) {
 	defer cli(t, "token", "revoke", "itest-shell")
 
 	script := `set -eu
+ssh-keygen -q -t ed25519 -N '' -C itest-sh -f /tmp/k
+airlock sshkey create itest-sh --file /tmp/k.pub >/dev/null
+ssh-keyscan -p 2222 -t ed25519 gateway 2>/dev/null > /tmp/kh
+o="-o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 -i /tmp/k"
+
+echo "== ssh command"
 set +e
+ssh -p 2222 $o web-1@gateway 'echo exec-$(id -un); echo exec-err >&2; exit 3' 2>&1; echo "ssh command exit $?"
+
+echo "== ssh terminal"
+printf 'unset HISTFILE\necho tty-$((40+2))\ntty\nexit 5\n' | ssh -tt -p 2222 $o web-1@gateway; echo "ssh terminal exit $?"
+
+echo "== scp"
+head -c 300000 /dev/urandom > /tmp/up.bin
+scp -q -P 2222 $o /tmp/up.bin web-1@gateway:/tmp/itest-up.bin; echo "scp up exit $?"
+scp -q -P 2222 $o web-1@gateway:/tmp/itest-up.bin /tmp/down.bin; echo "scp down exit $?"
+cmp /tmp/up.bin /tmp/down.bin && echo "scp round trip ok"
+ssh -p 2222 $o web-1@gateway 'rm /tmp/itest-up.bin'
 
 echo "== airlock shell as the owner"
 airlock shell web-1 -- 'echo cli-$(id -un); echo cli-err >&2; exit 7' 2>/tmp/cli.err; echo "airlock shell exit $?"
@@ -45,18 +63,41 @@ printf '%s\n' "$SHELLTOK" | airlock token save sh --server http://gateway:8443 -
 airlock token save nosh --server http://gateway:8443 --token-stdin < /dev-state/agent.token
 airlock shell web-1 --token-name sh -- 'echo agent-cli-$(id -un); exit 9'; echo "agent shell exit $?"
 
+echo "== ssh keys held to agent tokens"
+ssh-keygen -q -t ed25519 -N '' -C agent-sh -f /tmp/ak
+ssh-keygen -q -t ed25519 -N '' -C agent-nosh -f /tmp/nk
+airlock sshkey create itest-agent-sh --file /tmp/ak.pub --token itest-shell >/dev/null
+airlock sshkey create itest-agent-nosh --file /tmp/nk.pub --token dev-agent >/dev/null
+ao="-o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10"
+ssh -p 2222 $ao -i /tmp/ak web-1@gateway 'echo agent-key-$(id -un)'; echo "agent key exit $?"
+# dev-agent has tunnel ports on web-1 but no shell: it forwards, and gets no command.
+printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | ssh -p 2222 $ao -i /tmp/nk -W localhost:8080 web-1@gateway | grep 'hello from web-1'
+if ssh -p 2222 $ao -i /tmp/nk web-1@gateway true 2>&1; then echo "REFUSAL FAILED: key of a token without shell"; fi
+# itest-shell lists no tunnel ports: it gets a shell, and forwards nothing.
+if printf '' | ssh -p 2222 $ao -i /tmp/ak -W localhost:8080 web-1@gateway 2>&1; then echo "REFUSAL FAILED: port outside the key's token"; fi
+if ssh -p 2222 $ao -i /tmp/ak web-2@gateway true 2>&1; then echo "REFUSAL FAILED: agent key on web-2"; fi
+airlock sshkey delete itest-agent-nosh >/dev/null
+
 echo "== refusals"
 if airlock shell web-2 -- true 2>&1; then echo "REFUSAL FAILED: owner shell on web-2"; fi
 if airlock shell web-2 --token-name sh -- true 2>&1; then echo "REFUSAL FAILED: agent shell on web-2"; fi
 if airlock shell web-1 --token-name nosh -- true 2>&1; then echo "REFUSAL FAILED: token without shell"; fi
+if ssh -p 2222 $o web-2@gateway true 2>&1; then echo "REFUSAL FAILED: ssh to web-2"; fi
+if ssh -p 2222 $o -A web-1@gateway 'test -n "${SSH_AUTH_SOCK:-}"' 2>&1; then echo "REFUSAL FAILED: agent forwarding"; fi
+if ssh -p 2222 $o -s web-1@gateway netconf 2>&1; then echo "REFUSAL FAILED: other subsystem"; fi
 airlock token forget sh; airlock token forget nosh
+airlock sshkey delete itest-sh >/dev/null
 echo done
 `
 	out := compose(t, "run", "--rm", "-T", "-e", "SHELLTOK="+shellTok, "client", "sh", "-c", script)
 	for _, w := range []string{
+		"exec-deploy", "exec-err", "ssh command exit 3",
+		"tty-42", "/dev/pts/", "ssh terminal exit 5",
+		"scp up exit 0", "scp down exit 0", "scp round trip ok",
 		"cli-deploy", "airlock shell exit 7", "stderr kept apart: 1", "piped-in",
 		"htty-55", "airlock shell -t exit 6",
 		"agent-cli-deploy", "agent shell exit 9",
+		"agent-key-deploy", "agent key exit 0", "hello from web-1",
 		"web-2 does not allow shells", "done",
 	} {
 		if !strings.Contains(out, w) {
@@ -65,6 +106,13 @@ echo done
 	}
 	if strings.Contains(out, "REFUSAL FAILED") {
 		t.Fatalf("a refusal failed:\n%s", out)
+	}
+
+	// Revoking the token (deferred above) takes its key with it; until
+	// then the key is listed under the token, and its command was
+	// recorded under the token's name.
+	if keys := cli(t, "sshkey", "list"); !strings.Contains(keys, "token itest-shell") {
+		t.Errorf("sshkey list:\n%s", keys)
 	}
 
 	// Every session left a transcript, 0600 in a 0700 tree.
@@ -80,12 +128,21 @@ echo done
 		return ""
 	}
 	for _, w := range []struct{ kind, who, command, output string }{
+		{"exec", "sshkey:itest-sh", "exec-$(id -un)", "exec-deploy"},
+		{"shell", "sshkey:itest-sh", "", "tty-42"},
 		{"exec", "agent:itest-shell", "agent-cli-", "agent-cli-deploy"},
+		{"exec", "agent:itest-shell", "agent-key-", "agent-key-deploy"},
 	} {
 		if id := find(w.kind, w.who, w.command); id != "" {
 			if got := cli(t, "recording", "show", id); !strings.Contains(got, w.output) {
 				t.Errorf("recording %s (%s by %s) lacks %q:\n%s", id, w.kind, w.who, w.output, got)
 			}
+		}
+	}
+	// A file transfer is listed, without its contents.
+	if id := find("subsystem", "sshkey:itest-sh", "sftp"); id != "" {
+		if raw := cli(t, "recording", "show", id, "--raw"); len(raw) > 4096 {
+			t.Errorf("sftp recording holds %d bytes; it should keep counts only", len(raw))
 		}
 	}
 	modes := compose(t, "exec", "-T", "gateway", "sh", "-c",

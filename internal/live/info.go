@@ -60,6 +60,8 @@ func (r *Registry) Logins() []wire.LoginInfo {
 		case l == nil || s.id == "":
 		case s.class == Tunnel:
 			l.Tunnels++
+		case s.class == Shell:
+			l.Shells++
 		}
 	}
 	return out

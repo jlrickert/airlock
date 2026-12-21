@@ -31,7 +31,7 @@ func TestSessions(t *testing.T) {
 	eventually(t, func() bool { return len(e.live.Logins()) == 1 })
 	s := e.live.Logins()[0]
 	if !strings.HasPrefix(s.ID, "ssh_") || s.Kind != access.KindSSHKey || s.Name != "laptop" || s.Connection != "web-1" ||
-		s.Addr != "127.0.0.1" || !strings.HasPrefix(s.Client, "Go") || s.Since.IsZero() {
+		s.Addr != "127.0.0.1" || !strings.HasPrefix(s.Client, "Go") || s.Since.IsZero() || s.Shells != 0 {
 		t.Fatalf("session = %+v", s)
 	}
 	if len(e.live.Tunnels()) != 0 {

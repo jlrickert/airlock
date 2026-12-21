@@ -192,7 +192,7 @@ a new secret.
 | `log_level` | `debug`, `info`, `warn` or `error`. |
 | `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
-| `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels; see [SSH endpoint](#ssh-endpoint). Off without it. |
+| `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels, and shells where allowed; see [SSH endpoint](#ssh-endpoint). Off without it. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
@@ -1035,7 +1035,7 @@ refreshed every few seconds, with the counts on the tabs:
 - **SSH endpoint:** its address and host key, and every login, idle ones too
   (Navicat between queries, an idle `ssh -L`): who, from where, the client
   program (`OpenSSH_9.9`, `libssh2_1.11`), the connection, and how many
-  direct and forwarded tunnels it has open.
+  direct and forwarded tunnels it has open, and how many shells.
 - **About:** what the words mean.
 
 On Direct and Forwarded, tunnels are grouped by the login or command that
@@ -1174,7 +1174,8 @@ For people and tools that speak SSH, such as Navicat, DBeaver, siphon or plain
 `ssh`, airlockd can run an SSH server on its own listener. It is **one
 address for every connection**: the SSH user picks the connection, and the
 destination must be one of its tunnel ports on `localhost` or one of its
-services by name. It forwards ports:
+services by name. It forwards ports, and on connections that allow them it
+gives [shells](#shells):
 
 ```json
 "ssh_endpoint": {"listen": "0.0.0.0:2222", "allowed_cidrs": ["192.0.2.0/24"]}
@@ -1222,9 +1223,9 @@ In Navicat, set the SSH tab to `airlock.example.com`, port 2222, user `db-1` and
 your key, and the General tab to `localhost:5432` with the database's own login.
 
 A connection with no tunnel ports and no services cannot be logged in to
-at all. There is
+at all, unless it has `allow_shell`. Without `allow_shell` there is no shell, command or sftp. There is
 never agent forwarding, X11, remote
-forwarding (`-R`) or a subsystem; other destinations and ports are refused. Five failed logins
+forwarding (`-R`) or a subsystem other than sftp; other destinations and ports are refused. Five failed logins
 from one address (one /64 for IPv6) lock it out for ten minutes. Logins and tunnels are audited
 like HTTPS tunnels, under the key's name. Removing a key ends its sessions and
 open tunnels within 15 seconds. Any open tunnel also ends when what allowed it goes:
@@ -1241,9 +1242,10 @@ airlock sshkey create claude-vm --file claude-vm.pub --token claude-ops
 ```
 
 That key acts as the token and is held to its scope: only the token's
-connections, only the tunnel ports and services the token lists, only from the token's
+connections, only the tunnel ports and services the token lists, a shell only if the token
+has `shell` (and the connection `allow_shell`), only from the token's
 `--cidr` addresses and until it expires. Its logins and tunnels are audited
-under the token's name. Narrowing the token ends what it no
+under the token's name, and so are its recordings. Narrowing the token ends what it no
 longer allows within seconds; `airlock token revoke` removes its keys with
 it. So an agent has the same permissions whether you hand it a key or the
 CLI with a token: the token decides.
@@ -1258,7 +1260,7 @@ Turn it on per connection:
 airlock connection update web-1 --allow-shell        # --allow-shell=false turns it off
 ```
 
-From then on you can open a shell on `web-1`. Each shell logs in with the
+From then on you can open a shell on `web-1` in two ways. Each shell logs in with the
 connection's credential, pinned host key and block state, exactly like tools,
 and `authorized_keys` on the server is untouched.
 
@@ -1276,11 +1278,24 @@ A command's words are joined with spaces and run by the account's shell, as
 `ssh` does, so quote pipes and redirections that should happen on the server.
 stdout and stderr stay apart; `-t` forces a terminal, `-T` none.
 
+**Over SSH, with any client.** Through the [SSH endpoint](#ssh-endpoint),
+with a registered key. The user is the connection:
+
+```sh
+ssh -p 2222 web-1@airlock.example.com
+ssh -p 2222 web-1@airlock.example.com uptime
+scp -P 2222 ./nginx.conf web-1@airlock.example.com:/tmp/
+sftp -P 2222 web-1@airlock.example.com
+```
+
+A `Host` entry in `~/.ssh/config` with `Port 2222` and `User web-1` shortens
+that to `ssh web-1`.
+
 Limits come from the `shells` config section: four open sessions per connection
 (yours and agents', however opened), 30 minutes idle, 12 hours at most.
 A
 session also ends within seconds when what allowed it goes: `allow_shell` is
-turned off, or
+turned off, the SSH key is removed, or
 the token loses its `shell` switch or the connection.
 
 ### Shells for an agent
@@ -1294,14 +1309,15 @@ airlock token update claude-ops --shell=false        # take it away again
 
 With `shell`, on the token's connections that have `allow_shell`, the agent
 gets shells there: `airlock shell web-1 --token-name NAME` opens one with an
-agent's [saved token](#per-project-tokens-with-a-headers-helper).
+agent's [saved token](#per-project-tokens-with-a-headers-helper). So does plain
+`ssh` with a key [bound to the token](#ssh-endpoint).
 
 Read the [security model](#security-model) before turning this on: on those
 connections the agent is no longer held to your scripts.
 
 ### Recordings
 
-Every shell and command is recorded, yours and an
+Every shell and command is recorded (file transfers too), yours and an
 agent's alike, as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/)
 file under `recordings.dir/YYYY/MM/DD/` (mode 0600; `state_dir/recordings` by default). Recording is not
 optional: if the file cannot be created no session starts, and if a write
@@ -1312,6 +1328,7 @@ fails or the file passes `recordings.max_size` the session ends.
   terminal did not echo it. Treat recordings like the credentials they may
   hold.
 - A command records the command line, then stdout and stderr.
+- `scp` and `sftp` record who, when and how many bytes, not file contents.
 
 ```sh
 airlock recording list --connection web-1 --since 24h
@@ -1388,7 +1405,7 @@ the same keys:
 | --- | --- |
 | `actor`, `actor_kind` | Who did it (a token name, an SSH key, or `owner`) and what they are. |
 | `via`, `addr` | How they came in (`mcp`, `api`, `web`, `ssh`, `admin`) and from where. |
-| `login` | The SSH login it happened in, for a tunnel. |
+| `login` | The SSH login it happened in, for a tunnel or a shell opened over SSH. |
 | `target` | The connection it happened on. |
 | `subject` | What was acted on when that is not the connection: a script, token, secret, switch. |
 | `tool` | The tool called. |
@@ -1483,7 +1500,7 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 |---|---|---|
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
 | web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
-| SSH endpoint | `127.0.0.1:2222` | tunnels; the seed registers `.dev/keys/id_ed25519` as key `dev` |
+| SSH endpoint | `127.0.0.1:2222` | tunnels, and shells on web-1; the seed registers `.dev/keys/id_ed25519` as key `dev` |
 | web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). |
 
 Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
@@ -1527,7 +1544,7 @@ Code, so the first `mise run stack` and `mise run itest` need the network.
 Fixtures use the CLI's own import formats (`dev/fixtures/credentials.json`,
 `connections.json`, `tools/<name>/{tool.json,script}`), so editing them is
 also a way to try those formats. In `mise run shell:admin`, try
-`airlock shell web-1`
+`airlock shell web-1`, `ssh -i /dev-state/keys/id_ed25519 -p 2222 web-1@gateway`
 and `airlock recording list`.
 
 ### Integration tests
@@ -1546,7 +1563,8 @@ GUI sign-in and sign-out, CLI login and `mcp headers`, tunnels over HTTPS and th
 endpoint (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
 PostgreSQL `pg_dump`/`pg_restore` through tunnels, over HTTPS and through the SSH endpoint, compared row for row,
 striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
-shells (`airlock shell` as the owner and as an agent, a transcript for each),
+shells (OpenSSH with a terminal, a command and `scp` through the SSH endpoint,
+`airlock shell` as the owner and as an agent, a transcript for each),
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

@@ -55,7 +55,8 @@ type Action struct {
 	Service    string
 	Shell      bool
 	// Reach asks only to log in to the connection, which needs something
-	// on offer there: a port or a service.
+	// on offer there: a port or a service, or a shell when Shell is set
+	// too.
 	Reach bool
 }
 

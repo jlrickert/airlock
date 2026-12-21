@@ -33,7 +33,7 @@ type testServer struct {
 	// as a login shell's startup files might.
 	banner string
 	// requests records session requests other than exec (pty-req TERM
-	// WxH, window-change WxH, env K=V, shell).
+	// WxH, window-change WxH, env K=V, shell, subsystem NAME).
 	requests []string
 	// noStreamLocal refuses socket forwarding, as sshd with
 	// AllowStreamLocalForwarding no.
@@ -155,7 +155,7 @@ func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			_ = ssh.Unmarshal(req.Payload, &p)
 			s.note("env " + p.Name + "=" + p.Value)
 			_ = req.Reply(true, nil)
-		case "exec", "shell":
+		case "exec", "shell", "subsystem":
 			if cmd != nil || (req.Type != "shell" && len(req.Payload) < 4) {
 				_ = req.Reply(false, nil)
 				continue
@@ -164,6 +164,16 @@ func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			switch req.Type {
 			case "exec":
 				line = string(req.Payload[4:])
+			case "subsystem":
+				// The test server's one subsystem, "echo", copies its
+				// input back and exits 3; any other is refused.
+				name := string(req.Payload[4:])
+				s.note("subsystem " + name)
+				if name != "echo" {
+					_ = req.Reply(false, nil)
+					continue
+				}
+				line = "cat; exit 3"
 			default:
 				s.note("shell")
 			}

@@ -16,11 +16,11 @@
 {{- end}}
 {{- else if eq $d.Tab "ssh"}}
 {{- template "section" (section "ssh-endpoint" "SSH endpoint" "security-endpoint" . wide
-  (help "About the SSH endpoint" "airlock's own SSH server, for `ssh -L` tunnels with plain SSH clients. The user is a connection's name. Tunnels and shells through the `airlock` CLI do not use it and are not affected by these switches. The address and allowed networks are set in `airlockd.json` (`ssh_endpoint`).")
+  (help "About the SSH endpoint" "airlock's own SSH server, for `ssh -L` tunnels with plain SSH clients, and shells where a connection allows them. The user is a connection's name. Tunnels and shells through the `airlock` CLI do not use it and are not affected by these switches. The address and allowed networks are set in `airlockd.json` (`ssh_endpoint`).")
   (optIf (not $d.SSHEndpoint) (badge "" "not configured")) (optIf (and $d.SSHEndpoint (not $d.SSHEndpoint.Off)) (badge "ok" "on")) (optIf (and $d.SSHEndpoint $d.SSHEndpoint.Off) (badge "" "off")))}}
 {{- if or $d.SSHEndpoint $d.SSHKeys}}
 {{- template "section" (section "ssh-keys" "SSH keys" "security-keys" . wide (count (len $d.SSHKeys))
-  (help "Keys that may log in to the SSH endpoint: the user is a connection's name. Only `localhost` ports in its tunnel ports can be forwarded."))}}
+  (help "Keys that may log in to the SSH endpoint: the user is a connection's name. Only `localhost` ports in its tunnel ports can be forwarded, and there is a shell only where the connection allows shells."))}}
 {{- end}}
 {{- else if eq $d.Tab "cli"}}
 {{- template "section" (section "cli-approval" "CLI changes" "security-cli" .
@@ -146,7 +146,7 @@
   {{- template "field" (field "name" "Name" (id "ssh-key-name") (maxlength 63) (capitalize "none") (autocomplete "off") required (hint "Lower-case letters, digits, - and _, such as laptop."))}}
   {{- template "field" (field "public_key" "Public key" (id "ssh-key-public") (rows 3) required (hint "One line from your .pub file, such as ssh-ed25519 AAAA… you@laptop. Adding a key needs a recent sign-in."))}}
   {{- template "field" (selectbox "token" "Acts as" $d.TokenOptions (id "ssh-key-token") (blank "You: everything the endpoint serves")
-    (help "About acting as a token" "A key that acts as an agent token is held to that token's connections and tunnel ports, and goes when the token is revoked.")
+    (help "About acting as a token" "A key that acts as an agent token is held to that token's connections and tunnel ports, and goes when the token is revoked. Its shell switch holds too.")
     (hint "A key an AI agent can read must act as an agent token."))}}
   <p class="actions"><button type="submit" class="button">Add key</button></p>
 </form>

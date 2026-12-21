@@ -57,6 +57,7 @@ Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell
   ssh -i /dev-state/keys/id_ed25519 -p 2222 -W dump_app:1 web-1@gateway > app.dump
   airlock shell web-1                          # a recorded shell (web-1 has allow_shell)
   airlock shell web-1 -- uname -a
+  ssh -i /dev-state/keys/id_ed25519 -p 2222 web-1@gateway
   airlock recording list
 
 Every script is a tool on every connection; a token picks which it may call.
