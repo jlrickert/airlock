@@ -1,0 +1,38 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- $n := $d.New}}
+{{- template "pagehead" (pagehead . "Scripts" (help "Each script is one tool for agents, offered on every connection; built-ins where a connection has roots. A token picks which tools its agent may call, by name or by tag.") (actions "scripts-actions" nil))}}
+{{- template "filterbar" $d.Bar}}
+<div id="results">
+{{- template "filterstate" $d.Bar}}
+{{- template "section" (section "scripts" (or (and $d.Filtered "Matching tools") "All tools") "script-list" $d live (count $d.Count)
+  (help "About tags and built-ins" "Tags in the list are the owner's. airlock also tags every tool `script` or `builtin`, with its type, and with `writes` if it writes; filters and tokens can use those too. Built-ins are read-only file tools, offered on every connection that has roots and a runner; their tags are `builtin` and `files`."))}}
+</div>
+{{- template "confirm" (confirm "" "new-script" "New script" "/scripts/new" "Open the editor" get (open $n.Open) (body "new-script" $d))}}
+{{end}}
+
+{{define "scripts-actions"}}<button type="button" class="button" commandfor="new-script" command="show-modal">New script</button>{{end}}
+
+{{define "script-list"}}
+{{- template "table" (table "script-row" .Rows (cols "Tool" "Type" "Tags" "Description" "Version:num" "Updated"))}}
+{{- if not .Rows}}{{if .Filtered}}{{template "nomatch" .Bar}}{{else}}{{template "empty" "No tools yet."}}{{end}}{{end}}
+{{end}}
+
+{{define "script-row"}}
+<tr>
+  {{- template "tool-name" .}}
+  <td data-label="Type">{{.Type}}</td>
+  <td data-label="Tags">{{template "chiplinks" .Chips}}</td>
+  <td data-label="Description">{{.Description}}</td>
+  <td data-label="Version" class="num">{{if .Builtin}}—{{else}}{{.Current}}{{if ne .Current .Latest}} <small>of {{.Latest}}</small>{{end}}{{end}}</td>
+  <td data-label="Updated">{{if .Builtin}}—{{else}}{{when .Updated}}{{end}}</td>
+</tr>
+{{- end}}
+
+{{define "new-script"}}
+{{- $n := .New}}
+{{- template "field" (field "name" "Name" (id "new-name") (value $n.Name) (pattern "[a-z][a-z0-9_]{1,63}") (maxlength 64) (capitalize "none") (autocomplete "off") required autofocus (error $n.Error) (hint "The tool's name for agents: lowercase letters, digits and underscores, starting with a letter. It cannot be changed later."))}}
+{{- template "field" (selectbox "type" "Type" (optionsOf .Types) (id "new-type") (selected $n.Type))}}
+{{- template "tagfield" (tagfield $n.TagPick "Tags (optional)" "Separate new tags with spaces or commas, such as db. Tokens can allow or refuse tools by tag.")}}
+<p class="hint">This opens the editor. Nothing is saved, or offered to agents, until you save there.</p>
+{{end}}

@@ -292,7 +292,7 @@ func TestVaultSealedAndUnlock(t *testing.T) {
 	e.do("POST", "/credentials", wire.CredentialCreate{Name: "db", Kind: store.CredentialPassword, User: "u", Password: "p"}, http.StatusCreated, nil)
 }
 
-// Wrong vault secrets are limited: each one costs a slow
+// Wrong vault secrets are limited, as in the GUI: each one costs a slow
 // key derivation.
 func TestVaultUnlockLimited(t *testing.T) {
 	e := setup(t)

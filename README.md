@@ -220,6 +220,23 @@ Security is split into tabs, each with its own address: Sign-in
 (`/security`) and
 Sessions (`/security/sessions`).
 
+The other pages do what the CLI does:
+
+- **Scripts**: every tool in one list, built-ins included, filtered as you
+  type: search (name, description and tags), tag (picked from the tags in
+  use, airlock's own included), type, kind (script, built-in) and
+  "writes". A tag on a row is a link to everything else with it, and the
+  filters live in the address (`/scripts?tag=db`). **New script** opens a
+  dialog for the name, type, tags (the tags in use to tick, and a field for
+  new ones), then the editor; nothing is saved until you
+  press Save in it. Each script has four tabs: Overview (description, facts,
+  tags, parameters), Source (definition and body), History (versions, diffs,
+  make live) and Access (the tokens that may call it, and why: all, by name
+  or by tag). An old version keeps `?version=N` across the tabs.
+  Tags are edited with **Edit tags** on the Overview, or as chips in the
+  editor (the definition's JSON leaves them out); either way a save makes a
+  new version.
+
 **Settings** holds what the GUI and new connections start from, saved on the
 gateway so every browser looks the same. Each has its own tab:
 - **Appearance**: the theme (airlock; Kanagawa, which is Lotus when light and
@@ -466,7 +483,7 @@ script whose output should not be held.
 Connections and tools carry plain tags (`web`, `db`, `prod`): set them with
 `--tag` on `connection create` and `script create`, and change them with
 `--add-tag` / `--remove-tag` on update. `airlock tag list` shows every tag in
-use and what carries it.
+use and what carries it; the GUI offers them wherever a tag is picked.
 Besides the tags you set, airlock tags every tool `script` or `builtin`, with
 its type (`shell`, `python`, …), and `writes` if it writes.
 
@@ -498,7 +515,8 @@ airlock script list --tag db --type shell
 
 A change to a tag, or to a token's scope, reaches open agent sessions at once
 (`tools/list_changed`). Agents see a tool's tags in its `_meta["airlock/tags"]`,
-and only for tools they may call.
+and only for tools they may call. On the GUI, a script's Access tab lists the
+tokens that may call it.
 
 ## Tokens and connecting an agent
 

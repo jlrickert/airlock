@@ -1,0 +1,14 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . (print "Changes from version " $d.From " to " $d.To) (crumbs (crumb "/scripts" "Scripts") (crumbcode (print "/scripts/" $d.Name) $d.Name)))}}
+{{- template "section" (section "pick" "Versions" "diff-pick" $d)}}
+{{- template "diffs" $d.Sections}}
+{{end}}
+
+{{define "diff-pick"}}
+<form method="get" action="/scripts/{{.Name}}/diff" class="row">
+  {{- template "field" (selectbox "from" "From" .VersionOptions (id "diff-from") (selected (print .From)))}}
+  {{- template "field" (selectbox "to" "To" .VersionOptions (id "diff-to") (selected (print .To)))}}
+  <p class="actions"><button type="submit" class="button quiet">Compare</button></p>
+</form>
+{{end}}

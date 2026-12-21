@@ -82,3 +82,53 @@ func testWebSignIn(t *testing.T) {
 		t.Fatalf("overview after sign-out: %d", resp.StatusCode)
 	}
 }
+
+// webClient is a signed-in GUI session over plain HTTP.
+type webClient struct {
+	t      *testing.T
+	client *http.Client
+	cookie *http.Cookie
+}
+
+func signInWeb(t *testing.T) *webClient {
+	t.Helper()
+	pw, err := os.ReadFile(filepath.Join(stateDir, "owner.password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &webClient{t: t, client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	req, _ := http.NewRequest("POST", webURL+"/login", strings.NewReader(url.Values{"password": {strings.TrimSpace(string(pw))}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", webOrigin)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || len(resp.Cookies()) == 0 {
+		t.Fatalf("sign-in: %d", resp.StatusCode)
+	}
+	c.cookie = resp.Cookies()[0]
+	return c
+}
+
+func (c *webClient) send(method, path string, form url.Values) (int, string) {
+	c.t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, _ := http.NewRequest(method, webURL+path, body)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", webOrigin)
+	}
+	req.AddCookie(c.cookie)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}

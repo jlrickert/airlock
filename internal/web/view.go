@@ -9,8 +9,11 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/jlrickert/airlock/internal/store"
 )
 
 //go:embed templates
@@ -52,6 +55,7 @@ type view struct {
 // nav is the rail. Later pages add their entries here.
 var nav = []navItem{
 	{Title: "Overview", URL: "/"},
+	{Title: "Scripts", URL: "/scripts"},
 	{Title: "Security", URL: "/security"},
 	{Title: "Settings", URL: "/settings"},
 }
@@ -74,8 +78,12 @@ func (s *Server) newView(r *http.Request, title, path string) view {
 
 var funcs = template.FuncMap{
 	// list makes a list of strings to range over in a template.
-	"list":     func(items ...string) []string { return items },
-	"join":     strings.Join,
+	"list": func(items ...string) []string { return items },
+	"dec":  func(n int) int { return n - 1 },
+	// has reports whether a list holds a string.
+	"has": func(list []string, s string) bool { return slices.Contains(list, s) },
+	// chomp drops a line's newline, for a cell that shows one line.
+	"chomp":    func(s string) string { return strings.TrimSuffix(s, "\n") },
 	"codeText": codeText,
 	"when": func(t time.Time) string {
 		if t.IsZero() {
@@ -113,6 +121,26 @@ func parsePages() (map[string]*template.Template, error) {
 		pages[name] = t
 	}
 	return pages, nil
+}
+
+// renderFragment writes one template of a page, for htmx to swap in.
+func (s *Server) renderFragment(w http.ResponseWriter, page, name string, data any, code int) {
+	t, ok := s.pages[page]
+	if !ok {
+		s.cfg.Log.Error("web: no such page", "page", page)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
+		s.cfg.Log.Error("web: render failed", "page", page, "template", name, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
 }
 
 // show writes the page called name, titled title, under the rail entry
@@ -155,6 +183,16 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	v := s.newView(r, "Something went wrong", "")
 	v.Error = "Something went wrong. The gateway's log has the details."
 	s.render(w, "error", v, http.StatusInternalServerError)
+}
+
+// storeError answers a failed store call: a missing thing is the 404 page,
+// anything else the error page.
+func (s *Server) storeError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	s.fail(w, r, err)
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {

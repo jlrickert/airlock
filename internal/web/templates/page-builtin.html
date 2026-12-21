@@ -1,0 +1,13 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . $d.Tool.Name mono (crumbs (crumb "/scripts?kind=builtin" "Built-ins")))}}
+{{- template "section" (section "about" "About" "builtin-about" $d.Tool (badge "ok" "read-only"))}}
+{{- template "section" (section "params" "Parameters" "params" $d.Params (count (len $d.Params)))}}
+{{end}}
+
+{{define "builtin-about"}}
+<p>{{.Description}}</p>
+<dl class="facts">
+  <dt>Output</dt><dd>{{with .Output}}{{or .Format "text"}}{{if .Description}}: {{.Description}}{{end}}{{else}}text{{end}}</dd>
+</dl>
+{{end}}

@@ -3,14 +3,18 @@
 {{/* csrf: the session's CSRF token, as every form that posts sends it. */}}
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 
-{{/* field: a Field. An input (field NAME LABEL opts…) or a set of radios (radios NAME LEGEND CHOICES opts…), or one
+{{/* field: a Field. An input (field NAME LABEL opts…), a select (selectbox NAME LABEL OPTIONS
+     opts…) or a set of radios (radios NAME LEGEND CHOICES opts…), or one
      a handler built with the form's values and errors.
      Options: id, type, value, hint (a rule needed while typing, under the
-     field), help (what the field is, behind a "?"), autocomplete,
-     inputmode, minlength, maxlength, pattern, placeholder,
-     required, autofocus, prose (ordinary words, so spelling is checked). A hint's
+     field), help (what the field is, behind a "?"), error, autocomplete,
+     inputmode, minlength, maxlength, pattern, capitalize, placeholder,
+     required, autofocus, prose (ordinary words, so spelling is checked),
+     rows N (a textarea); a
+     textarea also source (code, in a monospace font) and validate URL ID
+     (as you type, the URL's answer goes into the element ID). A hint's
      `quoted` parts show as code.
-     Radios have selected VALUE and id PREFIX
+     A select has selected VALUE. Radios have selected VALUE and id PREFIX
      (of each radio's id). */}}
 {{define "field"}}
 {{- $id := .FieldID}}
@@ -35,6 +39,14 @@
   {{- end}}
   {{- template "field-notes" .}}
 </fieldset>
+{{- else if eq .Kind "check"}}
+<div class="field check">
+  <input type="checkbox" id="{{$id}}" name="{{.Name}}" value="{{or .Value "1"}}"
+    {{- with .Described}} aria-describedby="{{.}}"{{end}}
+    {{- if .Checked}} checked{{end}}>
+  <span class="field-head"><label for="{{$id}}">{{template "field-label" .}}</label>{{if .Help.Text}}{{template "help" .Help}}{{end}}</span>
+  {{- template "field-notes" .}}
+</div>
 {{- else}}
 <div class="field">
   {{- if .Help.Text}}
@@ -42,6 +54,28 @@
   {{- else}}
   <label for="{{$id}}">{{template "field-label" .}}</label>
   {{- end}}
+  {{- if eq .Kind "select"}}
+  <select id="{{$id}}" name="{{.Name}}"
+    {{- with .Described}} aria-describedby="{{.}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
+    {{- if .Required}} required{{end}}>
+    {{- with .Blank}}
+    <option value="">{{.}}</option>
+    {{- end}}
+    {{- range .Options}}
+    <option value="{{.Value}}"{{if or .Selected (eq .Value $.Value)}} selected{{end}}>{{.Label}}</option>
+    {{- end}}
+  </select>
+  {{- else if .Rows}}
+  <textarea id="{{$id}}" name="{{.Name}}" rows="{{.Rows}}"
+    {{- if .Source}} class="source" autocapitalize="none" autocomplete="off"{{end}}
+    {{- with .Validate}} hx-post="{{.URL}}" hx-trigger="input changed delay:600ms" hx-target="#{{.Target}}" hx-swap="innerHTML"{{end}}
+    {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
+    {{- if not .Prose}} spellcheck="false"{{end}}
+    {{- with .Described}} aria-describedby="{{.}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
+    {{- if .Required}} required{{end}}>{{.Value}}</textarea>
+  {{- else}}
   <input type="{{or .Type "text"}}" id="{{$id}}" name="{{.Name}}"
     {{- if .Value}} value="{{.Value}}"{{end}}
     {{- if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}
@@ -49,11 +83,14 @@
     {{- if .MinLength}} minlength="{{.MinLength}}"{{end}}
     {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
     {{- if .Pattern}} pattern="{{.Pattern}}"{{end}}
+    {{- if .Capitalize}} autocapitalize="{{.Capitalize}}"{{end}}
     {{- if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}
     {{- if not (or .Prose (eq .Type "file" "number"))}} spellcheck="false"{{end}}
     {{- with .Described}} aria-describedby="{{.}}"{{end}}
+    {{- if .Error}} aria-invalid="true"{{end}}
     {{- if .Required}} required{{end}}
     {{- if .Autofocus}} autofocus{{end}}>
+  {{- end}}
   {{- template "field-notes" .}}
 </div>
 {{- end}}
@@ -64,14 +101,57 @@
 {{- .Label}}
 {{- end}}
 
-{{/* field-notes: a Field's hint, under it. */}}
+{{/* field-notes: a Field's hint and error, under it. */}}
 {{define "field-notes"}}
 {{- if .Hint}}
 <p class="hint" id="{{.FieldID}}-hint">{{codeText .Hint}}</p>
+{{- end}}
+{{- if .Error}}
+<p class="error" id="{{.FieldID}}-error">{{.Error}}</p>
 {{- end}}
 {{- end}}
 
 {{/* code: the TOTP code field. Optional hint, as the argument. */}}
 {{define "code"}}
 {{- template "field" (field "code" "Code from your authenticator app" (inputmode "numeric") (autocomplete "one-time-code") (pattern "[0-9]{6}") (minlength 6) (maxlength 6) required (hint (or . "")))}}
+{{- end}}
+
+{{/* tagfield: a tagField (tagfield PICK LABEL HINT). The tags in use, each a
+     checkbox named tags, then a field named new_tags for new ones. */}}
+{{define "tagfield"}}
+{{- $p := .Pick}}
+{{- $id := print "tags-" $p.ID}}
+<fieldset class="tag-field">
+  <legend>{{.Label}}</legend>
+  {{- if $p.Options}}
+  <ul class="chips" aria-label="Tags in use">
+    {{- range $p.Options}}
+    <li><label class="chip toggle"><input type="checkbox" name="tags" value="{{.Tag}}"{{if .On}} checked{{end}}>{{.Tag}}</label></li>
+    {{- end}}
+  </ul>
+  {{- end}}
+  <div class="field">
+    <label for="{{$id}}-new">{{if $p.Options}}New tags{{else}}Tags{{end}}</label>
+    <input type="text" id="{{$id}}-new" name="new_tags"{{with $p.New}} value="{{.}}"{{end}} maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{$id}}-hint{{if $p.Error}} {{$id}}-error{{end}}"{{if $p.Error}} aria-invalid="true"{{end}}>
+  </div>
+  <p class="hint" id="{{$id}}-hint">{{.Hint}}</p>
+  {{- with $p.Error}}
+  <p class="error" id="{{$id}}-error">{{.}}</p>
+  {{- end}}
+</fieldset>
+{{end}}
+
+{{/* check: a list of problems, as a live check of what is typed shows
+     them, or that it is valid. */}}
+{{define "check"}}
+{{- if .}}
+<p class="state err">{{if eq (len .) 1}}1 problem{{else}}{{len .}} problems{{end}}</p>
+<ul class="problems">
+  {{- range .}}
+  <li>{{.}}</li>
+  {{- end}}
+</ul>
+{{- else}}
+<p class="state ok">Valid</p>
+{{- end}}
 {{- end}}

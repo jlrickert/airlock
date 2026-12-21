@@ -1,0 +1,100 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . $d.Name mono (crumbs (crumb "/scripts" "Scripts")) (actions "script-actions" $d) (tabs "Script" $d.Tabs))}}
+{{- with $d.Problem}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- if $d.Old}}
+<p class="flash warn" role="status">This is version {{$d.Shown.Version}}. Version {{$d.Current}} is live. <a href="/scripts/{{$d.Name}}">Show the live version</a>.</p>
+{{- end}}
+{{- if eq $d.Tab "overview"}}
+{{- if $d.Shown.Definition}}
+{{- template "section" (section "about" (print "Version " $d.Shown.Version) "script-about" $d (optIf (not $d.Old) (badge "ok" "live")))}}
+{{- end}}
+{{- template "section" (section "params" "Parameters" "params" $d.Params (count (len $d.Params)))}}
+{{- else if eq $d.Tab "source"}}
+{{- template "section" (section "definition" "Definition" "script-definition" $d)}}
+{{- template "section" (section "body" "Script" "script-body" $d)}}
+{{- else if eq $d.Tab "history"}}
+{{- template "section" (section "history" "History" "script-history" . (count (len $d.History)))}}
+{{- else}}
+{{- template "section" (section "access" "Tokens that may call it" "table"
+  (table "script-access-row" $d.Access (cols "Token" "Why" "On") (empty "No agent token may call it. A token gets it with all tools, by its name, or by a tag it has, unless the token denies it."))
+  (count (len $d.Access)) (help "About access" "This is the live version (tags included). Every script is offered on every connection a token reaches."))}}
+{{- end}}
+{{- template "confirm" (confirm .CSRF "edit-tags" (print "Tags of " $d.Name) (print "/scripts/" $d.Name "/tags") "Save tags" (open $d.TagsOpen) (body "script-tags" $d))}}
+{{- template "confirm" (confirm .CSRF "delete-script" (print "Delete " $d.Name "?") (print "/scripts/" $d.Name "/delete") "Delete" danger
+  (text (print "The script and all " (len $d.History) " of its versions are removed. Agents lose the tool at once.")))}}
+{{end}}
+
+{{define "script-actions"}}
+<a class="button" href="/scripts/{{.Name}}/edit{{if .Old}}?version={{.Shown.Version}}{{end}}">{{if .Old}}Edit from version {{.Shown.Version}}{{else}}Edit{{end}}</a>
+<button type="button" class="button quiet danger" commandfor="delete-script" command="show-modal">Delete</button>
+{{- end}}
+
+{{define "script-about"}}
+{{- $d := .}}
+{{- with .Shown.Definition}}
+<p>{{.Description}}</p>
+<dl class="facts">
+  <dt>Type</dt><dd>{{.Type}}</dd>
+  {{- with .Interpreter}}<dt>Interpreter</dt><dd><code>{{range $i, $a := .}}{{if $i}} {{end}}{{$a}}{{end}}</code></dd>{{end}}
+  {{- with .Args}}<dt>Arguments</dt><dd><code>{{range $i, $a := .}}{{if $i}} {{end}}{{$a}}{{end}}</code></dd>{{end}}
+  <dt>Output</dt><dd>{{with .Output}}{{or .Format "text"}}{{if .Schema}}, with a schema{{end}}{{else}}text{{end}}</dd>
+  <dt>Writes</dt><dd>{{if .Writes}}yes{{else}}no{{end}}</dd>
+  <dt>Fan-out</dt><dd>{{if .Fanout}}yes{{else}}no{{end}}</dd>
+  <dt>Tags</dt><dd class="tags-row">{{if $d.Tags}}<ul class="chips">{{range $d.Tags}}<li><a class="chip" href="{{.URL}}" title="Tools with this tag">{{.Text}}</a></li>{{end}}</ul>{{else}}none{{end}}
+    {{- if not $d.Old}} <button type="button" class="link" commandfor="edit-tags" command="show-modal">Edit tags</button>{{end}}</dd>
+  {{- with $d.Shown.Note}}<dt>Note</dt><dd>{{.}}</dd>{{end}}
+  <dt>Saved</dt><dd>{{when $d.Shown.Created}}</dd>
+  <dt>SHA-256</dt><dd><code>{{$d.Shown.SHA256}}</code></dd>
+</dl>
+{{- end}}
+{{end}}
+
+{{define "script-definition"}}<pre class="code" tabindex="0" aria-label="Definition">{{.Definition}}</pre>{{end}}
+
+{{define "script-body"}}<pre class="code" tabindex="0" aria-label="Script">{{.Body}}</pre>{{end}}
+
+{{define "script-history"}}
+{{- $d := .Data}}
+{{- template "table" (table "script-version-row" $d.History (cols "Version:num" "Saved" "Note" "SHA-256" "") (ctx .))}}
+{{- if gt (len $d.History) 1}}
+<p class="actions"><a class="button quiet" href="/scripts/{{$d.Name}}/diff">Compare versions</a></p>
+{{- end}}
+{{end}}
+
+{{define "script-version-row"}}
+{{- $v := .Ctx}}
+{{- $d := $v.Data}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Version" class="num"><a href="/scripts/{{$d.Name}}/history?version={{.Version}}"{{if eq .Version $d.Shown.Version}} aria-current="page"{{end}}>{{.Version}}</a>{{if .Current}} <span class="state ok">live</span>{{end}}</th>
+  <td data-label="Saved">{{when .Created}}</td>
+  <td data-label="Note">{{.Note}}</td>
+  <td data-label="SHA-256"><code>{{.SHA256}}</code></td>
+  <td>
+    {{- if gt .Version 1}}
+    <a class="button quiet" href="/scripts/{{$d.Name}}/diff?from={{dec .Version}}&amp;to={{.Version}}">Changes</a>
+    {{- end}}
+    {{- if not .Current}}
+    <button type="button" class="button quiet" commandfor="rollback-{{.Version}}" command="show-modal">Make live</button>
+    {{- template "confirm" (confirm $v.CSRF (print "rollback-" .Version) (print "Make version " .Version " live?") (print "/scripts/" $d.Name "/rollback") "Make live"
+      (hidden "version" (print .Version)) (text (print "Agents get version " .Version " of `" $d.Name "` from their next call. Every version stays in the history.")))}}
+    {{- end}}
+  </td>
+</tr>
+{{- end}}
+{{- end}}
+
+{{define "script-access-row"}}
+<tr>
+  <th scope="row" data-label="Token"><code>{{.Token}}</code>{{if .Expired}} <span class="state err">expired</span>{{end}}</th>
+  <td data-label="Why">{{.Reason}}</td>
+  <td data-label="On"><span>{{range $i, $c := .Targets}}{{if $i}}, {{end}}<code>{{$c}}</code>{{else}}<span class="hint">no connection yet</span>{{end}}</span></td>
+</tr>
+{{- end}}
+
+{{define "script-tags"}}
+{{- template "tagfield" (tagfield .TagPick "Tags" "Tick tags in use, or add new ones separated by spaces or commas. Saving makes a new version.")}}
+{{end}}

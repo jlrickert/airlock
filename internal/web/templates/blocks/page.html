@@ -3,17 +3,25 @@
      block needs are arguments, the rest are options. */}}
 
 {{/* pagehead: a PageHead (pagehead . TITLE opts…). The top of every page,
-     in this order: the title and its "?", its tabs, then the view's flashes. A `quoted` part of the
-     title shows as code. Options: help, tabs LABEL ITEMS. */}}
+     in this order: crumbs, the title and its "?", the page's
+     actions, its tabs, then the view's flashes. A `quoted` part of the
+     title shows as code. Options: mono (the title is a
+     name), crumbs, help, actions DEFINE DATA, tabs LABEL ITEMS. */}}
 {{define "pagehead"}}
 <header class="page-head">
   <div>
+    {{- with .Crumbs}}
+    <p class="crumbs">{{range $i, $c := .}}{{if $i}} / {{end}}<a href="{{$c.URL}}">{{if $c.Mono}}<code>{{$c.Title}}</code>{{else}}{{$c.Title}}{{end}}</a>{{end}}</p>
+    {{- end}}
     {{- if .Help.Text}}
-    <div class="titled"><h1>{{codeText .Title}}</h1>{{template "help" .Help}}</div>
+    <div class="titled"><h1>{{if .Mono}}<code>{{.Title}}</code>{{else}}{{codeText .Title}}{{end}}</h1>{{template "help" .Help}}</div>
     {{- else}}
-    <h1>{{codeText .Title}}</h1>
+    <h1>{{if .Mono}}<code>{{.Title}}</code>{{else}}{{codeText .Title}}{{end}}</h1>
     {{- end}}
   </div>
+  {{- if .Actions}}
+  <div class="actions">{{part .Actions .ActionsData}}</div>
+  {{- end}}
 </header>
 {{- if .Tabs.Items}}{{template "tabs" .Tabs}}{{end}}
 {{- template "flashes" .View}}
@@ -26,7 +34,7 @@
 <nav class="tabs" aria-label="{{.Label}}">
   <ul>
     {{- range .Items}}
-    <li><a href="{{.URL}}"{{with .ID}} id="{{.}}"{{end}}{{if .Current}} aria-current="page"{{end}}>{{.Title}}{{if .Count}} <span class="count">{{.Count}}</span>{{end}}</a></li>
+    <li><a href="{{.URL}}"{{with .ID}} id="{{.}}"{{end}}{{if .Current}} aria-current="page"{{end}}>{{.Title}}{{if .Count}} <span class="count">{{.Count}}</span>{{end}}{{with .State}} <span class="state">{{.}}</span>{{end}}</a></li>
     {{- end}}
   </ul>
 </nav>
@@ -35,15 +43,15 @@
 {{/* section: a Section (section ID TITLE DEFINE DATA opts…). A titled
      card; DEFINE, rendered with DATA, is its body. With no TITLE it is a
      card without a heading. Options: help, count N, badge CLASS TEXT,
-     wide (a whole row of a
-     unit grid). */}}
+     live (the count is announced as it changes), wide (a whole row of a
+     unit grid), class CLASSES. */}}
 {{define "section"}}
-<section class="unit{{if .Wide}} wide{{end}}" id="{{.ID}}">
+<section class="unit{{if .Wide}} wide{{end}}{{with .Class}} {{.}}{{end}}" id="{{.ID}}">
   {{- if .Title}}
   <div class="unit-label">
     {{- if .Help.Text}}<div class="titled"><h2>{{.Title}}</h2>{{template "help" .Help}}</div>{{else}}<h2>{{.Title}}</h2>{{end}}
     {{- with .Badge}}<span class="state{{with .Class}} {{.}}{{end}}">{{.Text}}</span>{{end}}
-    {{- if .HasCount}}<span class="count">{{.Count}}</span>{{end -}}
+    {{- if .HasCount}}<span class="count"{{if .Live}} role="status"{{end}}>{{.Count}}</span>{{end -}}
   </div>
   {{- end}}
   <div class="unit-body">{{part .Body .Data}}</div>

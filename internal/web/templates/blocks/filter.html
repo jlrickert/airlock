@@ -1,0 +1,63 @@
+{{/* Blocks that filter a list. */}}
+
+{{/* filterbar: a Filters, built by the list's handler. The search field,
+     the tags, then the list's own fields. With a Swap it filters as you
+     change it: htmx replaces the part with that id, and the address keeps
+     the filters. Without script, or without a Swap, it is a plain GET
+     form. */}}
+{{define "filterbar"}}
+<form method="get" action="{{.Base}}" class="filters" role="search" aria-label="{{.Label}}"
+  {{- if .Swap}} hx-get="{{.Base}}" hx-trigger="{{if .Search}}input changed delay:300ms from:#f-q, {{end}}change" hx-target="#{{.Swap}}" hx-select="#{{.Swap}}"{{if .TagOptions}} hx-select-oob="#f-tags:outerMorph"{{end}} hx-swap="outerHTML" hx-push-url="true" hx-sync="this:replace"{{end}}>
+  {{- if .Search}}
+  <div class="field search">
+    <label for="f-q">Search</label>
+    <input type="search" id="f-q" name="q" value="{{.Q}}" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{.Search}}" title="{{.SearchRule}}">
+  </div>
+  {{- end}}
+  {{- if or .TagOptions .Tags}}
+  <div id="f-tags" class="filter-tags">
+  {{- if .TagOptions}}
+  {{- $tags := .Tags}}
+  <div class="field">
+    <label for="f-tag">Tag</label>
+    <select id="f-tag" name="tag">
+      <option value="">Any</option>
+      {{- range .TagOptions}}
+      {{- if not (has $tags .)}}
+      <option value="{{.}}">{{.}}</option>
+      {{- end}}
+      {{- end}}
+    </select>
+  </div>
+  {{- end}}
+  {{- range .Tags}}
+  <input type="hidden" name="tag" value="{{.}}">
+  {{- end}}
+  </div>
+  {{- end}}
+  {{- range .Fields}}
+  {{- template "field" .}}
+  {{- end}}
+  <p class="actions"><button type="submit" class="button quiet">Filter</button></p>
+</form>
+{{- end}}
+
+{{/* filterstate: a Filters. The filters in force, each a chip that
+     removes it, and Clear all. */}}
+{{define "filterstate"}}
+{{- if .Filtered}}
+<div class="filter-state">
+  <ul class="chips" aria-label="Filters in force">
+    {{- range .Active}}
+    <li><a class="chip on" href="{{.URL}}">{{.Text}} <span aria-hidden="true">×</span><span class="visually-hidden">, remove this filter</span></a></li>
+    {{- end}}
+  </ul>
+  <a href="{{.Base}}">Clear all</a>
+</div>
+{{- end}}
+{{- end}}
+
+{{/* nomatch: a Filters whose list is empty under its filters. */}}
+{{define "nomatch"}}
+<p class="empty">Nothing matches. <a href="{{.Base}}">Clear the filters</a>.</p>
+{{- end}}

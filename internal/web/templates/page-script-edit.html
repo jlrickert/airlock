@@ -1,0 +1,51 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- if $d.New}}
+{{- template "pagehead" (pagehead . (print "New script `" $d.Name "`") (crumbs (crumb "/scripts" "Scripts")))}}
+{{- else}}
+{{- template "pagehead" (pagehead . (print "Edit `" $d.Name "`") (crumbs (crumb "/scripts" "Scripts") (crumbcode (print "/scripts/" $d.Name) $d.Name)))}}
+{{- end}}
+{{- if $d.Problems}}
+<p class="flash err" role="alert">Not saved. {{if eq (len $d.Problems) 1}}One thing needs fixing{{else}}{{len $d.Problems}} things need fixing{{end}}; see below.</p>
+{{- end}}
+{{- template "section" (section "editor" "" "script-editor" . (class "script-editor"))}}
+{{end}}
+
+{{define "script-editor"}}
+{{- $d := .Data}}
+<form method="post" action="{{if $d.New}}/scripts{{else}}/scripts/{{$d.Name}}{{end}}" class="stack">
+  {{- template "csrf" .CSRF}}
+  <input type="hidden" name="name" value="{{$d.Name}}">
+  <input type="hidden" name="base" value="{{$d.Base}}">
+  {{- template "field" (field "definition" "Definition (JSON)" (value $d.Definition) (rows 18) source required (validate "/scripts/validate" "check")
+    (hint (print "The name stays `" $d.Name "`. Each save makes a new version; older ones stay in the history.")))}}
+  {{- template "tagfield" (tagfield $d.TagPick "Tags" "Tick tags in use, or add new ones separated by spaces or commas. Tokens can allow or refuse the tool by tag.")}}
+  {{- template "field" (field "body" "Script" (value $d.Body) (rows 18) source required (validate "/scripts/validate" "check"))}}
+  <div class="check" id="check" role="status">{{template "check" $d.Problems}}</div>
+  {{- template "field" (field "note" "Note (optional)" (value $d.Note) (maxlength 200) prose (help "Says why this version exists, in the history."))}}
+  <p class="actions">
+    <button type="submit" class="button">Save{{if $d.New}} and make live{{else}} as a new version{{end}}</button>
+    <a class="button quiet" href="{{if $d.New}}/scripts{{else}}/scripts/{{$d.Name}}{{end}}">Cancel</a>
+  </p>
+</form>
+<aside class="editor-help" aria-labelledby="editor-help-title">
+  <h2 id="editor-help-title">Reference</h2>
+  <h3>Types</h3>
+  <dl class="legend">
+    {{- range $d.Types}}
+    <dt><code>{{.Type}}</code></dt><dd><code>{{.Interpreter}}</code></dd>
+    {{- end}}
+  </dl>
+  <p>A connection can name its own interpreter for a type. <code>{script}</code> is where the script goes.</p>
+  <h3>Arguments</h3>
+  <dl class="legend">
+    <dt><code>"{p}"</code></dt><dd>the value of <code>p</code> as one argument, left out when it has no value</dd>
+    <dt><code>"{p...}"</code></dt><dd>one argument per item of the array <code>p</code></dd>
+    <dt><code>"--x={p}"</code></dt><dd>put in place; <code>p</code> must be required or have a default</dd>
+  </dl>
+  <h3>Parameters</h3>
+  <p>Also in <code>AIRLOCK_PARAMS</code> (JSON) and <code>AIRLOCK_PARAM_*</code> variables. Types are <code>string</code>, <code>integer</code>, <code>boolean</code> and <code>array</code>.</p>
+  <h3>Output</h3>
+  <p><code>format</code> is <code>text</code>, <code>lines</code>, <code>json</code> or <code>table</code>. With <code>output.schema</code>, stdout must be JSON that matches it.</p>
+</aside>
+{{end}}
