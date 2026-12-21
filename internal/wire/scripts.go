@@ -25,6 +25,7 @@ type ScriptSummary struct {
 	Description string `json:"description"`
 	Writes      bool   `json:"writes"`
 	Fanout      bool   `json:"fanout"`
+	Stream      bool   `json:"stream,omitempty"`
 	// Tags are the script's own tags plus the automatic ones.
 	Tags    []string  `json:"tags,omitempty"`
 	Current int       `json:"current"`

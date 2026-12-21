@@ -58,6 +58,28 @@ echo "stderr $AIRLOCK_SECRET_PGPASSWORD" >&2
 	}
 }
 
+func TestStreamSecretsRedactStderrOnly(t *testing.T) {
+	needShellTools(t)
+	f := setup(t, store.RunnerNone)
+	f.setSecret("PGPASSWORD", secretCanary)
+	s, err := f.openStream("x", `cat >/dev/null; printf '%s' "$AIRLOCK_SECRET_PGPASSWORD"; echo "bad $AIRLOCK_SECRET_PGPASSWORD" >&2; exit 0`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pump(s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stream is the tunnel's data: untouched.
+	if string(got) != secretCanary {
+		t.Fatalf("stream %q", got)
+	}
+	if _, stderr := s.Exit(); stderr != "bad [redacted]\n" {
+		t.Fatalf("stderr %q", stderr)
+	}
+	s.Close()
+}
+
 func TestRedactor(t *testing.T) {
 	r := newRedactor(map[string]string{"A": "abcd", "B": "abcdef", "C": "xyz", "D": "abcd"})
 	if got := r.apply("abcdef abcd xyz"); got != "[redacted] [redacted] xyz" {

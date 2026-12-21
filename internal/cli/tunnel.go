@@ -17,6 +17,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/client"
 	"github.com/jlrickert/airlock/internal/human"
+	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
@@ -34,12 +35,15 @@ type tunnelDialer struct {
 // entry says where this command takes the bytes in ("stdio" or "listen
 // ADDR"). It goes to the gateway with a random ID for the command, so the
 // gateway can tell the command and group its connections.
-func (a *App) tunnelCredential(ctx context.Context, tokenName, name string, port int, entry string) (*tunnelDialer, error) {
+func (a *App) tunnelCredential(ctx context.Context, tokenName, name string, port int, service, entry string) (*tunnelDialer, error) {
 	id := make([]byte, 8)
 	_, _ = rand.Read(id)
 	meta := http.Header{wire.TunnelSessionHeader: {hex.EncodeToString(id)}, wire.TunnelEntryHeader: {entry}}
 	dial := func(c *client.Client, bearer string) func(ctx context.Context) (net.Conn, error) {
 		return func(ctx context.Context) (net.Conn, error) {
+			if service != "" {
+				return c.DialService(ctx, bearer, name, service, meta)
+			}
 			return c.DialTunnel(ctx, bearer, name, port, meta)
 		}
 	}
@@ -56,7 +60,7 @@ func (a *App) tunnelCredential(ctx context.Context, tokenName, name string, port
 		return nil, err
 	}
 	var g wire.TunnelGrant
-	if err := c.Do(ctx, "POST", "/tunnels", wire.TunnelRequest{Connection: name, Port: port, Entry: entry}, &g); err != nil {
+	if err := c.Do(ctx, "POST", "/tunnels", wire.TunnelRequest{Connection: name, Port: port, Service: service, Entry: entry}, &g); err != nil {
 		return nil, err
 	}
 	return &tunnelDialer{dial: dial(c, g.Secret), cleanup: func() {
@@ -80,28 +84,35 @@ func checkListen(addr string) error {
 }
 
 func tunnelCmd(a *App) *cobra.Command {
-	c := noun("tunnel", "Reach a server's loopback ports through airlockd")
+	c := noun("tunnel", "Reach a server's services and loopback ports through airlockd")
 
 	var port int
-	var listen, tokenName string
+	var listen, tokenName, service string
 	var stdio bool
 	open := &cobra.Command{
 		Use:   "open NAME",
-		Short: "Forward a local port (or stdin/stdout) to a loopback port on a connection's server",
-		Long: "With --port N it forwards to 127.0.0.1:N as seen from the " +
+		Short: "Forward a local port (or stdin/stdout) to a loopback port or a service on a connection's server",
+		Long: "With --service NAME it forwards to one of the connection's services: a loopback port, a unix " +
+			"socket, or a stream script whose input and output are the stream (airlock target list shows " +
+			"the services a token may use). With --port N it forwards to 127.0.0.1:N as seen from the " +
 			"connection's server; the port must be one of the connection's tunnel ports.\n\n" +
-			"With the logged-in session the gateway issues a grant for this port, which waits for " +
+			"With the logged-in session the gateway issues a grant for this service or port, which waits for " +
 			"your passkey when approval is on. With --token-name NAME that saved agent token is used; it must " +
-			"list the port (airlock token update NAME --add-tunnel-port P).\n\n" +
+			"list the service or port (airlock token update NAME --add-tunnel-port P or --add-service S).\n\n" +
 			"Without --stdio it listens on --listen (loopback only) and prints the address; each connection " +
 			"to it is its own tunnel. With --stdio it carries one connection on stdin/stdout, e.g. as an " +
-			"ssh ProxyCommand. Runs until interrupted or, with --stdio, " +
+			"ssh ProxyCommand, or to save a script service's output: " +
+			"airlock tunnel open NAME --service S --stdio > FILE. Runs until interrupted or, with --stdio, " +
 			"until the stream ends.",
 		Args: nameArg(resourceNameRe, "connection"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch {
-			case port < 1 || port > 65535:
-				return usagef("give --port 1-65535")
+			case service != "" && cmd.Flags().Changed("port"):
+				return usagef("--service and --port are exclusive")
+			case service != "" && !store.ServiceNameRe.MatchString(service):
+				return usagef("--service %q is not a service name", service)
+			case service == "" && (port < 1 || port > 65535):
+				return usagef("give --service NAME, or --port 1-65535")
 			}
 			if stdio && cmd.Flags().Changed("listen") {
 				return usagef("--stdio and --listen are exclusive")
@@ -113,7 +124,7 @@ func tunnelCmd(a *App) *cobra.Command {
 			}
 			ctx := cmd.Context()
 			if stdio {
-				td, err := a.tunnelCredential(ctx, tokenName, args[0], port, "stdio")
+				td, err := a.tunnelCredential(ctx, tokenName, args[0], port, service, "stdio")
 				if err != nil {
 					return err
 				}
@@ -126,16 +137,17 @@ func tunnelCmd(a *App) *cobra.Command {
 				return err
 			}
 			defer func() { _ = ln.Close() }()
-			td, err := a.tunnelCredential(ctx, tokenName, args[0], port, "listen "+ln.Addr().String())
+			td, err := a.tunnelCredential(ctx, tokenName, args[0], port, service, "listen "+ln.Addr().String())
 			if err != nil {
 				return err
 			}
 			defer td.cleanup()
-			return a.tunnelListen(ctx, td, ln, args[0], port)
+			return a.tunnelListen(ctx, td, ln, args[0], port, service)
 		},
 	}
 	f := open.Flags()
-	f.IntVar(&port, "port", 0, "port on the server's loopback")
+	f.StringVar(&service, "service", "", "one of the connection's services, by name")
+	f.IntVar(&port, "port", 0, "port on the server's loopback, instead of a service")
 	f.StringVar(&listen, "listen", "127.0.0.1:0", "local loopback address to listen on (port 0 picks one)")
 	f.BoolVar(&stdio, "stdio", false, "carry one connection on stdin/stdout instead of listening")
 	f.StringVar(&tokenName, "token-name", "", "use this saved agent token instead of the session")
@@ -163,7 +175,7 @@ func tunnelListCmd(a *App) *cobra.Command {
 				var rows [][]string
 				for _, t := range st.Tunnels {
 					rows = append(rows, []string{t.ID, t.Kind + ":" + t.Name, orDash(t.Addr), orDash(t.Via), orDash(t.Entry),
-						tunnelTarget(t.Connection, t.Port), human.Duration(now.Sub(t.Opened)),
+						tunnelTarget(t.Connection, t.Service, t.Port), human.Duration(now.Sub(t.Opened)),
 						human.Bytes(t.Up), human.Bytes(t.Down), human.Duration(now.Sub(t.LastActive))})
 				}
 				if len(rows) == 0 {
@@ -175,7 +187,7 @@ func tunnelListCmd(a *App) *cobra.Command {
 					fmt.Fprintln(a.Out)
 					rows = rows[:0]
 					for _, g := range st.Grants {
-						rows = append(rows, []string{g.ID, g.Token, orDash(g.Entry), tunnelTarget(g.Connection, g.Port),
+						rows = append(rows, []string{g.ID, g.Token, orDash(g.Entry), tunnelTarget(g.Connection, g.Service, g.Port),
 							g.Expires.Local().Format("2006-01-02 15:04")})
 					}
 					a.table([]string{"GRANT", "TOKEN", "ENTRY", "TARGET", "EXPIRES"}, rows)
@@ -187,8 +199,12 @@ func tunnelListCmd(a *App) *cobra.Command {
 	}
 }
 
-// tunnelTarget names what a tunnel or grant reaches: connection:port for a bare port.
-func tunnelTarget(conn string, port int) string {
+// tunnelTarget names what a tunnel or grant reaches: connection/service,
+// or connection:port for a bare port.
+func tunnelTarget(conn, service string, port int) string {
+	if service != "" {
+		return conn + "/" + service
+	}
 	return fmt.Sprintf("%s:%d", conn, port)
 }
 
@@ -258,18 +274,26 @@ func (a *App) tunnelStdio(ctx context.Context, td *tunnelDialer) error {
 	return nil
 }
 
-func (a *App) tunnelListen(ctx context.Context, td *tunnelDialer, ln net.Listener, name string, port int) error {
+func (a *App) tunnelListen(ctx context.Context, td *tunnelDialer, ln net.Listener, name string, port int, service string) error {
 	addr := ln.Addr().String()
 	if a.jsonOut {
 		out := map[string]any{"listen": addr, "connection": name}
-		out["port"] = port
+		if service != "" {
+			out["service"] = service
+		} else {
+			out["port"] = port
+		}
 		if err := a.printJSON(out); err != nil {
 			_ = ln.Close()
 			return err
 		}
 	} else {
 		fmt.Fprintln(a.Out, addr)
-		fmt.Fprintf(a.Err, "forwarding %s to %s's 127.0.0.1:%d; Ctrl-C to stop\n", addr, name, port)
+		if service != "" {
+			fmt.Fprintf(a.Err, "forwarding %s to %s's service %s; Ctrl-C to stop\n", addr, name, service)
+		} else {
+			fmt.Fprintf(a.Err, "forwarding %s to %s's 127.0.0.1:%d; Ctrl-C to stop\n", addr, name, port)
+		}
 	}
 
 	var mu sync.Mutex

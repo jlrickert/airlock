@@ -1,7 +1,13 @@
 [
   {"name": "web-1", "description": "dev target, kept runner", "host": "web-1", "port": 22,
    "user": "deploy", "credential": "deploy-key", "runner_mode": "kept",
-   "tags": ["dev", "web"], "roots": {"logs": "/var/log/app"}, "tunnel_ports": [8080, 5432]},
+   "tags": ["dev", "web"], "roots": {"logs": "/var/log/app"}, "tunnel_ports": [8080, 5432],
+   "services": {
+     "sql": {"description": "PostgreSQL (database app)", "port": 5432},
+     "pg": {"description": "PostgreSQL through its unix socket", "socket": "/var/run/postgresql/.s.PGSQL.5432"},
+     "dump_app": {"description": "A pg_dump of the app database, read-only", "script": "db_dump", "params": {"db": "app"}},
+     "restore_copy": {"description": "pg_restore into app_copy, replacing it", "script": "db_restore", "params": {"db": "app_copy"}}
+   }},
   {"name": "web-2", "description": "dev target, ephemeral runner", "host": "web-2", "port": 22,
    "user": "deploy", "credential": "deploy-key", "runner_mode": "ephemeral",
    "tags": ["dev", "web"], "roots": {"logs": "/var/log/app"}},

@@ -123,9 +123,9 @@
 {{- end}}
 
 {{/* tool-name: a toolRow's name cell: a link to its page, and what it
-     does (writes). Its Type column says whether it is built in. */}}
+     does (writes, stream). Its Type column says whether it is built in. */}}
 {{define "tool-name"}}
-<th scope="row" data-label="Tool">{{if .URL}}<a href="{{.URL}}"><code>{{.Name}}</code></a>{{else}}<code>{{.Name}}</code>{{end}}{{if .Writes}} <span class="state warn">writes</span>{{end}}</th>
+<th scope="row" data-label="Tool">{{if .URL}}<a href="{{.URL}}"><code>{{.Name}}</code></a>{{else}}<code>{{.Name}}</code>{{end}}{{if .Writes}} <span class="state warn">writes</span>{{end}}{{if .Stream}} <span class="state">stream</span>{{end}}</th>
 {{- end}}
 
 {{/* chiplinks: chips that each link somewhere, such as a row's tags that

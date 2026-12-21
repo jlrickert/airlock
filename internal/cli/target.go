@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -23,7 +25,8 @@ func targetCmd(a *App) *cobra.Command {
 
 With an agent token (--token-name, or the saved token this folder uses when nobody
 is logged in) this is the token's own list, what list_targets returns to an
-MCP client: names, descriptions, tags and tools. Logged in as the owner it
+MCP client: names, descriptions, tags and tools, and the services
+airlock tunnel open --service can reach. Logged in as the owner it
 lists every connection the same way (airlock connection list shows more).`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -32,6 +35,10 @@ lists every connection the same way (airlock connection list shows more).`,
 				Description string   `json:"description,omitempty"`
 				Tags        []string `json:"tags,omitempty"`
 				Tools       []string `json:"tools"`
+				Services    []struct {
+					Name        string `json:"name"`
+					Description string `json:"description,omitempty"`
+				} `json:"services,omitempty"`
 			}
 			var out struct {
 				Targets []target `json:"targets"`
@@ -66,6 +73,12 @@ lists every connection the same way (airlock connection list shows more).`,
 				for _, cn := range conns {
 					if cn.HasAnyTag(tags) {
 						t := target{Name: cn.Name, Description: cn.Description, Tags: cn.Tags}
+						for _, sn := range slices.Sorted(maps.Keys(cn.Services)) {
+							t.Services = append(t.Services, struct {
+								Name        string `json:"name"`
+								Description string `json:"description,omitempty"`
+							}{sn, cn.Services[sn].Description})
+						}
 						out.Targets = append(out.Targets, t)
 					}
 				}
@@ -79,12 +92,17 @@ lists every connection the same way (airlock connection list shows more).`,
 				if agent {
 					row = append(row, strings.Join(t.Tools, " "))
 				}
-				rows = append(rows, row)
+				var svcs []string
+				for _, sv := range t.Services {
+					svcs = append(svcs, sv.Name)
+				}
+				rows = append(rows, append(row, orDash(strings.Join(svcs, " "))))
 			}
 			header := []string{"NAME", "TAGS", "DESCRIPTION"}
 			if agent {
 				header = append(header, "TOOLS")
 			}
+			header = append(header, "SERVICES")
 			a.table(header, rows)
 			return nil
 		},

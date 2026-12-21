@@ -30,7 +30,7 @@ func (s *Server) listScripts(w http.ResponseWriter, _ *http.Request) error {
 	for _, sc := range list {
 		d := cur[sc.Name].Definition
 		out = append(out, wire.ScriptSummary{Name: sc.Name, Type: d.Type, Description: d.Description, Writes: d.Writes,
-			Fanout: d.Fanout, Tags: d.ToolTags(), Current: sc.Current, Latest: sc.Latest, Updated: sc.Updated})
+			Fanout: d.Fanout, Stream: d.Stream, Tags: d.ToolTags(), Current: sc.Current, Latest: sc.Latest, Updated: sc.Updated})
 	}
 	return ok(w, out)
 }

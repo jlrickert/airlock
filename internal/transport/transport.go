@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"strconv"
 
@@ -44,7 +45,7 @@ const Neutral = "the target is unavailable"
 func Detail(err error) string {
 	switch {
 	case errors.Is(err, ErrTunnel):
-		return "the server refused the port: is anything listening there, and does its sshd allow forwarding?"
+		return "the server refused the port or socket: is anything listening there, and does its sshd allow forwarding?"
 	case errors.Is(err, vault.ErrSealed):
 		return "the vault is sealed; unlock it first"
 	case errors.Is(err, ErrBreaker):
@@ -74,14 +75,23 @@ type Dialer interface {
 	// server. The caller checks that the connection allows it and must
 	// Close the returned connection, which may implement Lanes.
 	Dial(ctx context.Context, conn store.Connection, to Dest) (net.Conn, error)
+	// OpenStream runs a stream script on the connection's server with its
+	// stdin and stdout as the returned stream. The caller must Close the
+	// stream.
+	OpenStream(ctx context.Context, conn store.Connection, req protocol.Request) (Stream, error)
 }
 
-// Dest is where a tunnel ends on the server: Port on 127.0.0.1.
+// Dest is where a tunnel ends on the server: a unix socket when Socket
+// is set, and otherwise Port on 127.0.0.1.
 type Dest struct {
-	Port int
+	Port   int
+	Socket string
 }
 
 func (d Dest) String() string {
+	if d.Socket != "" {
+		return "socket " + d.Socket
+	}
 	return "port " + strconv.Itoa(d.Port)
 }
 
@@ -116,5 +126,19 @@ func ScriptRequest(conn store.Connection, def spec.Definition, body []byte, para
 		return protocol.Request{}, err
 	}
 	op := protocol.OpRun
+	if def.Stream {
+		op = protocol.OpStream
+	}
 	return protocol.Request{Op: op, Tool: &def, Interpreter: interp, Script: body, Params: params, Vars: conn.Vars}, nil
+}
+
+// Stream is a running stream script: writes go to its stdin, reads come
+// from its stdout, CloseWrite ends its stdin and Close stops it.
+type Stream interface {
+	io.ReadWriteCloser
+	wire.CloseWriter
+	// Exit reports how the script ended and the tail of what it wrote to
+	// stderr, for the audit log. It is meaningful once Read has returned
+	// an error.
+	Exit() (code int, stderr string)
 }

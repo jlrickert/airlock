@@ -20,10 +20,16 @@ const (
 	OpRun     = "run"
 	OpBuiltin = "builtin"
 	OpProbe   = "probe"
+	// OpStream runs a stream script with the caller's stdin and stdout.
+	// It is only accepted by "airlock-runner stream", which reads the
+	// request length-prefixed so the rest of stdin stays for the script.
+	OpStream = "stream"
 )
 
 // Mark is the line that says where output proper starts: airlockd drops
 // everything before it (what the account's shell startup files printed).
+// The runner prints it on stdout and stderr just before a stream script
+// starts.
 const Mark = "airlock-out-7f3a9c1e"
 
 // RelayReady is what "airlock-runner relay" prints after Mark: where it
@@ -32,6 +38,10 @@ type RelayReady struct {
 	V      int    `json:"v"`
 	Socket string `json:"socket"`
 }
+
+// StreamRefused is the runner's exit code when it refuses a stream
+// request; the reason is a JSON Error line on stderr.
+const StreamRefused = 125
 
 // Request is everything the runner needs for one call.
 type Request struct {

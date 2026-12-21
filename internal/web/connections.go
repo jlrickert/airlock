@@ -65,8 +65,11 @@ type connData struct {
 	JSONProblems []string
 }
 
+// Services are the connection's tunnel services, for the overview.
+func (d connData) Services() []serviceRow { return serviceRows(d.Conn.Services) }
+
 // offers lists the tools the connection offers, as the gateway's catalog
-// does: every script, and built-ins only with
+// does: every script that is not a stream script, and built-ins only with
 // roots and a runner. Which of them an agent may call is its token's
 // business.
 func (s *Server) offers(c store.Connection) ([]toolLink, error) {
@@ -76,7 +79,9 @@ func (s *Server) offers(c store.Connection) ([]toolLink, error) {
 	}
 	var out []toolLink
 	for n, v := range cur {
-		out = append(out, toolLink{Name: n, Tags: v.Definition.ToolTags(), Writes: v.Definition.Writes})
+		if !v.Definition.Stream {
+			out = append(out, toolLink{Name: n, Tags: v.Definition.ToolTags(), Writes: v.Definition.Writes})
+		}
 	}
 	if len(c.Roots) > 0 && c.RunnerMode != store.RunnerNone {
 		for _, n := range builtin.Names() {
@@ -223,6 +228,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		c.Description, c.Host, c.Port, c.User, c.Credential = in.Description, in.Host, in.Port, in.User, in.Credential
 		c.RunnerMode, c.Tags, c.Vars = in.RunnerMode, in.Tags, in.Vars
 		c.Roots, c.Interpreters, c.TunnelPorts = in.Roots, in.Interpreters, in.TunnelPorts
+		c.Services = in.Services
 		return nil
 	})
 	if err != nil {

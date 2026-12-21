@@ -150,14 +150,18 @@ func (a *Authority) Bearer(secret, addr, endpoint string) (Principal, error) {
 }
 
 // Allow checks that p may do act now. It returns the connection and p
-// held to act: its Check asks the same question again. When it refuses, p
+// held to act: its Check asks the same question again, and for a service
+// also that the service still ends where it does now. When it refuses, p
 // comes back as it was, for the record of what was tried.
 func (a *Authority) Allow(p Principal, act Action) (Principal, store.Connection, error) {
 	held := p
-	held.auth, held.act = a, act
+	held.auth, held.act, held.was = a, act, nil
 	conn, err := a.permits(&held, act)
 	if err != nil {
 		return p, conn, err
+	}
+	if svc, ok := conn.Services[act.Service]; ok {
+		held.was = &svc
 	}
 	return held, conn, nil
 }
@@ -192,7 +196,7 @@ func (a *Authority) permits(p *Principal, act Action) (store.Connection, error) 
 	if p.grant != nil && !p.grant.covers(act) {
 		return none, refuse(ErrScope, "the grant is for something else")
 	}
-	if why := offers(&conn, act); why != "" {
+	if why := offers(&conn, act, p.was); why != "" {
 		return none, refuse(ErrNoDest, why)
 	}
 	if tok != nil {
@@ -204,8 +208,16 @@ func (a *Authority) permits(p *Principal, act Action) (store.Connection, error) 
 }
 
 // offers says why conn does not offer what act asks for, or "".
-func offers(conn *store.Connection, act Action) string {
+func offers(conn *store.Connection, act Action, was *store.Service) string {
 	switch {
+	case act.Service != "":
+		now, ok := conn.Services[act.Service]
+		if !ok {
+			return "connection has no such service"
+		}
+		if was != nil && (now.Port != was.Port || now.Socket != was.Socket || now.Script != was.Script) {
+			return "the service now ends somewhere else"
+		}
 	default:
 		if !conn.AllowsLoopbackPort(act.Port) {
 			return "port is not one of the connection's tunnel ports"
@@ -219,6 +231,10 @@ func covers(tok *store.Token, conn *store.Connection, act Action) string {
 	switch {
 	case !tok.AllowsConnection(conn):
 		return "token does not reach this connection"
+	case act.Service != "":
+		if !tok.AllowsService(conn, act.Service) {
+			return "token does not list this service"
+		}
 	default:
 		if !tok.AllowsPort(conn, act.Port) {
 			return "token does not list this port"

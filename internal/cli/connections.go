@@ -160,6 +160,7 @@ here, after fixing the credential.`,
 	var host, user, cred, mode, fp, desc string
 	var port int
 	var tags, vars, roots, tports, interps []string
+	var se serviceEdits
 	create := &cobra.Command{
 		Use:   "create NAME",
 		Short: "Add a server (its host key is fetched and pinned)",
@@ -202,6 +203,9 @@ here, after fixing the credential.`,
 			if cn.TunnelPorts, err = parsePorts(tports); err != nil {
 				return err
 			}
+			if cn.Services, err = editServices(nil, se); err != nil {
+				return err
+			}
 			if cn.HostKey, err = a.pinHostKey(cmd.Context(), cn.Name, cn.Host, cn.Port, fp); err != nil {
 				return err
 			}
@@ -225,6 +229,8 @@ here, after fixing the credential.`,
 	f.StringArrayVar(&roots, "root", nil, "built-in file root NAME=/abs/path (repeatable)")
 	f.StringArrayVar(&interps, "interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
 	f.StringArrayVar(&tports, "tunnel-port", nil, "loopback port humans may tunnel to (repeatable)")
+	f.StringArrayVar(&se.set, "service", nil, serviceFlagHelp)
+	se.flags(f)
 	f.StringVar(&fp, "host-key-fingerprint", "", "expected SHA256:… host key fingerprint (skips the prompt)")
 	c.AddCommand(create)
 
@@ -472,6 +478,7 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 	var host, user, cred, mode, desc string
 	var port int
 	var addTag, rmTag, setV, unsetV, setR, unsetR, setI, unsetI, addTP, rmTP []string
+	var se serviceEdits
 	cmd := &cobra.Command{
 		Use:   "update NAME",
 		Short: "Change a connection",
@@ -529,6 +536,9 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 				return err
 			}
 			slices.Sort(cn.TunnelPorts)
+			if cn.Services, err = editServices(cn.Services, se); err != nil {
+				return err
+			}
 			if cn.Host != oldHost || cn.Port != oldPort {
 				if cn.HostKey, err = a.pinHostKey(cmd.Context(), cn.Name, cn.Host, cn.Port, ""); err != nil {
 					return err
@@ -557,6 +567,9 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&unsetI, "unset-interpreter", nil, "interpreter override to remove (repeatable)")
 	f.StringArrayVar(&addTP, "add-tunnel-port", nil, "tunnel port to allow (repeatable)")
 	f.StringArrayVar(&rmTP, "remove-tunnel-port", nil, "tunnel port to remove (repeatable)")
+	f.StringArrayVar(&se.set, "set-service", nil, serviceFlagHelp)
+	f.StringArrayVar(&se.unset, "unset-service", nil, "service to remove (repeatable)")
+	se.flags(f)
 	return cmd
 }
 
@@ -623,6 +636,11 @@ func (a *App) showConnection(c store.Connection, b *store.Breaker) {
 	p("roots", orDash(joinKV(c.Roots)))
 	p("interpreters", orDash(joinKV(c.Interpreters)))
 	p("tunnel ports", orDash(joinPorts(c.TunnelPorts)))
+	if lines := serviceLines(c.Services); len(lines) > 0 {
+		p("services", strings.Join(lines, "\n"+strings.Repeat(" ", 14)))
+	} else {
+		p("services", "-")
+	}
 	p("host key", orDash(c.HostKey))
 	if b != nil {
 		p("blocked", blockedText(*b))

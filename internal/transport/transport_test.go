@@ -30,6 +30,10 @@ func TestScriptRequest(t *testing.T) {
 		t.Fatalf("tool = %+v", req.Tool)
 	}
 
+	def.Stream = true
+	if req, err = ScriptRequest(conn, def, []byte("cat"), nil); err != nil || req.Op != protocol.OpStream {
+		t.Fatalf("stream request = %+v, %v", req, err)
+	}
 	def.Type = "perl6"
 	if _, err := ScriptRequest(conn, def, []byte("x"), nil); err == nil {
 		t.Fatal("a type without an interpreter was accepted")
@@ -39,5 +43,8 @@ func TestScriptRequest(t *testing.T) {
 func TestDest(t *testing.T) {
 	if got := (Dest{Port: 5432}).String(); got != "port 5432" {
 		t.Errorf("port: %q", got)
+	}
+	if got := (Dest{Socket: "/run/app.sock"}).String(); got != "socket /run/app.sock" {
+		t.Errorf("socket: %q", got)
 	}
 }

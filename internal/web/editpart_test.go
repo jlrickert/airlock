@@ -61,10 +61,10 @@ func TestConnectionEditParts(t *testing.T) {
 	}
 	save("runner", url.Values{"runner_mode": {"ephemeral"}})
 	save("tags", url.Values{"new_tags": {"web prod"}})
-	save("tunnels", url.Values{"tunnel_ports": {"5432"}})
+	save("tunnels", url.Values{"tunnel_ports": {"5432"}, "services": {"db = port 5432"}})
 	save("roots", url.Values{"roots": {"logs=/var/log\napp=/srv/app"}, "interpreters": {""}})
 	c = must(rm.st.GetConnection("web-1"))
-	if c.RunnerMode != "ephemeral" || len(c.Tags) != 2 || c.TunnelPorts[0] != 5432 ||
+	if c.RunnerMode != "ephemeral" || len(c.Tags) != 2 || c.TunnelPorts[0] != 5432 || c.Services["db"].Port != 5432 ||
 		c.Roots["app"] != "/srv/app" || c.Vars["APP"] != "/srv/app" || c.Description != before.Description {
 		t.Fatalf("parts: %+v", c)
 	}

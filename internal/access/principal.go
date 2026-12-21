@@ -46,10 +46,11 @@ func (r *Refusal) Unwrap() error { return r.Kind }
 func refuse(kind error, why string) error { return &Refusal{Kind: kind, Why: why} }
 
 // Action is what a principal asks to do on a connection: reach one
-// loopback port.
+// loopback port or one named service.
 type Action struct {
 	Connection string
 	Port       int
+	Service    string
 }
 
 // Principal is who is acting, as the audit log names them, and the
@@ -72,8 +73,10 @@ type Principal struct {
 	cred func() error
 	// grant is what an owner's grant covers.
 	grant *grant
-	// act is what Allow let the principal do.
+	// act is what Allow let the principal do, and was the service it
+	// named as it stood then.
 	act Action
+	was *store.Service
 	// also is an extra condition from With.
 	also func() bool
 }

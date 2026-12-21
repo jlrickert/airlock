@@ -1,0 +1,16 @@
+{
+  "name": "db_restore",
+  "type": "shell",
+  "tags": ["db"],
+  "stream": true,
+  "writes": true,
+  "description": "pg_restore of a custom-format dump read from the stream, replacing what the database holds.",
+  "params": {
+    "type": "object", "additionalProperties": false, "required": ["db"],
+    "properties": {
+      "db": {"type": "string", "enum": ["app_copy"], "description": "Which database to restore into."}
+    }
+  },
+  "args": ["{db}"],
+  "timeout": "2h"
+}

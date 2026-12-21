@@ -19,7 +19,7 @@ import (
 type toolRow struct {
 	Name, Type, Description string
 	Builtin                 bool
-	Writes, Fanout          bool
+	Writes, Fanout, Stream  bool
 	Current, Latest         int
 	Updated                 time.Time
 	// Tags are the tool's tags, airlock's own included; Own are the ones
@@ -56,7 +56,7 @@ func (s *Server) allTools() ([]toolRow, error) {
 	for _, sc := range list {
 		def := cur[sc.Name].Definition
 		out = append(out, toolRow{Name: sc.Name, Type: def.Type, Description: def.Description,
-			Writes: def.Writes, Fanout: def.Fanout, Current: sc.Current, Latest: sc.Latest,
+			Writes: def.Writes, Fanout: def.Fanout, Stream: def.Stream, Current: sc.Current, Latest: sc.Latest,
 			Updated: sc.Updated, Tags: def.ToolTags(), Own: def.Tags})
 	}
 	for _, n := range builtin.Names() {
@@ -72,7 +72,7 @@ func (s *Server) allTools() ([]toolRow, error) {
 type scriptFilter struct {
 	listFilter
 	Type string
-	// Kind is script (a tool) or builtin.
+	// Kind is script (a tool), stream or builtin.
 	Kind   string
 	Writes bool
 	// Connection is a connection the tool must be callable on; only a
@@ -85,7 +85,7 @@ func scriptFilterOf(q url.Values) scriptFilter {
 	if t := q.Get("type"); t == "built-in" || slices.Contains(spec.Types(), t) {
 		f.Type = t
 	}
-	if k := q.Get("kind"); k == "script" || k == "builtin" {
+	if k := q.Get("kind"); k == "script" || k == "stream" || k == "builtin" {
 		f.Kind = k
 	}
 	if c := q.Get("connection"); len(c) <= 64 {
@@ -125,7 +125,8 @@ func (f scriptFilter) matches(t toolRow) bool {
 	switch {
 	case f.Type != "" && t.Type != f.Type,
 		f.Kind == "builtin" && !t.Builtin,
-		f.Kind == "script" && t.Builtin,
+		f.Kind == "stream" && !t.Stream,
+		f.Kind == "script" && (t.Builtin || t.Stream),
 		f.Writes && !t.Writes,
 		f.Connection != "" && !slices.Contains(t.Targets, f.Connection):
 		return false
@@ -138,6 +139,7 @@ type newScriptForm struct {
 	Name, Type string
 	Tags       []string
 	NewTags    string
+	Stream     bool
 	// Open shows the dialog when the page loads, with Error and
 	// TagsError on the fields.
 	Open             bool
@@ -166,7 +168,7 @@ type filterView struct {
 }
 
 var (
-	scriptKinds = []option{{Value: "script", Label: "tools from scripts"}, {Value: "builtin", Label: "built-ins"}}
+	scriptKinds = []option{{Value: "script", Label: "tools from scripts"}, {Value: "stream", Label: "stream scripts"}, {Value: "builtin", Label: "built-ins"}}
 	toolKinds   = []option{{Value: "script", Label: "tools from scripts"}, {Value: "builtin", Label: "built-ins"}}
 )
 
@@ -299,7 +301,7 @@ func (s *Server) scriptsPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) newScript(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	nf := newScriptForm{Name: strings.TrimSpace(q.Get("name")), Type: q.Get("type"),
-		Open: true}
+		Stream: q.Get("stream") != "", Open: true}
 	nf.Tags, nf.NewTags = readTags(q)
 	refuse := func(code int) {
 		v, err := s.scriptsView(r, nf)
@@ -334,6 +336,15 @@ func (s *Server) newScript(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusUnprocessableEntity)
 		return
 	}
+	if nf.Stream {
+		def.Stream = true
+		def.Output = nil
+		def.Description = "Describe the stream: what it reads on stdin and writes on stdout."
+		body += streamStarterNote
+	}
 	// The tags go to the editor's chips, not the definition's text.
 	s.renderEditor(w, r, editorData{New: true, Name: nf.Name, Definition: indentJSON(def), Body: body, Tags: nf.Tags}, http.StatusOK)
 }
+
+// streamStarterNote is added to a new stream script's body.
+const streamStarterNote = "# A stream script: stdin and stdout are the tunnel's bytes. It runs only as a\n# connection's script service, with the params the service gives.\n"

@@ -110,8 +110,10 @@ type scriptData struct {
 	// tags; TagsOpen opens it again with a problem.
 	TagPick  tagPick
 	TagsOpen bool
-	// Access lists the tokens that may call the script.
-	Access []accessRow
+	// Access lists the tokens that may call the script, and Services the
+	// connection services that run it (a stream script).
+	Access   []accessRow
+	Services []string
 }
 
 // accessRow is one token that may call a tool, why, and where.
@@ -159,6 +161,9 @@ func reasonText(reason string) string {
 // access lists the agent tokens that may call a script, with the
 // connections they reach: every script is offered on every connection.
 func (s *Server) access(def spec.Definition) ([]accessRow, error) {
+	if def.Stream {
+		return nil, nil
+	}
 	toks, err := s.cfg.Owner.Store.ListTokens()
 	if err != nil {
 		return nil, err
@@ -189,6 +194,23 @@ func (s *Server) access(def spec.Definition) ([]accessRow, error) {
 	return out, nil
 }
 
+// servicesUsing lists the connection services that run a script.
+func (s *Server) servicesUsing(name string) ([]string, error) {
+	conns, err := s.cfg.Owner.Store.ListConnections()
+	if err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, c := range conns {
+		for _, row := range serviceRows(c.Services) {
+			if c.Services[row.Name].Script == name {
+				users = append(users, c.Name+" ("+row.Name+")")
+			}
+		}
+	}
+	return users, nil
+}
+
 func (s *Server) scriptView(r *http.Request, name string) (view, error) {
 	sc, cur, err := s.cfg.Owner.Store.GetScript(name)
 	if err != nil {
@@ -210,7 +232,7 @@ func (s *Server) scriptView(r *http.Request, name string) (view, error) {
 	}
 	d := scriptData{Name: sc.Name, Current: sc.Current, Latest: sc.Latest, Shown: shown, Old: shown.Version != sc.Current,
 		Definition: indentJSON(shown.Definition), Body: string(shown.Body), Params: paramRows(shown.Definition.Params),
-		CanRun: s.cfg.Tools != nil, Tab: scriptTabs.of(r)}
+		CanRun: s.cfg.Tools != nil && !shown.Definition.Stream, Tab: scriptTabs.of(r)}
 	for i := len(hist) - 1; i >= 0; i-- {
 		h := hist[i]
 		d.History = append(d.History, versionRow{Version: h.Version, Created: h.Created, Note: h.Note,
@@ -226,11 +248,17 @@ func (s *Server) scriptView(r *http.Request, name string) (view, error) {
 	if d.Access, err = s.access(cur.Definition); err != nil {
 		return view{}, err
 	}
+	if d.Services, err = s.servicesUsing(name); err != nil {
+		return view{}, err
+	}
 	keep := 0
 	if d.Old {
 		keep = shown.Version
 	}
 	access := len(d.Access)
+	if cur.Definition.Stream {
+		access = len(d.Services)
+	}
 	d.Tabs = scriptTabs.items(name, d.Tab, func(key string, t *tabItem) bool {
 		t.URL = scriptURL(name, key, keep)
 		switch key {
@@ -326,6 +354,19 @@ func (s *Server) rollbackScript(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteScript(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	err := s.cfg.Owner.DeleteScript(who(r), name)
+	if errors.Is(err, store.ErrInUse) {
+		v, verr := s.scriptView(r, name)
+		if verr != nil {
+			s.storeError(w, r, verr)
+			return
+		}
+		d := v.Data.(scriptData)
+		users := d.Services
+		d.Problem = "Remove the tunnel services that use it before deleting it: " + strings.Join(users, ", ") + "."
+		v.Data = d
+		s.render(w, "script", v, http.StatusConflict)
+		return
+	}
 	if err != nil {
 		s.storeError(w, r, err)
 		return

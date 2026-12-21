@@ -1,0 +1,5 @@
+#!/bin/sh
+# A stream script: stdin is the tunnel. It ends when the sender closes its
+# side; a failed restore exits non-zero, which the audit log records.
+PGPASSWORD="$AIRLOCK_SECRET_PGPASSWORD" exec /usr/bin/pg_restore -h 127.0.0.1 -U app \
+  --clean --if-exists --no-owner --exit-on-error -d "$1"

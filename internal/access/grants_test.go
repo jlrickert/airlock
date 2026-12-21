@@ -60,6 +60,7 @@ func TestGrants(t *testing.T) {
 // A grant is for exactly one destination.
 func TestGrantCovers(t *testing.T) {
 	port := &grant{Grant: wire.Grant{Connection: "web-1", Port: 5432}}
+	svc := &grant{Grant: wire.Grant{Connection: "web-1", Service: "db", Port: 5432}}
 	for _, tc := range []struct {
 		name string
 		g    *grant
@@ -69,6 +70,10 @@ func TestGrantCovers(t *testing.T) {
 		{"its port", port, Action{Connection: "web-1", Port: 5432}, true},
 		{"another port", port, Action{Connection: "web-1", Port: 6379}, false},
 		{"another connection", port, Action{Connection: "web-2", Port: 5432}, false},
+		{"a service at its port", port, Action{Connection: "web-1", Service: "db"}, false},
+		{"its service", svc, Action{Connection: "web-1", Service: "db"}, true},
+		{"another service", svc, Action{Connection: "web-1", Service: "cache"}, false},
+		{"its service's port, bare", svc, Action{Connection: "web-1", Port: 5432}, false},
 	} {
 		if got := tc.g.covers(tc.act); got != tc.want {
 			t.Errorf("%s: covers = %v, want %v", tc.name, got, tc.want)

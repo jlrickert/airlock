@@ -17,14 +17,14 @@ const CodeNotAllowed = "tunnel_not_allowed"
 
 // Handler serves GET /tunnel/{connection}?port=N with
 // "Connection: Upgrade" and "Upgrade: airlock-tunnel/1". Bearer auth takes
-// an agent token that lists the port, or an owner's grant for
-// exactly that connection and port. Owner and CLI tokens
+// an agent token that lists the service or port, or an owner's grant for
+// exactly that connection and service or port. Owner and CLI tokens
 // themselves are refused, so a tunnel always passes the owner's approval.
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+wire.TunnelPath+"{connection}", s.serveTunnel)
 	mux.HandleFunc(wire.TunnelPath, func(w http.ResponseWriter, _ *http.Request) {
-		wire.WriteError(w, http.StatusNotFound, wire.CodeBadRequest, "use GET /tunnel/{connection}?port=N")
+		wire.WriteError(w, http.StatusNotFound, wire.CodeBadRequest, "use GET /tunnel/{connection}?service=NAME or ?port=N")
 	})
 	return mux
 }
@@ -37,10 +37,15 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("connection")
 	q := r.URL.Query()
-	req := Request{}
-	var err error
-	if req.Port, err = strconv.Atoi(q.Get("port")); err != nil || req.Port < 1 || req.Port > 65535 {
-		wire.WriteError(w, http.StatusBadRequest, wire.CodeBadRequest, "give port=1-65535")
+	req := Request{Service: q.Get("service")}
+	if req.Service == "" {
+		var err error
+		if req.Port, err = strconv.Atoi(q.Get("port")); err != nil || req.Port < 1 || req.Port > 65535 {
+			wire.WriteError(w, http.StatusBadRequest, wire.CodeBadRequest, "give service=NAME or port=1-65535")
+			return
+		}
+	} else if q.Has("port") || !store.ServiceNameRe.MatchString(req.Service) {
+		wire.WriteError(w, http.StatusBadRequest, wire.CodeBadRequest, "give one of service=NAME and port=N")
 		return
 	}
 	secret, ok := wire.Bearer(r)
@@ -50,7 +55,7 @@ func (s *Service) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	who, err := s.cfg.Access.Bearer(secret, wire.ClientAddr(r), access.EndpointTunnel)
 	if errors.Is(err, access.ErrUnknown) {
-		wire.WriteError(w, http.StatusUnauthorized, wire.CodeUnauthorized, "the tunnel endpoint takes an agent token with tunnel ports, or a grant from airlock tunnel open")
+		wire.WriteError(w, http.StatusUnauthorized, wire.CodeUnauthorized, "the tunnel endpoint takes an agent token with services or tunnel ports, or a grant from airlock tunnel open")
 		return
 	}
 	if who.Kind == access.KindAgent {

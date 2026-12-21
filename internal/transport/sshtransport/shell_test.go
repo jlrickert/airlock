@@ -55,7 +55,7 @@ func (f *fixture) runShell(def *spec.Definition, body string, params map[string]
 }
 
 func TestShellCommandsAreConstantAndPortable(t *testing.T) {
-	for name, c := range map[string]string{"setup": cmdShellSetup, "check": cmdShellCheck, "run": cmdShellRun} {
+	for name, c := range map[string]string{"setup": cmdShellSetup, "check": cmdShellCheck, "run": cmdShellRun, "stream": cmdShellStream} {
 		inner, ok := strings.CutPrefix(c, "exec /bin/sh -c '")
 		if !ok || !strings.HasSuffix(inner, "'") {
 			t.Errorf("%s: not exec /bin/sh -c '...'", name)

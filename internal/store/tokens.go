@@ -67,10 +67,13 @@ type Token struct {
 	// TunnelPorts are the loopback ports an agent token may open tunnels
 	// to, on connections it reaches whose own tunnel_ports also list them.
 	// Empty means no tunnels.
-	TunnelPorts []int     `json:"tunnel_ports,omitempty"`
-	Expires     time.Time `json:"expires,omitzero"`
-	Created     time.Time `json:"created"`
-	Updated     time.Time `json:"updated"`
+	TunnelPorts []int `json:"tunnel_ports,omitempty"`
+	// Services are the connection services, by name, an agent token may
+	// open tunnels to on connections it reaches that have them.
+	Services []string  `json:"services,omitempty"`
+	Expires  time.Time `json:"expires,omitzero"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
 
 	// hash is the SHA-256 of the secret, set on tokens read from the
 	// store.
@@ -144,7 +147,7 @@ func checkToken(t *Token) error {
 	case TokenOwner, TokenCLI:
 		// The API does not apply address or rate limits, so a token
 		// must not claim them.
-		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
+		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.Services)+len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
 			return invalid("%s tokens have no scope, address or rate limits", t.Kind)
 		}
 	default:
@@ -175,6 +178,12 @@ func checkToken(t *Token) error {
 	for _, p := range t.TunnelPorts {
 		if p < 1 || p > 65535 {
 			return invalid("tunnel port %d out of range", p)
+		}
+	}
+	t.Services = normalizeList(t.Services)
+	for _, n := range t.Services {
+		if !ServiceNameRe.MatchString(n) {
+			return invalid("service name %q must match %s", n, ServiceNameRe)
 		}
 	}
 	return nil

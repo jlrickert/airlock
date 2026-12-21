@@ -72,7 +72,7 @@ type Tunnels struct {
 	IdleTimeout   spec.Duration `json:"idle_timeout,omitempty"`
 	MaxDuration   spec.Duration `json:"max_duration,omitempty"`
 	// Lanes is how many SSH channels, each on its own connection to the
-	// server, carry one port tunnel where the connection has a
+	// server, carry one port or socket tunnel where the connection has a
 	// runner: one channel moves at most 2 MiB a round trip. 1 turns lanes
 	// off; at most 32.
 	Lanes int `json:"lanes,omitempty"`

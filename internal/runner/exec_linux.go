@@ -148,6 +148,105 @@ func Execute(ctx context.Context, p *protocol.Plan) (*protocol.Result, error) {
 	}, nil
 }
 
+// ExecuteStream runs a plan as a stream: the script as fd 3, no shell,
+// its own process group, and stdin, stdout and stderr handed over as they
+// are, so bytes pass without a copy in the runner. The whole group is
+// killed on timeout, when ctx ends, and after the script exits. It
+// returns the script's exit code, or 127 when the interpreter did not
+// start.
+func ExecuteStream(ctx context.Context, p *protocol.Plan, stdin, stdout, stderr *os.File) int {
+	script, err := sealedScript(p.Script)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s\ncould not prepare the script\n", protocol.Mark)
+		return 126
+	}
+	defer script.Close()
+	// The mark goes out first: everything after it is the script's.
+	if _, err := fmt.Fprintln(stderr, protocol.Mark); err != nil {
+		return 126
+	}
+	if _, err := fmt.Fprintln(stdout, protocol.Mark); err != nil {
+		return 126
+	}
+	cmd := &exec.Cmd{
+		Path:       p.Argv[0],
+		Args:       p.Argv,
+		Env:        p.Env,
+		Dir:        p.Dir,
+		Stdin:      stdin,
+		Stdout:     stdout,
+		Stderr:     stderr,
+		ExtraFiles: []*os.File{script},
+		SysProcAttr: &syscall.SysProcAttr{
+			Setpgid:   true,
+			Pdeathsig: syscall.SIGKILL,
+		},
+	}
+	if err := cmd.Start(); err != nil {
+		reason := err
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			reason = pe.Err
+		}
+		fmt.Fprintln(stderr, "could not start the interpreter: "+reason.Error())
+		return 127
+	}
+	pgid := cmd.Process.Pid
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	timer := time.NewTimer(p.Timeout)
+	defer timer.Stop()
+	// When the far end goes away sshd closes the pipes, which a script
+	// that is neither reading nor writing would never notice. A closed
+	// reader shows as an error on the write end.
+	// The watcher is done before ExecuteStream returns, so it never polls
+	// a descriptor the caller has closed.
+	gone := make(chan struct{})
+	quit, watched := make(chan struct{}), make(chan struct{})
+	defer func() { close(quit); <-watched }()
+	fds := []unix.PollFd{{Fd: int32(stdout.Fd())}} //nolint:gosec // a file descriptor fits
+	go func() {
+		defer close(watched)
+		for {
+			select {
+			case <-quit:
+				return
+			case <-time.After(time.Second):
+			}
+			if n, err := unix.Poll(fds, 0); err == nil && n > 0 && fds[0].Revents&(unix.POLLERR|unix.POLLNVAL) != 0 {
+				close(gone)
+				return
+			}
+		}
+	}()
+	var waitErr error
+	stopped := false
+	select {
+	case waitErr = <-done:
+	case <-timer.C:
+		stopped = true
+	case <-ctx.Done():
+		stopped = true
+	case <-gone:
+		stopped = true
+	}
+	if stopped {
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		select {
+		case waitErr = <-done:
+		case <-time.After(KillGrace):
+			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			waitErr = <-done
+		}
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	code := exitCode(cmd, waitErr)
+	if stopped && code == 0 {
+		code = 124
+	}
+	return code
+}
+
 func exitCode(cmd *exec.Cmd, err error) int {
 	if cmd.ProcessState == nil {
 		return -1

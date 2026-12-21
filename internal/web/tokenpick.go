@@ -206,6 +206,9 @@ func (s *Server) reachOf(t store.Token) reach {
 		return out
 	}
 	for _, tl := range tools {
+		if tl.Stream {
+			continue
+		}
 		why := t.ToolReason(tl.Name, tl.Tags)
 		switch {
 		case store.Allowed(why):

@@ -17,18 +17,19 @@ import (
 // less what is not edited as text. Every field is written, empty or not,
 // so the text shows what can be set.
 type connJSON struct {
-	Description  string            `json:"description"`
-	Host         string            `json:"host"`
-	Port         int               `json:"port"`
-	User         string            `json:"user"`
-	Credential   string            `json:"credential"`
-	RunnerMode   string            `json:"runner_mode"`
-	Tags         []string          `json:"tags"`
-	Roots        map[string]string `json:"roots"`
-	Vars         map[string]string `json:"vars"`
-	Interpreters map[string]string `json:"interpreters"`
-	Rewrite      []store.Rewrite   `json:"rewrite"`
-	TunnelPorts  []int             `json:"tunnel_ports"`
+	Description  string                   `json:"description"`
+	Host         string                   `json:"host"`
+	Port         int                      `json:"port"`
+	User         string                   `json:"user"`
+	Credential   string                   `json:"credential"`
+	RunnerMode   string                   `json:"runner_mode"`
+	Tags         []string                 `json:"tags"`
+	Roots        map[string]string        `json:"roots"`
+	Vars         map[string]string        `json:"vars"`
+	Interpreters map[string]string        `json:"interpreters"`
+	Rewrite      []store.Rewrite          `json:"rewrite"`
+	TunnelPorts  []int                    `json:"tunnel_ports"`
+	Services     map[string]store.Service `json:"services"`
 }
 
 // notInJSON are connection fields the JSON tab leaves out, and why.
@@ -44,7 +45,7 @@ var notInJSON = map[string]string{
 func jsonOf(c store.Connection) string {
 	j := connJSON{Description: c.Description, Host: c.Host, Port: c.Port, User: c.User, Credential: c.Credential,
 		RunnerMode: c.RunnerMode, Tags: c.Tags, Roots: c.Roots, Vars: c.Vars, Interpreters: c.Interpreters,
-		Rewrite: c.Rewrite, TunnelPorts: c.TunnelPorts}
+		Rewrite: c.Rewrite, TunnelPorts: c.TunnelPorts, Services: c.Services}
 	if j.Tags == nil {
 		j.Tags = []string{}
 	}
@@ -58,6 +59,9 @@ func jsonOf(c store.Connection) string {
 	}
 	if j.TunnelPorts == nil {
 		j.TunnelPorts = []int{}
+	}
+	if j.Services == nil {
+		j.Services = map[string]store.Service{}
 	}
 	b, _ := json.MarshalIndent(j, "", "  ")
 	return string(b) + "\n"
@@ -91,7 +95,7 @@ func readConnJSON(stored store.Connection, text string) (store.Connection, []str
 	c := stored
 	c.Description, c.Host, c.Port, c.User, c.Credential = j.Description, j.Host, j.Port, j.User, j.Credential
 	c.RunnerMode, c.Tags, c.Roots, c.Vars, c.Interpreters = j.RunnerMode, j.Tags, j.Roots, j.Vars, j.Interpreters
-	c.Rewrite, c.TunnelPorts = j.Rewrite, j.TunnelPorts
+	c.Rewrite, c.TunnelPorts, c.Services = j.Rewrite, j.TunnelPorts, j.Services
 	return c, nil
 }
 

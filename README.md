@@ -78,6 +78,13 @@ whatever access you gave the credential. That rules out forced commands and
   `127.0.0.1:PORT` on the server, and only for ports in the connection's
   `tunnel_ports`; an agent token also needs the port in its own list. See
   [Tunnels](#tunnels).
+- **A tunnel service is a name, not an address.** A connection can offer
+  named services; a token lists the names it may open, and the agent learns
+  names and descriptions only. A port or socket service is raw access to
+  whatever listens there, so what it allows is decided by that program's own
+  login (a database role). A script service is only what the script does:
+  the agent gets its bytes, never the command, its parameters or the
+  credentials it uses. See [Tunnel services](#tunnel-services).
 
 There are two kinds of credentials, and they must never mix:
 
@@ -165,7 +172,7 @@ a new secret.
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
-| `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). |
+| `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
 | `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
 
 Durations are Go durations such as `90s` or `1h30m`, or whole days such as
@@ -235,15 +242,15 @@ The other pages do what the CLI does:
 
 - **Scripts**: every tool in one list, built-ins included, filtered as you
   type: search (name, description and tags), tag (picked from the tags in
-  use, airlock's own included), type, kind (script, built-in) and
+  use, airlock's own included), type, kind (script, stream, built-in) and
   "writes". A tag on a row is a link to everything else with it, and the
   filters live in the address (`/scripts?tag=db`). **New script** opens a
   dialog for the name, type, tags (the tags in use to tick, and a field for
-  new ones), then the editor; nothing is saved until you
+  new ones) and "stream script", then the editor; nothing is saved until you
   press Save in it. Each script has four tabs: Overview (description, facts,
   tags, parameters), Source (definition and body), History (versions, diffs,
   make live) and Access (the tokens that may call it, and why: all, by name
-  or by tag). An old version keeps `?version=N` across the tabs.
+  or by tag; for a stream script, the services that use it). An old version keeps `?version=N` across the tabs.
   Tags are edited with **Edit tags** on the Overview, or as chips in the
   editor (the definition's JSON leaves them out); either way a save makes a
   new version.
@@ -574,7 +581,8 @@ A connection has two kinds of named values for its scripts:
   setting a name again replaces its value. A secret's value that appears in
   a script's stdout, stderr or error message, of four characters or more,
   comes back as `[redacted]`, to you and to agents, in kept output and in
-  the audit log too.
+  the audit log too. A stream script's stdout is the tunnel's data and is
+  not changed.
 
 Names are letters, digits and `_`, starting with a letter or `_`. While the
 vault is sealed, no secret can be set and scripts on a connection that has
@@ -591,6 +599,47 @@ accounts on the server must not see.
 Descriptions and examples are for the agent; airlock never treats them as a
 security control. Write them so a model can pick the right tool and
 parameters without trial and error.
+
+### Stream scripts
+
+A definition with `"stream": true` is not a tool. It never appears over MCP
+and no token can select it as one; it runs only as a connection's
+[script service](#tunnel-services). Its stdin and stdout are the tunnel:
+whatever the client sends arrives on stdin, whatever the script prints goes
+back, as raw bytes with no size limit. Its parameters are fixed on the
+service by you (and checked against the schema when the service is saved);
+the client passes none.
+
+```json
+{
+  "name": "db_dump",
+  "type": "shell",
+  "stream": true,
+  "description": "pg_dump (custom format) of one database.",
+  "params": {
+    "type": "object", "additionalProperties": false, "required": ["db"],
+    "properties": {"db": {"type": "string", "enum": ["app", "reports"]}}
+  },
+  "args": ["{db}"],
+  "timeout": "2h"
+}
+```
+
+```sh
+#!/bin/sh
+PGPASSWORD="$AIRLOCK_SECRET_PGPASSWORD" exec /usr/bin/pg_dump -h 127.0.0.1 -U app -Fc "$1"
+```
+
+Everything else is as for a tool: the same types and interpreters, a cleared
+environment with only the connection's variables, secrets and the parameters, its own
+process group, no shell around the arguments. `timeout` defaults to 24h, the
+most allowed; the tunnel's `idle_timeout` and `max_duration` usually end it
+sooner. `fanout`, `dry_run`, `output`, `max_output`, `keep_output` and `examples` do not
+apply and are refused. stderr is not sent to the client; its last part goes
+to the audit record with the exit code. When the client goes away the script
+is stopped. Stream scripts work in every [runner mode](#runner-modes),
+`none` included. A script behind a service cannot be deleted until the
+service is removed.
 
 ### Built-in tools
 
@@ -698,7 +747,8 @@ claude mcp add --transport http airlock https://airlock.example.com:8443/mcp \
 ```
 
 The agent gets one tool per script and built-in it can reach, plus
-`list_targets` (names, descriptions, tags and tools of its targets — no addresses). Each tool takes `target`, and fan-out tools also `targets` or
+`list_targets` (names, descriptions, tags and tools of its targets, and
+[tunnel service](#tunnel-services) names — no addresses). Each tool takes `target`, and fan-out tools also `targets` or
 `tags` (every target with any of them).
 
 ### The same from the CLI
@@ -914,14 +964,15 @@ pg_dump -h 127.0.0.1 -p 15432 -Fd -j 4 -f app.dump app
   the server's send buffer as well. So airlockd stripes each tunnel over
   several **lanes** (`tunnels.lanes`, default 8), each a channel on its own
   pooled SSH connection, and `airlock-runner relay` on the server puts the
-  bytes back in order before they reach the port. The client sees
+  bytes back in order before they reach the port or socket. The client sees
   one ordinary connection. In the dev stack with 80 ms added
   (`mise run bench:tunnel`), a binary `COPY` through one tunnel went from about
   20 MB/s to about 100 MB/s each way.
 - Lanes need a runner on the connection (`kept` or `ephemeral`) and
   `AllowStreamLocalForwarding` on the server (the OpenSSH default). Without
   them, a tunnel uses one channel; the
-  lane count is in the `tunnel_open` audit record.
+  lane count is in the `tunnel_open` audit record. Script
+  services always use one channel.
 - `pg_dump` and `pg_restore` make many small round trips of their own (catalog
   queries, one connection per `-j` job), so over a long link they gain less
   than a plain `COPY`. Parallel jobs (`-Fd -j 4`) still add up.
@@ -930,7 +981,7 @@ pg_dump -h 127.0.0.1 -p 15432 -Fd -j 4 -f app.dump app
   its own timeouts must be longer than `idle_timeout`.
 
 Every tunnel writes `tunnel_open` and `tunnel_close` audit records with the
-token, connection, port, way in (`via`), bytes each way, duration
+token, connection, port or service, way in (`via`), bytes each way, duration
 and why it ended.
 
 **Three words** for where things happen, used below:
@@ -939,7 +990,8 @@ and why it ended.
 - **Entry:** where the client hands over its bytes: a **local port** on its own
   machine, or **direct**, with no listener at all (a program holding the
   stream itself: `--stdio`).
-- **Exit:** where the bytes come out on the server: a listed loopback port. Never anywhere else.
+- **Exit:** where the bytes come out on the server: a listed loopback port or
+  one of the connection's [services](#tunnel-services). Never anywhere else.
 
 `airlock tunnel open` says where it takes the bytes in; it is only shown,
 never used for access.
@@ -952,6 +1004,95 @@ airlock tunnel list                 # open tunnels (with VIA and ENTRY) and gran
 airlock tunnel end tun_1a2b3c4d   # end one tunnel (audited as ended_by_owner)
 airlock tunnel revoke 0f1e2d3c4b5a  # end a grant
 ```
+
+### Tunnel services
+
+`tunnel_ports` gives a client a port number. A **service** gives it a name, and
+lets you decide what is behind the name. This is how to give an AI something
+narrower than a shell: SQL, one protocol on one socket, or one approved command
+whose input and output are the stream.
+
+A connection's service ends in exactly one of three places:
+
+| Kind | Ends in | Use it for |
+|---|---|---|
+| `port` | `127.0.0.1:PORT` on the server | a database, an admin UI, a mail or FTP daemon on loopback |
+| `socket` | a unix socket on the server | PostgreSQL or MySQL sockets, a custom command server |
+| `script` | an approved [stream script](#stream-scripts) with parameters you fix | a dump, a restore, a log follower, any "do this one thing" wrapper |
+
+```sh
+airlock connection update db-1 \
+  --set-service sql=port:5432 --service-description sql="PostgreSQL, role app_ro" \
+  --set-service pg=socket:/var/run/postgresql/.s.PGSQL.5432 \
+  --set-service dump_app=script:db_dump --service-param dump_app.db=app \
+  --service-description dump_app="A pg_dump of the app database"
+airlock connection update db-1 --unset-service pg
+airlock connection show db-1          # lists them
+```
+
+(`connection create` takes the same as `--service NAME=KIND:VALUE`.) Names are
+lower-case letters, digits, `_` and `-`. In the GUI they are a text field on the
+connection's Settings tab, one per line: `sql = port 5432 # PostgreSQL`.
+A socket service needs `AllowStreamLocalForwarding yes` on the server (the
+OpenSSH default). Services share the tunnel limits and audit records with
+ports; the records carry the service name.
+
+**Time limits per service.** A service can replace airlockd's `idle_timeout`
+and `max_duration` for its own tunnels, up to 168h each. Raise them for long
+transfers, such as a restore that builds indexes and sends nothing for an
+hour. A grant's or token's expiry still ends the tunnel first.
+
+```sh
+airlock connection update db-1 --service-idle-timeout sql=3h --service-max-duration sql=72h
+airlock connection update db-1 --service-idle-timeout sql=0   # back to airlockd's
+```
+
+In the GUI's services field: `sql = port 5432 idle_timeout=3h max_duration=72h # PostgreSQL`.
+
+**Tokens list names.** A token may open a service when it lists the name and
+the connection is in its scope. One name can exist on many connections, so a
+token with `sql` and a tag gets SQL on all of them, whatever port
+each one uses.
+
+```sh
+airlock token create mover --tag prod --service dump_app
+airlock token update mover --add-service sql --remove-service dump_app
+```
+
+**What the agent sees.** `list_targets` and `airlock target list` show each
+target's service names and your descriptions, and nothing else: not the port,
+the socket path, the script or its parameters. A refusal reads the same
+whatever the reason.
+
+**Opening one.** Through the CLI, `--service` takes the place of `--port`:
+
+```sh
+airlock tunnel open db-1 --service sql --listen 127.0.0.1:15432
+airlock tunnel open db-1 --service dump_app --stdio > app.dump
+airlock tunnel open db-2 --service restore_app --stdio < app.dump
+```
+
+A port service can also be opened by its number (`--port 5432`) by anyone allowed the service, for clients that only know
+ports.
+
+**A database copy with no password on the AI's side.** The scripts read the
+database password from a connection secret (`airlock secret set
+PGPASSWORD --connection db-1`, passed as `AIRLOCK_SECRET_PGPASSWORD`) or from the
+account's own `~/.pgpass`. The token
+holds two names:
+
+```sh
+airlock tunnel open db-1 --service dump_app --stdio --token-name mover |
+  airlock tunnel open db-2 --service restore_app --stdio --token-name mover
+```
+
+That token cannot open a SQL session or reach any other port.
+
+**When a script fails.** If a stream script exits non-zero, airlockd breaks the
+client's connection instead of closing it, so `airlock tunnel open` ends with
+an error and a cut-off dump is not taken for a whole one; the `tunnel_close`
+audit record has the exit code and the end of the script's stderr. Not built: filtering inside a protocol, such as read-only SQL. Give the
+service's users a database role that can only do what you mean to allow.
 
 ## Runner modes
 
@@ -990,7 +1131,7 @@ For a script the runner is one-shot in both of its modes. The one thing that
 stays running is a tunnel **relay** (`airlock-runner relay`), one per pooled
 SSH connection that carries striped tunnels: it listens on a socket in a
 private folder under `~/.airlock/relay-*`, accepts only lanes that present the
-secret airlockd gave it on stdin, reaches only the loopback port the
+secret airlockd gave it on stdin, reaches only the loopback port or socket the
 tunnel was granted, and exits and removes its folder when that SSH connection
 closes (leftovers are swept by the next one). `airlock connection uninstall
 NAME` removes the runner and stops the relay, which ends striped tunnels open
@@ -1093,7 +1234,7 @@ mise run stack         # build and start; bare (empty database)
 mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # connections web-1, web-2 (ephemeral runner),
                        # web-2-bare (no runner), web-1-pw,
-                       # agent token dev-agent (all tools, ports 8080 and 5432) and agent token dev-db (web-1, tools tagged db)
+                       # agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app) and agent token dev-db (web-1, tools tagged db)
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner (tab completion on);
                        # `mise run shell` is the same
 mise run shell:agent   # shell with only the dev-agent token: what an agent gets
@@ -1106,7 +1247,7 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 |---|---|---|
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
 | web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
-| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports. |
+| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). |
 
 Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
 (gitignored) on the first `mise run stack`. Open the GUI at `localhost`, not
@@ -1164,7 +1305,7 @@ live catalog changes, replacement of a tampered runner, sweeping of stale
 ephemeral folders, blocking after one rejected login, what the agent sees,
 GUI sign-in and sign-out, CLI login and `mcp headers`, tunnels over HTTPS (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
 PostgreSQL `pg_dump`/`pg_restore` through tunnels, compared row for row,
-striped tunnels (lanes in the audit log, one lane without a runner),
+striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

@@ -27,7 +27,7 @@ type connForm struct {
 	Name, Description, Host, Port, User, Credential string
 	RunnerMode                                      string
 	Vars, Roots, Interpreters                       string
-	TunnelPorts                                     string
+	TunnelPorts, Services                           string
 	// Tags are the ticked tags; NewTags is the new-tags field as sent.
 	Tags    []string
 	NewTags string
@@ -85,7 +85,8 @@ func (f connForm) KV(name string) kvView {
 func formOf(c store.Connection) connForm {
 	return connForm{Name: c.Name, Description: c.Description, Host: c.Host, Port: strconv.Itoa(c.Port), User: c.User,
 		Credential: c.Credential, RunnerMode: c.RunnerMode, Tags: c.Tags, Vars: formatPairs(c.Vars),
-		Roots: formatPairs(c.Roots), Interpreters: formatPairs(c.Interpreters), TunnelPorts: formatPorts(c.TunnelPorts)}
+		Roots: formatPairs(c.Roots), Interpreters: formatPairs(c.Interpreters), TunnelPorts: formatPorts(c.TunnelPorts),
+		Services: formatServices(c.Services)}
 }
 
 // parsePairs reads one name=value pair per line. Blank lines are skipped;
@@ -169,7 +170,7 @@ func connFromForm(r *http.Request) (store.Connection, connForm, []string) {
 	get := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	f := connForm{Name: get("name"), Description: get("description"), Host: get("host"), Port: get("port"),
 		User: get("user"), Credential: get("credential"), RunnerMode: get("runner_mode"),
-		TunnelPorts: r.PostFormValue("tunnel_ports"), Modes: map[string]string{},
+		TunnelPorts: r.PostFormValue("tunnel_ports"), Services: r.PostFormValue("services"), Modes: map[string]string{},
 		HostKey: get("host_key"), HostKeyFor: get("host_key_for"), Expected: get("expected")}
 	f.Vars, f.Modes["vars"] = readKV(r.PostForm, "vars")
 	f.Roots, f.Modes["roots"] = readKV(r.PostForm, "roots")
@@ -204,6 +205,9 @@ func connFromForm(r *http.Request) (store.Connection, connForm, []string) {
 		problems = append(problems, "The "+err.Error()+".")
 	}
 	c.TunnelPorts = ports
+	if c.Services, err = parseServices(f.Services); err != nil {
+		problems = append(problems, err.Error()+".")
+	}
 	return c, f, problems
 }
 

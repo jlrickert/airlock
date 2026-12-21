@@ -17,6 +17,9 @@
 {{- template "section" (section "body" "Script" "script-body" $d)}}
 {{- else if eq $d.Tab "history"}}
 {{- template "section" (section "history" "History" "script-history" . (count (len $d.History)))}}
+{{- else if $d.Shown.Definition.Stream}}
+{{- template "section" (section "access" "Services that run it" "script-services" $d (count (len $d.Services))
+  (help "About stream scripts" "A stream script is never a tool. A token reaches it by listing the service's name."))}}
 {{- else}}
 {{- template "section" (section "access" "Tokens that may call it" "table"
   (table "script-access-row" $d.Access (cols "Token" "Why" "On") (empty "No agent token may call it. A token gets it with all tools, by its name, or by a tag it has, unless the token denies it."))
@@ -24,7 +27,7 @@
 {{- end}}
 {{- template "confirm" (confirm .CSRF "edit-tags" (print "Tags of " $d.Name) (print "/scripts/" $d.Name "/tags") "Save tags" (open $d.TagsOpen) (body "script-tags" $d))}}
 {{- template "confirm" (confirm .CSRF "delete-script" (print "Delete " $d.Name "?") (print "/scripts/" $d.Name "/delete") "Delete" danger
-  (text (print "The script and all " (len $d.History) " of its versions are removed. Agents lose the tool at once.")))}}
+  (text (print "The script and all " (len $d.History) " of its versions are removed. It must not be behind a tunnel service. Agents lose the tool at once.")))}}
 {{end}}
 
 {{define "script-actions"}}
@@ -46,6 +49,7 @@
   <dt>Output</dt><dd>{{with .Output}}{{or .Format "text"}}{{if .Schema}}, with a schema{{end}}{{else}}text{{end}}</dd>
   <dt>Writes</dt><dd>{{if .Writes}}yes{{else}}no{{end}}</dd>
   <dt>Fan-out</dt><dd>{{if .Fanout}}yes{{else}}no{{end}}</dd>
+  {{- if .Stream}}<dt>Stream</dt><dd>yes: runs only as a connection's service</dd>{{end}}
   <dt>Tags</dt><dd class="tags-row">{{if $d.Tags}}<ul class="chips">{{range $d.Tags}}<li><a class="chip" href="{{.URL}}" title="Tools with this tag">{{.Text}}</a></li>{{end}}</ul>{{else}}none{{end}}
     {{- if not $d.Old}} <button type="button" class="link" commandfor="edit-tags" command="show-modal">Edit tags</button>{{end}}</dd>
   {{- with $d.Shown.Note}}<dt>Note</dt><dd>{{.}}</dd>{{end}}
@@ -89,6 +93,14 @@
 </tr>
 {{- end}}
 {{- end}}
+
+{{define "script-services"}}
+{{- if .Services}}
+<ul>{{range .Services}}<li><code>{{.}}</code></li>{{end}}</ul>
+{{- else}}
+{{- template "empty" "No connection runs it yet. Add a script service on a connection's Settings tab."}}
+{{- end}}
+{{end}}
 
 {{define "script-access-row"}}
 <tr>

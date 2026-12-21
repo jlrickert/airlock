@@ -44,8 +44,8 @@ func TestToolTabFilters(t *testing.T) {
 	page := rm.do(req{method: "GET", path: conn})
 	expect(t, page, 200, `hx-get="/connections/web-1/tools"`, `hx-target="#tools"`, `id="f-q"`, `<option value="builtin">built-ins</option>`,
 		`href="/connections/web-1/tools?tag=db"`, `href="/run/db_wipe?connection=web-1"`)
-	if strings.Contains(page.Body.String(), `id="f-connection"`) {
-		t.Error("the connection tab offers a connection filter")
+	if strings.Contains(page.Body.String(), `value="stream"`) || strings.Contains(page.Body.String(), `id="f-connection"`) {
+		t.Error("the connection tab offers the stream kind or a connection filter")
 	}
 	checkNoInline(t, conn, page.Body.String())
 	for q, want := range map[string]string{

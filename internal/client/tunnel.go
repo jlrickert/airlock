@@ -31,6 +31,12 @@ func (c *Client) DialTunnel(ctx context.Context, bearer, connection string, port
 	return c.upgrade(ctx, bearer, wire.TunnelPath+url.PathEscape(connection)+"?port="+strconv.Itoa(port), wire.TunnelProtocol, meta)
 }
 
+// DialService opens one tunnel to a named service on the connection's
+// server, the way DialTunnel does for a port.
+func (c *Client) DialService(ctx context.Context, bearer, connection, service string, meta http.Header) (net.Conn, error) {
+	return c.upgrade(ctx, bearer, wire.TunnelPath+url.PathEscape(connection)+"?service="+url.QueryEscape(service), wire.TunnelProtocol, meta)
+}
+
 // upgrade opens a connection to path on the server and switches it to
 // protocol with an HTTP/1.1 Upgrade.
 func (c *Client) upgrade(ctx context.Context, bearer, path, protocol string, extra http.Header) (net.Conn, error) {

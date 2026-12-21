@@ -35,8 +35,10 @@ func (g *grant) covers(act Action) bool {
 	switch {
 	case g.Connection != act.Connection:
 		return false
+	case act.Service != "":
+		return g.Service == act.Service
 	}
-	return g.Port == act.Port
+	return g.Service == "" && g.Port == act.Port
 }
 
 func newSecret() (secret, id string, err error) {
@@ -48,7 +50,7 @@ func newSecret() (secret, id string, err error) {
 }
 
 // Grants holds owners' tunnel grants, keyed by the secret's hash. A grant
-// lets an owner's CLI open tunnels to one port on one
+// lets an owner's CLI open tunnels to one port or one service on one
 // connection: the owner's token never reaches /tunnel itself, as a grant
 // is issued by a (passkey-approved) API request and is worth only that
 // destination. Grants live in memory; a restart drops them.
@@ -79,7 +81,7 @@ func (g *Grants) sweep(now time.Time) {
 	}
 }
 
-// Issue makes a grant for tok from want's Connection, Port,
+// Issue makes a grant for tok from want's Connection, Port, Service,
 // Entry and Expires, and returns its secret, which is not kept.
 func (g *Grants) Issue(tok store.Token, want wire.Grant) (string, wire.Grant, error) {
 	now := g.now()
@@ -96,7 +98,7 @@ func (g *Grants) Issue(tok store.Token, want wire.Grant) (string, wire.Grant, er
 	if err != nil {
 		return "", wire.Grant{}, err
 	}
-	gr := &grant{Grant: wire.Grant{ID: id, Token: tok.Name, Connection: want.Connection, Port: want.Port,
+	gr := &grant{Grant: wire.Grant{ID: id, Token: tok.Name, Connection: want.Connection, Port: want.Port, Service: want.Service,
 		Entry: want.Entry, Created: now, Expires: want.Expires}, owner: tok}
 	g.m[store.HashToken(secret)] = gr
 	return secret, gr.Grant, nil

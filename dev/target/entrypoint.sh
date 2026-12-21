@@ -34,7 +34,7 @@ if [ ! -s /srv/files/big.bin ]; then
 fi
 runuser -u nobody -- python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/files >/dev/null 2>&1 &
 # PostgreSQL at 127.0.0.1:5432 only (Debian's default listen_addresses and
-# pg_hba): role and
+# pg_hba, plus password login for app on the unix socket): role and
 # database app, password airlock-dev-db. It starts in
 # the background so sshd is not kept waiting; stack.sh waits for both.
 (
@@ -42,6 +42,7 @@ runuser -u nobody -- python3 -m http.server 8080 --bind 127.0.0.1 --directory /s
   if [ "$(runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = 'app'")" != 1 ]; then
     runuser -u postgres -- psql -q -c "create role app login password 'airlock-dev-db'" -c "create database app owner app"
   fi
+  # app_copy is where the dev stack's restore_copy service restores to.
   if [ "$(runuser -u postgres -- psql -tAc "select 1 from pg_database where datname = 'app_copy'")" != 1 ]; then
     runuser -u postgres -- psql -q -c "create database app_copy owner app"
   fi
