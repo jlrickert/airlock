@@ -23,11 +23,12 @@ const maxGrants = 256
 var ErrFull = errors.New("too many open grants")
 
 // grant is a live grant: what it is for (wire.Grant), the token that
-// asked for it. Tying the grant to
+// asked for it, and for a shell pass that it is one. Tying the grant to
 // its token means revoking or replacing that token ends the grant.
 type grant struct {
 	wire.Grant
 	owner store.Token
+	shell bool
 }
 
 // covers reports whether the grant is for exactly this.
@@ -35,6 +36,8 @@ func (g *grant) covers(act Action) bool {
 	switch {
 	case act.Reach || g.Connection != act.Connection:
 		return false
+	case g.shell || act.Shell:
+		return g.shell && act.Shell
 	case act.Service != "":
 		return g.Service == act.Service
 	}
@@ -165,4 +168,70 @@ func (g *Grants) List() []wire.Grant {
 	}
 	slices.SortFunc(out, func(a, b wire.Grant) int { return a.Created.Compare(b.Created) })
 	return out
+}
+
+// Pass is a single-use grant for one subject: a shell on a connection.
+type Pass struct {
+	ID string `json:"id"`
+	// Token is the owner or CLI session token it was issued to.
+	Token string `json:"token"`
+	// Subject is what it is good for: a connection.
+	Subject string    `json:"subject"`
+	Expires time.Time `json:"expires"`
+
+	owner store.Token
+}
+
+// Passes holds single-use passes, keyed by the secret's hash.
+type Passes struct {
+	// Now is the clock (default time.Now).
+	Now func() time.Time
+
+	mu sync.Mutex
+	m  map[string]Pass
+}
+
+func (p *Passes) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+// Issue makes a pass for tok to subject until expires and returns its
+// secret, which is not kept.
+func (p *Passes) Issue(tok store.Token, subject string, expires time.Time) (string, Pass, error) {
+	now := p.now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.m == nil {
+		p.m = map[string]Pass{}
+	}
+	for k, v := range p.m {
+		if !now.Before(v.Expires) {
+			delete(p.m, k)
+		}
+	}
+	if len(p.m) >= maxGrants {
+		return "", Pass{}, ErrFull
+	}
+	secret, id, err := newSecret()
+	if err != nil {
+		return "", Pass{}, err
+	}
+	pass := Pass{ID: id, Token: tok.Name, Subject: subject, Expires: expires, owner: tok}
+	p.m[store.HashToken(secret)] = pass
+	return secret, pass, nil
+}
+
+// Take returns the live pass for a secret and drops it: a pass is good
+// once.
+func (p *Passes) Take(secret string) (Pass, bool) {
+	now := p.now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	k := store.HashToken(secret)
+	pass, ok := p.m[k]
+	delete(p.m, k)
+	return pass, ok && now.Before(pass.Expires)
 }

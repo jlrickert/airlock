@@ -70,10 +70,13 @@ type Token struct {
 	TunnelPorts []int `json:"tunnel_ports,omitempty"`
 	// Services are the connection services, by name, an agent token may
 	// open tunnels to on connections it reaches that have them.
-	Services []string  `json:"services,omitempty"`
-	Expires  time.Time `json:"expires,omitzero"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
+	Services []string `json:"services,omitempty"`
+	// Shell lets an agent token open shells and run commands on the
+	// connections it reaches that allow shells. Off by default.
+	Shell   bool      `json:"shell,omitempty"`
+	Expires time.Time `json:"expires,omitzero"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
 
 	// hash is the SHA-256 of the secret, set on tokens read from the
 	// store.
@@ -147,7 +150,7 @@ func checkToken(t *Token) error {
 	case TokenOwner, TokenCLI:
 		// The API does not apply address or rate limits, so a token
 		// must not claim them.
-		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.Services)+len(t.CIDRs) > 0 || t.RatePerMinute != 0 {
+		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.Services)+len(t.CIDRs) > 0 || t.Shell || t.RatePerMinute != 0 {
 			return invalid("%s tokens have no scope, address or rate limits", t.Kind)
 		}
 	default:

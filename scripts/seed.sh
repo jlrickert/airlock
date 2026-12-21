@@ -55,6 +55,8 @@ Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell
   airlock tunnel open web-1 --service dump_app --stdio > app.dump    # a script service: bytes only, no password
   airlock tunnel open web-1 --service restore_copy --stdio < app.dump
   ssh -i /dev-state/keys/id_ed25519 -p 2222 -W dump_app:1 web-1@gateway > app.dump
+  airlock shell web-1                          # a recorded shell (web-1 has allow_shell)
+  airlock shell web-1 -- uname -a
 
 Every script is a tool on every connection; a token picks which it may call.
 dev-agent has all tools; dev-db only the ones tagged db (db_size), on
@@ -67,6 +69,9 @@ web-1. Compare:
 
 dev-agent may open the services sql and dump_app on web-1 (airlock target list
 shows the names), not restore_copy or pg.
+
+dev-agent has no shell: agents get shells only from a token
+made with --shell, and only on connections with allow_shell.
 
 Connect Claude Code (on the host) with the dev agent token:
   claude mcp add --transport http airlock-dev http://127.0.0.1:8443/mcp --header "Authorization: Bearer \$(cat .dev/agent.token)"

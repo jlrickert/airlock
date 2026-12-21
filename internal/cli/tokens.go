@@ -124,7 +124,7 @@ func tokenCmd(a *App) *cobra.Command {
 	})
 
 	var conns, tags, denyConns, denyTags, tools, toolTags, denyTools, denyToolTags, cidrs, tports, svcs []string
-	var allConns, allTools, save bool
+	var allConns, allTools, shell, save bool
 	var rate, expires string
 	create := &cobra.Command{
 		Use:   "create NAME",
@@ -134,7 +134,7 @@ func tokenCmd(a *App) *cobra.Command {
 			t := store.Token{Name: args[0], Kind: store.TokenAgent,
 				Connections: store.Scope{All: allConns, Names: conns, Tags: tags, DenyNames: denyConns, DenyTags: denyTags},
 				Tools:       store.Scope{All: allTools, Names: tools, Tags: toolTags, DenyNames: denyTools, DenyTags: denyToolTags},
-				CIDRs:       cidrs, Services: svcs}
+				CIDRs:       cidrs, Shell: shell, Services: svcs}
 			var err error
 			if err := checkCIDRs(cidrs); err != nil {
 				return err
@@ -192,6 +192,7 @@ func tokenCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&svcs, "service", nil, "connection service the token may open, by name, on its connections that have it (repeatable)")
 	f.StringVar(&rate, "rate", "", "rate limit, e.g. 60/min")
 	f.StringVar(&expires, "expires", "", "lifetime, e.g. 30d (default never)")
+	f.BoolVar(&shell, "shell", false, "allow shells on its connections that allow shells (recorded)")
 	f.BoolVar(&save, "save", false, "keep the secret on this machine under the token's name instead of printing it (as airlock token save)")
 	c.AddCommand(create)
 
@@ -212,6 +213,7 @@ func tokenCmd(a *App) *cobra.Command {
 	}
 	var addCIDR, rmCIDR, addTP, rmTP, addS, rmS []string
 	var uAllConns, uAll, uRate, uExpires string
+	var uShell bool
 	update := &cobra.Command{
 		Use:   "update NAME",
 		Short: "On the gateway: change a token's scope",
@@ -274,6 +276,9 @@ func tokenCmd(a *App) *cobra.Command {
 					return err
 				}
 			}
+			if cmd.Flags().Changed("shell") {
+				t.Shell = uShell
+			}
 			if err := a.call(cmd.Context(), "PUT", client.Path("tokens", args[0]), t, &t); err != nil {
 				return err
 			}
@@ -296,6 +301,7 @@ func tokenCmd(a *App) *cobra.Command {
 	uf.StringVar(&uAll, "all-tools", "", "true or false")
 	uf.StringVar(&uRate, "rate", "", "new rate limit, e.g. 60/min, or none")
 	uf.StringVar(&uExpires, "expires", "", "new lifetime from now, e.g. 30d, or never")
+	uf.BoolVar(&uShell, "shell", false, "allow shells (--shell=false turns them off)")
 	c.AddCommand(update)
 
 	c.AddCommand(&cobra.Command{
@@ -365,6 +371,7 @@ func (a *App) showToken(t store.Token) {
 	if t.Kind == store.TokenAgent {
 		fmt.Fprintf(a.Out, "services:    %s\n", orDash(strings.Join(t.Services, ", ")))
 		fmt.Fprintf(a.Out, "tunnels:     %s\n", orDash(joinPorts(t.TunnelPorts)))
+		fmt.Fprintf(a.Out, "shell:       %s\n", map[bool]string{true: "allowed on connections that allow shells (recorded)", false: "-"}[t.Shell])
 	}
 	rate := "-"
 	if t.RatePerMinute > 0 {

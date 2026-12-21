@@ -49,6 +49,7 @@ type ConnectionDefaults struct {
 	Port       int               `json:"port,omitempty"`
 	Credential string            `json:"credential,omitempty"`
 	Tags       []string          `json:"tags,omitempty"`
+	AllowShell bool              `json:"allow_shell,omitempty"`
 	Roots      map[string]string `json:"roots,omitempty"`
 }
 
@@ -123,7 +124,7 @@ func checkSettings(tx *bolt.Tx, in *Settings) error {
 
 // ApplyDefaults fills what a connection create left out from the
 // settings: runner mode, user, port and credential. Tags and roots are
-// never filled here: a create that leaves them out means none.
+// never filled here, and nor are shells: a create that leaves them out means none.
 func (s *Store) ApplyDefaults(c *Connection) {
 	d := s.Settings().NewConnection
 	if c.RunnerMode == "" {

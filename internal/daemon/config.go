@@ -47,6 +47,11 @@ type Config struct {
 	Servers Servers `json:"servers"`
 	// Tunnels bounds tunnels to servers' loopback ports.
 	Tunnels Tunnels `json:"tunnels"`
+	// Shells bounds shells. Shells are only ever opened on
+	// connections that allow them.
+	Shells Shells `json:"shells"`
+	// Recordings says where shell recordings go and how long they stay.
+	Recordings Recordings `json:"recordings"`
 	// Outputs bounds output kept for agents to read later (read_output),
 	// when a tool prints more than it may return.
 	Outputs Outputs `json:"outputs"`
@@ -107,6 +112,30 @@ type Outputs struct {
 	TTL       spec.Duration `json:"ttl,omitempty"`
 	MaxSize   spec.Size     `json:"max_size,omitempty"`
 	MaxMemory spec.Size     `json:"max_memory,omitempty"`
+}
+
+// Shells bounds shells. Zero fields take the defaults: 4 per connection,
+// 30m idle, 12h at most.
+type Shells struct {
+	PerConnection int           `json:"per_connection,omitempty"`
+	IdleTimeout   spec.Duration `json:"idle_timeout,omitempty"`
+	MaxDuration   spec.Duration `json:"max_duration,omitempty"`
+}
+
+// Recordings places shell recordings. Zero fields take the defaults:
+// state_dir/recordings, kept 90 days, at most 1GiB each.
+type Recordings struct {
+	Dir       string        `json:"dir,omitempty"`
+	Retention spec.Duration `json:"retention,omitempty"`
+	MaxSize   spec.Size     `json:"max_size,omitempty"`
+}
+
+// RecordingsPath is where shell recordings go.
+func (c *Config) RecordingsPath() string {
+	if c.Recordings.Dir != "" {
+		return c.Recordings.Dir
+	}
+	return filepath.Join(c.StateDir, "recordings")
 }
 
 // Web configures the GUI listener.
@@ -221,6 +250,12 @@ func (c *Config) check() error {
 	if c.Tunnels.Lanes < 0 || c.Tunnels.Lanes > stripe.MaxLanes {
 		p = append(p, fmt.Sprintf("tunnels.lanes must be between 1 and %d (0 for the default, %d)", stripe.MaxLanes, DefaultTunnelLanes))
 	}
+	if sh := c.Shells; sh.PerConnection < 0 {
+		p = append(p, "shells limits must not be negative")
+	}
+	if r := c.Recordings; r.MaxSize < 0 {
+		p = append(p, "recordings.max_size must not be negative")
+	}
 	if o := c.Outputs; o.TTL > spec.Duration(24*time.Hour) {
 		p = append(p, "outputs.ttl must be between 0 (the default, 1h) and 24h")
 	}
@@ -229,6 +264,9 @@ func (c *Config) check() error {
 	}
 	if o := c.Outputs; o.MaxMemory < 0 || (o.MaxMemory > 0 && o.MaxMemory < o.MaxSize) {
 		p = append(p, "outputs.max_memory must not be negative or below outputs.max_size")
+	}
+	if d := c.Recordings.Dir; d != "" && !filepath.IsAbs(d) {
+		p = append(p, "recordings.dir must be an absolute path")
 	}
 	if c.Web != nil {
 		p = append(p, c.Web.check()...)

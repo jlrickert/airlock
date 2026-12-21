@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os/exec"
@@ -31,9 +32,25 @@ type testServer struct {
 	// banner, if set, is printed on stdout and stderr before each command,
 	// as a login shell's startup files might.
 	banner string
+	// requests records session requests other than exec (pty-req TERM
+	// WxH, window-change WxH, env K=V, shell).
+	requests []string
 	// noStreamLocal refuses socket forwarding, as sshd with
 	// AllowStreamLocalForwarding no.
 	noStreamLocal bool
+}
+
+func (s *testServer) note(r string) {
+	s.mu.Lock()
+	s.requests = append(s.requests, r)
+	s.mu.Unlock()
+}
+
+// Requests returns the recorded session requests.
+func (s *testServer) Requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.requests...)
 }
 
 func newTestServer(t *testing.T, userKey ssh.PublicKey, password string) *testServer {
@@ -119,12 +136,37 @@ func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	done := make(chan struct{})
 	for req := range reqs {
 		switch req.Type {
-		case "exec":
-			if cmd != nil || len(req.Payload) < 4 {
+		case "pty-req":
+			var p struct {
+				Term          string
+				Cols, Rows    uint32
+				Width, Height uint32
+				Modes         string
+			}
+			ok := ssh.Unmarshal(req.Payload, &p) == nil
+			s.note(fmt.Sprintf("pty-req %s %dx%d", p.Term, p.Cols, p.Rows))
+			_ = req.Reply(ok, nil)
+		case "window-change":
+			var p struct{ Cols, Rows, Width, Height uint32 }
+			_ = ssh.Unmarshal(req.Payload, &p)
+			s.note(fmt.Sprintf("window-change %dx%d", p.Cols, p.Rows))
+		case "env":
+			var p struct{ Name, Value string }
+			_ = ssh.Unmarshal(req.Payload, &p)
+			s.note("env " + p.Name + "=" + p.Value)
+			_ = req.Reply(true, nil)
+		case "exec", "shell":
+			if cmd != nil || (req.Type != "shell" && len(req.Payload) < 4) {
 				_ = req.Reply(false, nil)
 				continue
 			}
-			line := string(req.Payload[4:])
+			line := "exec /bin/sh"
+			switch req.Type {
+			case "exec":
+				line = string(req.Payload[4:])
+			default:
+				s.note("shell")
+			}
 			s.mu.Lock()
 			s.commands = append(s.commands, line)
 			s.mu.Unlock()

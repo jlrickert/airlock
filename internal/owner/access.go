@@ -2,6 +2,7 @@ package owner
 
 import (
 	"errors"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
@@ -12,12 +13,15 @@ import (
 )
 
 // Grant and session records. A grant's Subject is its ID, an ended
-// session's its ID with class tunnel or login.
+// session's its ID with class tunnel, shell or login.
 const (
 	GrantIssue  = "grant_issue"
 	GrantRevoke = "grant_revoke"
 	SessionEnd  = "session_end"
 )
+
+// PassFor is how long the owner has to use a shell grant once it is issued (after approval). Each is good for one use.
+const PassFor = 2 * time.Minute
 
 func errBusy(err error) error { return refuse(wire.CodeBusy, "%v", err) }
 
@@ -75,7 +79,31 @@ func (s *Service) RevokeGrant(who audit.Actor, id string) error {
 	return nil
 }
 
-// End ends an open tunnel or SSH login (a login with what is open
+// GrantShell issues a single-use grant to open one shell on a connection,
+// bound to tok, the caller's own token.
+func (s *Service) GrantShell(who audit.Actor, tok store.Token, connection string) (wire.ShellGrant, error) {
+	if s.Shells == nil {
+		return wire.ShellGrant{}, errNoShells
+	}
+	conn, err := s.Store.GetConnection(connection)
+	if err != nil {
+		return wire.ShellGrant{}, err
+	}
+	if !conn.AllowShell {
+		return wire.ShellGrant{}, badRequest("%s does not allow shells; turn them on with airlock connection update %s --allow-shell", conn.Name, conn.Name)
+	}
+	secret, g, err := s.Access.Shells.Issue(tok, conn.Name, s.now().Add(PassFor))
+	if errors.Is(err, access.ErrFull) {
+		return wire.ShellGrant{}, errBusy(err)
+	}
+	if err != nil {
+		return wire.ShellGrant{}, err
+	}
+	s.record(GrantIssue, who, conn.Name, g.ID, nil, "shell", true, "expires", g.Expires)
+	return wire.ShellGrant{ID: g.ID, Connection: conn.Name, Expires: g.Expires, Secret: secret}, nil
+}
+
+// End ends an open tunnel, shell or SSH login (a login with what is open
 // in it).
 func (s *Service) End(who audit.Actor, class live.Class, id string) error {
 	if s.Live == nil {

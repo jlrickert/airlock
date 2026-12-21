@@ -57,6 +57,8 @@ func TestEndTakesChildren(t *testing.T) {
 	login.Open("ssh_1", func() any { return wire.LoginInfo{ID: "ssh_1"} })
 	tun, _ := r.Start(Tunnel, principal("ssh_1"), "web-1")
 	tun.Open("tun_1", func() any { return wire.TunnelInfo{ID: "tun_1", Parent: "ssh_1"} })
+	sh, _ := r.Start(Shell, principal("ssh_1"), "web-1")
+	sh.Open("rec_1", func() any { return wire.ShellInfo{ID: "rec_1", Parent: "ssh_1"} })
 	other, _ := r.Start(Tunnel, principal("ssh_2"), "web-1")
 	other.Open("tun_2", func() any { return wire.TunnelInfo{ID: "tun_2", Parent: "ssh_2"} })
 
@@ -74,7 +76,7 @@ func TestEndTakesChildren(t *testing.T) {
 	if conn, ok := r.End(Login, "ssh_1", ReasonEnded); !ok || conn != "web-1" {
 		t.Fatalf("End: %q %v", conn, ok)
 	}
-	for _, s := range []*Session{login, tun} {
+	for _, s := range []*Session{login, tun, sh} {
 		if s.Reason() != ReasonEnded {
 			t.Fatalf("%s: reason %q", s.ID(), s.Reason())
 		}
@@ -87,10 +89,10 @@ func TestEndTakesChildren(t *testing.T) {
 	if tun.Reason() != ReasonEnded {
 		t.Fatalf("reason became %q", tun.Reason())
 	}
-	for _, s := range []*Session{login, tun, other} {
+	for _, s := range []*Session{login, tun, sh, other} {
 		s.Close()
 	}
-	if len(r.Tunnels())+len(r.Logins()) != 0 {
+	if len(r.Tunnels())+len(r.Shells())+len(r.Logins()) != 0 {
 		t.Fatal("closed sessions still listed")
 	}
 }

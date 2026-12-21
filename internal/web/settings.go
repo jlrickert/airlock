@@ -46,7 +46,7 @@ var settingsTabs = tabSet{Base: "/settings", Tabs: []tabDef{{"appearance", "Appe
 // defaultsForm is the new connection defaults as the form shows them.
 func defaultsForm(d store.ConnectionDefaults) connForm {
 	f := connForm{RunnerMode: d.RunnerMode, User: d.User, Credential: d.Credential, Tags: d.Tags,
-		Roots: formatPairs(d.Roots)}
+		Roots: formatPairs(d.Roots), AllowShell: d.AllowShell}
 	if d.Port != 0 {
 		f.Port = strconv.Itoa(d.Port)
 	}
@@ -100,11 +100,13 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 func (s *Server) saveConnectionDefaults(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	get := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
-	f := connForm{RunnerMode: get("runner_mode"), User: get("user"), Port: get("port"), Credential: get("credential"), Modes: map[string]string{}}
+	f := connForm{RunnerMode: get("runner_mode"), User: get("user"), Port: get("port"), Credential: get("credential"),
+		AllowShell: r.PostFormValue("allow_shell") != "", Modes: map[string]string{}}
 	f.Roots, f.Modes["roots"] = readKV(r.PostForm, "roots")
 	f.Tags, f.NewTags = readTags(r.PostForm)
 	d := settingsData{Tab: "connections", Conn: f}
-	in := store.ConnectionDefaults{RunnerMode: f.RunnerMode, User: f.User, Credential: f.Credential, Tags: f.Tags}
+	in := store.ConnectionDefaults{RunnerMode: f.RunnerMode, User: f.User, Credential: f.Credential, Tags: f.Tags,
+		AllowShell: f.AllowShell}
 	if f.Port != "" {
 		n, err := strconv.Atoi(f.Port)
 		if err != nil || n < 1 || n > 65535 {
@@ -121,5 +123,9 @@ func (s *Server) saveConnectionDefaults(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	in.Roots = roots
+	// Shells on by default is as sensitive as turning them on.
+	if in.AllowShell && !s.cfg.Owner.Store.Settings().NewConnection.AllowShell && !s.freshFor(w, r) {
+		return
+	}
 	s.saveSettings(w, r, d, func(st *store.Settings) { st.NewConnection = in })
 }

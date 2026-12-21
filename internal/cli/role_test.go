@@ -57,7 +57,7 @@ func TestAgentMachineHidesOwnerCommands(t *testing.T) {
 			t.Errorf("agent help lists %s:\n%s", hidden, help)
 		}
 	}
-	for _, want := range []string{"target", "tool", "tunnel", "mcp", "use", "whoami", "token"} {
+	for _, want := range []string{"target", "tool", "tunnel", "shell", "mcp", "use", "whoami", "token"} {
 		if !strings.Contains(got, " "+want+" ") {
 			t.Errorf("agent help lacks %s:\n%s", want, help)
 		}

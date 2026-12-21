@@ -49,7 +49,8 @@ func (s *Server) requireFresh(next http.Handler) http.Handler {
 
 // freshFor reports whether the session signed in fully within
 // ReauthWindow; if not, it sends it to /reauth (as requireFresh) and
-// reports false. For changes that are sensitive only sometimes.
+// reports false. For changes that are sensitive only sometimes, such as
+// turning shells on.
 func (s *Server) freshFor(w http.ResponseWriter, r *http.Request) bool {
 	ws, _ := sessionFrom(r.Context())
 	if s.fresh(ws) {

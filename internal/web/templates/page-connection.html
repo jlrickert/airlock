@@ -22,7 +22,7 @@
 <form method="post" action="/connections/{{$d.Conn.Name}}/settings/json" class="unit-grid">
   {{- template "csrf" .CSRF}}
   {{- template "section" (section "json" "Settings as JSON" "conn-json" $d wide stack
-    (help "About the JSON view" "The format of `airlock connection export`, without what is not edited as text: the name, the host key (read it again on the Overview), secrets (the Secrets section) and what airlock keeps itself."))}}
+    (help "About the JSON view" "The format of `airlock connection export`, without what is not edited as text: the name, the host key (read it again on the Overview), secrets (the Secrets section) and what airlock keeps itself. The same rules hold as for the form: turning shells on needs a recent full sign-in."))}}
   <p class="actions page-actions">
     <button type="submit" class="button">Save</button>
     <a class="button quiet" href="/connections/{{$d.Conn.Name}}/settings/json">Discard changes</a>
@@ -85,6 +85,7 @@
 {{- template "conn-secrets" $d}}
 {{- template "section" (section "roots" "Roots and interpreters" "conn-roots" $d stack)}}
 {{- template "section" (section "tunnels" "Tunnels" "conn-tunnels" $d stack)}}
+{{- template "section" (section "shells" "Shells" "conn-shells" $d stack (optIf $c.AllowShell (badge "warn" "allowed")))}}
 {{- template "section" (section "host-key" "Host key" "conn-host-key" .)}}
 {{- if or $d.Report $d.TestError}}
 {{- template "section" (section "test" "Test" "conn-test" $d wide status (optIf $d.Report (badge "ok" "passed")) (optIf (not $d.Report) (badge "err" "failed")))}}
@@ -157,6 +158,7 @@
 {{- template "kvfield" (.KV "vars")}}
 {{- template "kvfield" (.KV "interpreters")}}
 {{- template "conn-tunnel-fields" .}}
+{{- template "conn-shell-field" .}}
 {{end}}
 
 {{define "conn-tools"}}
@@ -238,6 +240,11 @@
   <dt>Services</dt><dd>{{range .Services}}<div><code>{{.Name}}</code> <small>{{.Kind}}</small> <code>{{.Exit}}</code>{{if .Params}} <code>{{.Params}}</code>{{end}}{{if .Limits}} <small>{{.Limits}}</small>{{end}}{{if .Description}} <small>{{.Description}}</small>{{end}}</div>{{else}}none{{end}}</dd>
 </dl>
 {{- template "edit-open" (.EditPart "tunnels")}}
+{{end}}
+
+{{define "conn-shells"}}
+<p>{{if .Conn.AllowShell}}Allowed, for you and for agent tokens that allow shells. Every session is recorded.{{else}}Not allowed.{{end}}</p>
+{{- template "edit-open" (.EditPart "shells")}}
 {{end}}
 
 {{define "conn-host-key"}}
@@ -393,6 +400,12 @@
 {{- $f := .}}
 {{- template "field" (field "tunnel_ports" "Tunnel ports (optional)" (value $f.TunnelPorts) (inputmode "numeric") (help "Ports on the server's loopback that `airlock tunnel open` and the SSH endpoint may reach by number.") (hint "Separated by spaces."))}}
 {{- template "field" (field "services" "Tunnel services (optional)" (value $f.Services) (rows 4) (hint "One per line: name = port 5432, name = socket /run/postgresql/.s.PGSQL.5432, or name = script STREAM_SCRIPT key=value. Optional limits: idle_timeout=3h max_duration=72h (at most 168h). Add a description after \" # \".") (help "Agent tokens list service names and never see where a service ends. A service's own idle_timeout and max_duration replace airlockd's tunnel limits for its tunnels; raise them for long transfers, such as a restore that builds indexes and sends nothing for a while. A grant's or token's expiry still ends a tunnel."))}}
+{{end}}
+
+{{define "conn-shell-field"}}
+{{- template "field" (checkbox "allow_shell" "Allow shells" (checked .AllowShell) (small "for you, and for agent tokens that allow shells")
+  (help "About shells" "Shells and commands with `airlock shell`.")
+  (hint "Every session is recorded, including what is typed. Turning this on needs a recent full sign-in."))}}
 {{end}}
 
 {{define "conn-activity"}}

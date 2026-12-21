@@ -30,6 +30,7 @@ type connJSON struct {
 	Rewrite      []store.Rewrite          `json:"rewrite"`
 	TunnelPorts  []int                    `json:"tunnel_ports"`
 	Services     map[string]store.Service `json:"services"`
+	AllowShell   bool                     `json:"allow_shell"`
 }
 
 // notInJSON are connection fields the JSON tab leaves out, and why.
@@ -45,7 +46,7 @@ var notInJSON = map[string]string{
 func jsonOf(c store.Connection) string {
 	j := connJSON{Description: c.Description, Host: c.Host, Port: c.Port, User: c.User, Credential: c.Credential,
 		RunnerMode: c.RunnerMode, Tags: c.Tags, Roots: c.Roots, Vars: c.Vars, Interpreters: c.Interpreters,
-		Rewrite: c.Rewrite, TunnelPorts: c.TunnelPorts, Services: c.Services}
+		Rewrite: c.Rewrite, TunnelPorts: c.TunnelPorts, Services: c.Services, AllowShell: c.AllowShell}
 	if j.Tags == nil {
 		j.Tags = []string{}
 	}
@@ -95,7 +96,7 @@ func readConnJSON(stored store.Connection, text string) (store.Connection, []str
 	c := stored
 	c.Description, c.Host, c.Port, c.User, c.Credential = j.Description, j.Host, j.Port, j.User, j.Credential
 	c.RunnerMode, c.Tags, c.Roots, c.Vars, c.Interpreters = j.RunnerMode, j.Tags, j.Roots, j.Vars, j.Interpreters
-	c.Rewrite, c.TunnelPorts, c.Services = j.Rewrite, j.TunnelPorts, j.Services
+	c.Rewrite, c.TunnelPorts, c.Services, c.AllowShell = j.Rewrite, j.TunnelPorts, j.Services, j.AllowShell
 	return c, nil
 }
 
@@ -173,6 +174,9 @@ func (s *Server) saveConnJSON(w http.ResponseWriter, r *http.Request) {
 	in, problems := readConnJSON(d.Conn, text)
 	if problems != nil {
 		refuse(problems)
+		return
+	}
+	if in.AllowShell && !d.Conn.AllowShell && !s.freshFor(w, r) {
 		return
 	}
 	_, err := s.cfg.Owner.UpdateConnection(who(r), d.Conn.Name, func(c *store.Connection) error {

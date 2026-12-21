@@ -211,6 +211,9 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, f, problems := connFromForm(r)
+	if in.AllowShell && !d.Conn.AllowShell && !s.freshFor(w, r) {
+		return
+	}
 	refuse := func(code int, problems []string) {
 		f.Name, f.Problems = d.Conn.Name, problems
 		if err := s.fillChoices(&f); err != nil {
@@ -229,6 +232,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		c.RunnerMode, c.Tags, c.Vars = in.RunnerMode, in.Tags, in.Vars
 		c.Roots, c.Interpreters, c.TunnelPorts = in.Roots, in.Interpreters, in.TunnelPorts
 		c.Services = in.Services
+		c.AllowShell = in.AllowShell
 		return nil
 	})
 	if err != nil {

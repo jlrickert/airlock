@@ -188,7 +188,7 @@ func useCmd(a *App) *cobra.Command {
 			"With --global it sets the default token instead, used wherever no " + projectFileName + " is found; " +
 			"--global --unset forgets it. With no NAME it shows what is in effect here.\n\n" +
 			"The order everywhere is: --token-name, then the nearest " + projectFileName + ", then the default. " +
-			"airlock mcp headers follows it; airlock tunnel open follows it when you are not logged in. " +
+			"airlock mcp headers follows it; airlock tunnel open follows it when you are not logged in, and so does airlock shell. " +
 			"This is a shortcut, not a permission: anything running as you can use any token you have saved.",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 1 {

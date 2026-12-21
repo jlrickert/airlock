@@ -31,6 +31,9 @@
   {{- if .Tunnels}}
   <dt><a href="/tunnels">Open tunnels</a></dt><dd>{{.OpenTunnels}}</dd>
   {{- end}}
+  {{- if .Shells}}
+  <dt>Open shells</dt><dd>{{.OpenShells}}</dd>
+  {{- end}}
 </dl>
 {{end}}
 

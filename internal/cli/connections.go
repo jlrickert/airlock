@@ -159,6 +159,7 @@ here, after fixing the credential.`,
 
 	var host, user, cred, mode, fp, desc string
 	var port int
+	var allowShell bool
 	var tags, vars, roots, tports, interps []string
 	var se serviceEdits
 	create := &cobra.Command{
@@ -189,7 +190,7 @@ here, after fixing the credential.`,
 			if host == "" || user == "" || cred == "" {
 				return usagef("--host, --user and --credential are required (set defaults for the last two with airlock settings set)")
 			}
-			cn := store.Connection{Name: args[0], Description: desc, Tags: tags, Host: host, Port: port, User: user, Credential: cred, RunnerMode: mode}
+			cn := store.Connection{Name: args[0], Description: desc, Tags: tags, Host: host, Port: port, User: user, Credential: cred, RunnerMode: mode, AllowShell: allowShell}
 			var err error
 			if cn.Vars, err = kv(vars, "--var"); err != nil {
 				return err
@@ -232,6 +233,7 @@ here, after fixing the credential.`,
 	f.StringArrayVar(&se.set, "service", nil, serviceFlagHelp)
 	se.flags(f)
 	f.StringVar(&fp, "host-key-fingerprint", "", "expected SHA256:… host key fingerprint (skips the prompt)")
+	f.BoolVar(&allowShell, "allow-shell", false, "allow shells and commands (the owner's, and agent tokens with --shell); every session is recorded")
 	c.AddCommand(create)
 
 	c.AddCommand(connectionUpdateCmd(a))
@@ -477,6 +479,7 @@ you confirm it on a terminal.`,
 func connectionUpdateCmd(a *App) *cobra.Command {
 	var host, user, cred, mode, desc string
 	var port int
+	var allowShell bool
 	var addTag, rmTag, setV, unsetV, setR, unsetR, setI, unsetI, addTP, rmTP []string
 	var se serviceEdits
 	cmd := &cobra.Command{
@@ -510,6 +513,9 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 			}
 			if fl.Changed("description") {
 				cn.Description = desc
+			}
+			if fl.Changed("allow-shell") {
+				cn.AllowShell = allowShell
 			}
 			var err error
 			if cn.Tags, err = editList(cn.Tags, addTag, rmTag, "tag"); err != nil {
@@ -570,6 +576,7 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&se.set, "set-service", nil, serviceFlagHelp)
 	f.StringArrayVar(&se.unset, "unset-service", nil, "service to remove (repeatable)")
 	se.flags(f)
+	f.BoolVar(&allowShell, "allow-shell", false, "allow shells and commands (--allow-shell=false turns them off)")
 	return cmd
 }
 
@@ -641,6 +648,7 @@ func (a *App) showConnection(c store.Connection, b *store.Breaker) {
 	} else {
 		p("services", "-")
 	}
+	p("shell", map[bool]string{true: "allowed (recorded)", false: "-"}[c.AllowShell])
 	p("host key", orDash(c.HostKey))
 	if b != nil {
 		p("blocked", blockedText(*b))

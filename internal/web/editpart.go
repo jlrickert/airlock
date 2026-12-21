@@ -27,10 +27,11 @@ var editParts = map[string]editPart{
 	"tunnels": {"tunnels", "Tunnels to", "tunnels", "conn-tunnel-fields", func(c *store.Connection, in store.Connection) {
 		c.TunnelPorts, c.Services = in.TunnelPorts, in.Services
 	}},
+	"shells": {"shells", "Shells on", "shells", "conn-shell-field", func(c *store.Connection, in store.Connection) { c.AllowShell = in.AllowShell }},
 }
 
 // editOrder is the parts in the order of the Overview.
-var editOrder = []string{"account", "runner", "tags", "vars", "roots", "tunnels"}
+var editOrder = []string{"account", "runner", "tags", "vars", "roots", "tunnels", "shells"}
 
 // editDialog is one of the Overview's Edit dialogs, for connection Conn.
 type editDialog struct {
@@ -66,6 +67,9 @@ func (s *Server) editConnectionPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, f, problems := connFromForm(r)
+	if part == "shells" && in.AllowShell && !d.Conn.AllowShell && !s.freshFor(w, r) {
+		return
+	}
 	refuse := func(code int, problems []string) {
 		// Only this part was sent; the other dialogs show what is saved.
 		f = mergeForm(formOf(d.Conn), f, part)
@@ -114,6 +118,8 @@ func mergeForm(saved, sent connForm, part string) connForm {
 		f.Roots, f.Interpreters = sent.Roots, sent.Interpreters
 	case "tunnels":
 		f.TunnelPorts, f.Services = sent.TunnelPorts, sent.Services
+	case "shells":
+		f.AllowShell = sent.AllowShell
 	}
 	return f
 }

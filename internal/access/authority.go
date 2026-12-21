@@ -10,6 +10,7 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // Endpoints a bearer credential is presented at. The name is what a
@@ -17,13 +18,16 @@ import (
 const (
 	EndpointMCP    = "mcp"
 	EndpointTunnel = "tunnel"
+	EndpointShell  = "shell"
 )
 
 // Authority checks credentials against the store.
 type Authority struct {
 	Store *store.Store
-	// Grants are owners' tunnel grants.
+	// Grants are owners' tunnel grants; Shells their single-use passes to
+	// open one shell.
 	Grants *Grants
+	Shells *Passes
 	// Audit receives an auth_failed record for an unknown credential.
 	// What a known principal is refused is recorded by whoever asked, on
 	// the record of what was tried.
@@ -37,7 +41,7 @@ type Authority struct {
 
 // New returns an Authority with empty grant tables.
 func New(st *store.Store, log *audit.Log) *Authority {
-	return &Authority{Store: st, Grants: &Grants{}, Audit: log}
+	return &Authority{Store: st, Grants: &Grants{}, Shells: &Passes{}, Audit: log}
 }
 
 func (a *Authority) now() time.Time {
@@ -117,7 +121,7 @@ func (a *Authority) Agent(secret, addr, endpoint string) (Principal, error) {
 	return p, nil
 }
 
-// Bearer is the principal for the bearer credential of a tunnel
+// Bearer is the principal for the bearer credential of a tunnel or shell
 // request: an agent token, or an owner's grant. Owner and CLI session
 // tokens themselves are unknown here, so what an owner opens always
 // passes the owner's approval.
@@ -131,6 +135,16 @@ func (a *Authority) Bearer(secret, addr, endpoint string) (Principal, error) {
 			return refuse(ErrGone, "the grant's token was revoked or has expired")
 		}
 		return nil
+	}
+	if endpoint == EndpointShell {
+		pass, ok := a.Shells.Take(secret)
+		if !ok || owner(pass.owner) != nil {
+			return Principal{}, a.unknown(endpoint, addr)
+		}
+		p.Name, p.Grant = pass.Token, pass.ID
+		p.grant = &grant{Grant: wire.Grant{Connection: pass.Subject}, shell: true}
+		p.cred = func() error { return owner(pass.owner) }
+		return p, nil
 	}
 	gr, ok := a.Grants.lookup(secret)
 	if ok && owner(gr.owner) != nil {
@@ -250,6 +264,10 @@ func offers(conn *store.Connection, act Action, was *store.Service) string {
 		if !conn.HasTunnels() {
 			return "connection has no tunnel ports or services"
 		}
+	case act.Shell:
+		if !conn.AllowShell {
+			return "connection does not allow shells"
+		}
 	case act.Service != "":
 		now, ok := conn.Services[act.Service]
 		if !ok {
@@ -279,6 +297,10 @@ func covers(tok *store.Token, conn *store.Connection, act Action) string {
 		}
 		if !slices.ContainsFunc(conn.TunnelPorts, func(p int) bool { return tok.AllowsTunnel(conn, p) }) {
 			return "token has nothing it may use on this connection"
+		}
+	case act.Shell:
+		if !tok.AllowsShell(conn) {
+			return "token does not allow shells"
 		}
 	case act.Service != "":
 		if !tok.AllowsService(conn, act.Service) {

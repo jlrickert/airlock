@@ -1,6 +1,6 @@
 // Package live is the registry of what is open through airlockd right
-// now: tunnels and logins to the SSH endpoint. It holds the
-// per-connection limits, knows which tunnels belong to which
+// now: tunnels, shells and logins to the SSH endpoint. It holds the
+// per-connection limits, knows which tunnels and shells belong to which
 // login, and ends whatever stops being allowed: one watcher checks every
 // open session's principal when the store changes.
 package live
@@ -21,10 +21,11 @@ type Class string
 // Classes.
 const (
 	Tunnel Class = "tunnel"
+	Shell  Class = "shell"
 	Login  Class = "login"
 )
 
-// Why a session ended, in its close record.
+// Why a session ended, in its close record. Shells add their own.
 const (
 	ReasonClosed   = "closed"         // both sides finished
 	ReasonError    = "error"          // a read or write failed
@@ -139,7 +140,7 @@ func (r *Registry) Check() {
 }
 
 // check ends the sessions whose principal no longer passes. Logins come
-// last, and take what is open on them along, so that a tunnel
+// last, and take what is open on them along, so that a tunnel or shell
 // records that it was revoked and not that its client went away.
 func (r *Registry) check() {
 	r.mu.Lock()
@@ -203,7 +204,7 @@ func (r *Registry) Active(c Class) map[string]int {
 }
 
 // End ends the listed session of class c with this ID, and with it what
-// belongs to it: a login's tunnels. It returns the session's
+// belongs to it: a login's tunnels and shells. It returns the session's
 // connection, and false if there is no such session.
 func (r *Registry) End(c Class, id, reason string) (connection string, ok bool) {
 	if id == "" {
@@ -262,7 +263,7 @@ func (r *Registry) Close(ctx context.Context) error {
 	}
 }
 
-// Session is one live tunnel or login.
+// Session is one live tunnel, shell or login.
 type Session struct {
 	r      *Registry
 	class  Class
@@ -284,7 +285,7 @@ type ended string
 func (e ended) Error() string { return string(e) }
 
 // Open lists the session under id from now on. info returns its entry in
-// the owner's lists: a TunnelInfo or a LoginInfo.
+// the owner's lists: a TunnelInfo, a ShellInfo or a LoginInfo.
 func (s *Session) Open(id string, info func() any) {
 	s.r.mu.Lock()
 	s.id, s.opened, s.info = id, time.Now(), info

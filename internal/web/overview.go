@@ -18,6 +18,10 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Devices != nil {
 		d.PendingLogins = s.cfg.Devices.Pending()
 	}
+	if s.cfg.Owner.Shells != nil {
+		d.Shells = true
+		d.OpenShells = len(s.cfg.Owner.Live.Shells())
+	}
 	if s.cfg.Owner.Tunnels != nil {
 		d.Tunnels = true
 		for _, n := range s.cfg.Owner.Live.Active(live.Tunnel) {
@@ -38,4 +42,7 @@ type overviewData struct {
 	// Tunnels is whether tunnels are on; OpenTunnels counts them.
 	Tunnels     bool
 	OpenTunnels int
+	// Shells is whether shells are on; OpenShells counts them.
+	Shells     bool
+	OpenShells int
 }

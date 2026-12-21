@@ -30,6 +30,8 @@ type Transport struct {
 	SocketFunc func(ctx context.Context, conn store.Connection, path string) (net.Conn, error)
 	// StreamFunc answers OpenStream. Nil refuses with transport.ErrRunner.
 	StreamFunc func(ctx context.Context, conn store.Connection, req protocol.Request) (transport.Stream, error)
+	// SessionFunc answers OpenSession. Nil refuses every session.
+	SessionFunc func(ctx context.Context, conn store.Connection, req transport.SessionRequest) (transport.Session, error)
 
 	mu    sync.Mutex
 	calls []Call
@@ -103,6 +105,14 @@ func (c *connStream) CloseWrite() error {
 }
 
 func (c *connStream) Exit() (int, string) { return c.code, c.stderr }
+
+// OpenSession implements transport.SessionOpener.
+func (t *Transport) OpenSession(ctx context.Context, conn store.Connection, req transport.SessionRequest) (transport.Session, error) {
+	if t.SessionFunc == nil {
+		return nil, transport.ErrUnreachable
+	}
+	return t.SessionFunc(ctx, conn, req)
+}
 
 // Calls returns the recorded Run calls.
 func (t *Transport) Calls() []Call {

@@ -26,7 +26,7 @@ func TestConnectionEditParts(t *testing.T) {
 
 	w := rm.do(req{method: "GET", path: "/connections/web-1"})
 	body := expectBody(t, w, 200, `id="edit-account"`, `id="edit-runner"`, `id="edit-tags"`, `id="edit-vars"`,
-		`id="edit-roots"`, `id="edit-tunnels"`, `action="/connections/web-1/edit/vars"`,
+		`id="edit-roots"`, `id="edit-tunnels"`, `id="edit-shells"`, `action="/connections/web-1/edit/vars"`,
 		`href="/connections/web-1?edit=vars#edit-vars"`, `commandfor="edit-vars" command="show-modal"`)
 	checkNoInline(t, "/connections/web-1", body)
 	if strings.Contains(body, `<dialog class="confirm wide" id="edit-vars" aria-labelledby="edit-vars-title" open`) {
@@ -94,4 +94,21 @@ func TestConnectionEditParts(t *testing.T) {
 		t.Fatal("refused ports were saved")
 	}
 	expect(t, rm.post("/connections/web-1/edit/nope", url.Values{}), 404)
+
+	// Shells on needs a recent full sign-in; off does not.
+	rm.stale()
+	reauthRedirect(t, rm.post("/connections/web-1/edit/shells", url.Values{"allow_shell": {"1"}}))
+	if must(rm.st.GetConnection("web-1")).AllowShell {
+		t.Fatal("a stale session turned shells on")
+	}
+	rm.refresh()
+	save("shells", url.Values{"allow_shell": {"1"}})
+	if !must(rm.st.GetConnection("web-1")).AllowShell {
+		t.Fatal("shells not turned on")
+	}
+	rm.stale()
+	save("shells", url.Values{})
+	if c := must(rm.st.GetConnection("web-1")); c.AllowShell || c.Host != "web-9.example.com" || c.Vars["APP"] != "/srv/app" {
+		t.Fatalf("shells off: %+v", c)
+	}
 }

@@ -60,6 +60,7 @@ func Detail(err error) string {
 type Transport interface {
 	Runner
 	Dialer
+	SessionOpener
 	Admin
 }
 
@@ -108,6 +109,14 @@ type BrokenStream interface {
 	BrokenStream() bool
 }
 
+// SessionOpener starts shells.
+type SessionOpener interface {
+	// OpenSession starts a login shell or a command on the connection's
+	// server. The caller checks the connection allows shells,
+	// reads Stdout and Stderr until EOF, and must Close the session.
+	OpenSession(ctx context.Context, conn store.Connection, req SessionRequest) (Session, error)
+}
+
 // Admin is what the owner does to a connection's server.
 type Admin interface {
 	// Test logs in, places the runner and probes it.
@@ -141,4 +150,40 @@ type Stream interface {
 	// stderr, for the audit log. It is meaningful once Read has returned
 	// an error.
 	Exit() (code int, stderr string)
+}
+
+// PTY asks for a terminal on the server.
+type PTY struct {
+	Term          string `json:"term"`
+	Width, Height int    `json:"-"`
+}
+
+// SessionRequest says what a session runs: a login shell when Command
+// is empty.
+type SessionRequest struct {
+	PTY     *PTY
+	Command string
+	// Env is passed with SSH env requests; servers ignore names their
+	// sshd does not accept.
+	Env map[string]string
+}
+
+// Exit is how a session ended: an exit code, or a signal name.
+type Exit struct {
+	Code   int    `json:"code"`
+	Signal string `json:"signal,omitempty"`
+}
+
+// Session is a running shell or command.
+type Session interface {
+	Stdin() io.WriteCloser
+	Stdout() io.Reader
+	Stderr() io.Reader
+	Resize(width, height int) error
+	// Signal sends a signal by its SSH name (INT, TERM, KILL, ...).
+	Signal(name string) error
+	// Wait returns once the remote side has exited and its output has
+	// been read.
+	Wait() (Exit, error)
+	Close() error
 }

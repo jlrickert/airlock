@@ -146,6 +146,10 @@ func TestTunnelsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A pass for one shell is not a tunnel grant, and is not listed.
+	if _, _, err := parts.auth.Shells.Issue(store.Token{Name: "cli-1", Kind: store.TokenCLI}, "web-1", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 
 	page := h.do(req{method: "GET", path: "/tunnels"})
 	body := expectBody(t, page, 200, `data-poll="3000"`, `hx-get="/tunnels/lists?tab=direct"`, `<article class="session" id="ssh_aaaaaaaa">`,

@@ -157,6 +157,9 @@ func (s *Server) Handler() http.Handler {
 	route("DELETE /tunnels/{id}", s.deleteTunnel)
 	route("DELETE /tunnels/open/{id}", s.endTunnel)
 
+	route("GET /shells", s.listShells)
+	route("POST /shells", s.createShell)
+	route("DELETE /shells/open/{id}", s.endShell)
 	route("GET /sshlogins", s.listSSHLogins)
 	route("DELETE /sshlogins/{id}", s.endSSHLogin)
 

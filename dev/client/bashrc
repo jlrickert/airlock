@@ -18,7 +18,7 @@ airlock agent shell: what an agent gets. The agent token dev-agent, saved here
   airlock mcp headers            the header Claude Code sends
   printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | airlock tunnel open web-1 --port 8080 --stdio
 Owner commands are hidden from airlock --help and Tab here, and refused if run
-("no permission").
+("no permission"). airlock shell web-1 is refused too: dev-agent has no shell.
 MSG
 else
   PS1='\[\e[36m\]airlock-admin\[\e[0m\]:\w\$ '
@@ -27,6 +27,7 @@ else
 airlock admin shell: logged in to http://gateway:8443 as the owner.
   airlock status                 airlock connection list
   airlock script list            airlock tool run uptime --connection web-1
+  airlock shell web-1
   claude                         Claude Code; /login once, kept for this shell.
                                  Its status line reads "airlock ADMIN".
 Tab completes commands, flags and names (connections, scripts, tokens...).

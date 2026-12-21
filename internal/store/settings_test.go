@@ -14,12 +14,12 @@ func TestSettings(t *testing.T) {
 	}
 	in := Settings{Theme: ThemeKanagawa, Scheme: SchemeDark, NewConnection: ConnectionDefaults{
 		RunnerMode: RunnerEphemeral, User: "deploy", Port: 2222, Credential: "web-key",
-		Tags: []string{"web", "web", "dev"}, Roots: map[string]string{"logs": "/var/log"}}}
+		Tags: []string{"web", "web", "dev"}, AllowShell: true, Roots: map[string]string{"logs": "/var/log"}}}
 	got := must[Settings](t)(s.SaveSettings(in))
 	if !slices.Equal(got.NewConnection.Tags, []string{"dev", "web"}) {
 		t.Fatalf("tags %v", got.NewConnection.Tags)
 	}
-	if again := s.Settings(); again.Theme != ThemeKanagawa || again.NewConnection.Port != 2222 {
+	if again := s.Settings(); again.Theme != ThemeKanagawa || again.NewConnection.Port != 2222 || !again.NewConnection.AllowShell {
 		t.Fatalf("saved %+v", again)
 	}
 	// Saving settings keeps the sign-in settings.
@@ -48,7 +48,7 @@ func TestSettings(t *testing.T) {
 	// A create takes runner mode, user, port and credential; nothing else.
 	c := Connection{Name: "web-9", Host: "web-9.example.com"}
 	s.ApplyDefaults(&c)
-	if c.RunnerMode != RunnerEphemeral || c.User != "deploy" || c.Port != 2222 || c.Credential != "web-key" || c.Tags != nil || c.Roots != nil {
+	if c.RunnerMode != RunnerEphemeral || c.User != "deploy" || c.Port != 2222 || c.Credential != "web-key" || c.Tags != nil || c.AllowShell || c.Roots != nil {
 		t.Fatalf("applied %+v", c)
 	}
 	c = Connection{RunnerMode: RunnerNone, User: "root", Port: 22, Credential: "other"}
