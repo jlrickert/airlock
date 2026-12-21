@@ -1,7 +1,7 @@
 // Package store keeps airlock's state in a single bbolt file, and holds
 // the types that state is made of: scripts and their versions,
 // connections, credentials (sealed by the
-// vault), tokens.
+// vault), tokens, breakers.
 //
 // Each kind of record has its own file, with the rules a record must meet
 // checked inside the transaction that writes it.

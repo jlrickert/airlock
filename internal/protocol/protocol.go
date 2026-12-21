@@ -21,6 +21,10 @@ const (
 	OpProbe = "probe"
 )
 
+// Mark is the line that says where output proper starts: airlockd drops
+// everything before it (what the account's shell startup files printed).
+const Mark = "airlock-out-7f3a9c1e"
+
 // Request is everything the runner needs for one call.
 type Request struct {
 	V         int    `json:"v"`

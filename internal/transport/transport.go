@@ -1,0 +1,81 @@
+// Package transport defines how airlockd reaches a connection's server and
+// runs the airlock-runner there.
+package transport
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jlrickert/airlock/internal/protocol"
+	"github.com/jlrickert/airlock/internal/spec"
+	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/vault"
+	"github.com/jlrickert/airlock/internal/wire"
+)
+
+// Errors a transport returns, checked with errors.Is. The wrapped detail
+// is for the audit log only; agents see a neutral code.
+var (
+	// ErrUnreachable: the server could not be reached.
+	ErrUnreachable = errors.New("server unreachable")
+	// ErrAuth: the server refused the stored credential. It trips the
+	// connection's breaker.
+	ErrAuth = errors.New("authentication failed")
+	// ErrHostKey: the server's host key does not match the pinned key, or
+	// no key is pinned.
+	ErrHostKey = errors.New("host key mismatch")
+	// ErrBreaker: the connection's breaker is open.
+	ErrBreaker = errors.New("connection breaker open")
+	// ErrRunner: placing or running the runner failed.
+	ErrRunner = errors.New("runner failed")
+)
+
+// Neutral is what an agent is told when its target cannot be reached:
+// nothing about hosts, users or why.
+const Neutral = "the target is unavailable"
+
+// Detail explains to the owner why a server could not be reached.
+func Detail(err error) string {
+	switch {
+	case errors.Is(err, vault.ErrSealed):
+		return "the vault is sealed; unlock it first"
+	case errors.Is(err, ErrBreaker):
+		return "the connection is blocked after a rejected login"
+	default:
+		return err.Error()
+	}
+}
+
+// Transport is everything airlockd does on a connection's server. Each
+// part of airlockd takes only the role it uses.
+type Transport interface {
+	Runner
+	Admin
+}
+
+// Runner runs tools.
+type Runner interface {
+	// Run sends one request to the runner on the connection's server.
+	Run(ctx context.Context, conn store.Connection, req protocol.Request) (protocol.Response, error)
+}
+
+// Admin is what the owner does to a connection's server.
+type Admin interface {
+	// Test logs in, places the runner and probes it.
+	Test(ctx context.Context, conn store.Connection) (wire.TestReport, error)
+	// Uninstall removes everything airlock placed in the account's home.
+	Uninstall(ctx context.Context, conn store.Connection) error
+}
+
+// ScriptRequest is the request that runs a script on a connection: the
+// interpreter is the connection's choice for the script's type. The caller adds what belongs to the
+// one call.
+func ScriptRequest(conn store.Connection, def spec.Definition, body []byte, params map[string]json.RawMessage) (protocol.Request, error) {
+	interp, err := spec.ResolveInterpreter(def.WithDefaults(), conn.Interpreters)
+	if err != nil {
+		return protocol.Request{}, err
+	}
+	op := protocol.OpRun
+	return protocol.Request{Op: op, Tool: &def, Interpreter: interp, Script: body, Params: params}, nil
+}
