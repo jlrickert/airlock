@@ -24,6 +24,9 @@ const (
 	IdleTimeout = 2 * time.Hour
 	// MaxAge ends a session this long after sign-in, used or not.
 	MaxAge = 12 * time.Hour
+	// ReauthWindow is how recent a full sign-in must be for a sensitive
+	// change.
+	ReauthWindow = 5 * time.Minute
 	// touchEvery limits how often a session's last use is written.
 	touchEvery = time.Minute
 )
@@ -32,7 +35,7 @@ const (
 type Config struct {
 	// Owner makes the owner's changes and records them, and holds what
 	// the GUI reads: the store and vault. Its
-	// Audit log receives the GUI's own records too (sign-ins).
+	// Audit log receives the GUI's own records too (sign-ins, factors).
 	Owner *owner.Service
 	Log   *slog.Logger
 	// BaseURL is where browsers reach the GUI: its origin is the only one
@@ -94,6 +97,13 @@ func (s *Server) routes() {
 	page := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(h)) }
 	page("POST /logout", s.logout)
 	page("GET /{$}", s.overview)
+	page("GET /reauth", s.reauthPage)
+	page("POST /reauth", s.reauth)
+	page("GET /security", s.securityPage)
+	page("GET /security/sessions", s.securityPage)
+	page("POST /security/password", s.changePassword)
+	fresh := func(pattern string, h http.HandlerFunc) { m.Handle(pattern, s.signedIn(s.requireFresh(h))) }
+	fresh("POST /security/sessions/end", s.endSessions)
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 	})

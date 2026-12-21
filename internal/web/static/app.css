@@ -86,10 +86,13 @@
     --bar: 3.25rem;
     --prose: 68ch;
     --form: 24rem;
+    --form-wide: 44rem;
+    --unit: 28rem;
     --dialog: 28rem;
     --label: 7rem;
     --mark: 1.5rem;
     --drop: 10vh;
+    --toast: 22rem;
     --radius: 6px;
     --radius-card: 10px;
     --pill: 999px;
@@ -97,6 +100,8 @@
     --underline: 0.2em;
     --lift: 0 0.75rem 2rem -0.75rem;
     --quick: 120ms;
+    --slide: 240ms;
+    --stay: 8s;
   }
 
   :root {
@@ -420,6 +425,13 @@
     border-radius: var(--radius-card);
   }
 
+  .solo.wide {
+    max-width: var(--form-wide);
+    padding: 0 var(--s4);
+    background: none;
+    border: 0;
+  }
+
   .solo h1 {
     margin-bottom: var(--s4);
   }
@@ -498,9 +510,9 @@
 
 
 /* ======================================================================
- * pagehead (page.html)
+ * pagehead and tabs (page.html)
  *
- * The head of every page: title.
+ * The head of every page: title, then tabs.
  */
 
 @layer blocks {
@@ -513,6 +525,69 @@
     padding: var(--s5) var(--s5) var(--s4);
   }
 
+  /* tabs: the pages of one thing, as a row of links under its title, or
+   * (small, role=tablist) two views of one field, as buttons. One row
+   * always: it scrolls sideways when the page is narrower than it. */
+  .tabs {
+    margin: 0 var(--s5) var(--s4);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tabs[hidden] {
+    display: none;
+  }
+
+  .tabs > ul,
+  .tabs[role="tablist"] {
+    display: flex;
+    gap: var(--s4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tabs li {
+    flex: none;
+  }
+
+  .tabs :is(a, button) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s2) var(--s1);
+    background: none;
+    border: 0;
+    color: var(--ink-dim);
+    font: inherit;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .tabs :is(a, button):hover {
+    color: var(--ink);
+  }
+
+  .tabs :is(a, button):focus-visible {
+    outline-offset: calc(-1 * var(--edge));
+  }
+
+  /* The open tab is marked by a rule under it as well as by its color; a
+   * border, so that forced colors keep it. */
+  .tabs :is([aria-current="page"], [aria-selected="true"]) {
+    color: var(--ink);
+  }
+
+  .tabs :is([aria-current="page"], [aria-selected="true"])::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    border-block-end: var(--edge) solid var(--accent);
+  }
+
   @media (max-width: 45rem) {
     .page-head {
       padding: var(--s4);
@@ -522,9 +597,9 @@
 
 
 /* ======================================================================
- * flashes (page.html)
+ * flashes and toasts (page.html)
  *
- * A flash is a message in the page.
+ * A flash is a message in the page; a toast floats over it.
  */
 
 @layer blocks {
@@ -560,18 +635,124 @@
     margin: 0 0 var(--s4);
   }
 
+  /* Toasts: what a change answers with. They float over the top right corner,
+   * so nothing in the page moves. An ok toast goes by itself after --stay,
+   * waiting while the pointer or the focus is on it; a warn toast stays until
+   * it is closed. */
+  .toast {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s3);
+    padding: var(--s3) var(--s4);
+    background: var(--surface-high);
+    border: 1px solid var(--line);
+    border-left: var(--edge) solid var(--line-strong);
+    border-radius: var(--radius-card);
+    box-shadow: var(--lift) var(--shadow);
+    pointer-events: auto;
+  }
+
+  .toast.ok {
+    border-left-color: var(--ok);
+    animation: toast-retire 0s var(--stay) forwards;
+  }
+
+  .toast.warn {
+    border-left-color: var(--warn);
+  }
+
+  /* Specific enough to hold over the animation shorthand under motion below,
+     which would otherwise set the toast running again. */
+  .toast.ok:hover,
+  .toast.ok:focus-within {
+    animation-play-state: paused;
+  }
+
+  .toast > p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .toast > .link {
+    flex: none;
+    font-size: var(--t-small);
+    color: var(--ink-dim);
+  }
+
+  .toasts {
+    position: fixed;
+    top: calc(var(--bar) + var(--s4));
+    right: var(--s4);
+    z-index: 2;
+    display: grid;
+    gap: var(--s2);
+    width: min(var(--toast), calc(100vw - var(--s6)));
+    pointer-events: none;
+  }
+
+  .unit-body .toasts {
+    position: static;
+  }
+
+  .unit-body .toast {
+    animation: none;
+  }
+
+  @keyframes toast-retire {
+    to {
+      visibility: hidden;
+    }
+  }
+
   @media (max-width: 45rem) {
     .flash {
       margin: 0 var(--s4) var(--s4);
+    }
+
+    .toasts {
+      top: var(--s4);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .toast {
+      animation: toast-in var(--slide) both;
+    }
+
+    .toast.ok {
+      animation:
+        toast-in var(--slide) both,
+        toast-out var(--slide) var(--stay) forwards;
+    }
+
+    .unit-body .toast {
+      animation: none;
+    }
+
+    @keyframes toast-in {
+      from {
+        opacity: 0;
+        translate: var(--s4) 0;
+      }
+    }
+
+    @keyframes toast-out {
+      to {
+        opacity: 0;
+        translate: var(--s4) 0;
+        visibility: hidden;
+      }
     }
   }
 }
 
 
 /* ======================================================================
- * section, empty (page.html)
+ * section, actions, empty (page.html)
  *
- * A unit is a titled card; its body holds stacks, hints, states.
+ * A unit is a titled card; its body holds stacks, hints, states and
+ * actions.
  */
 
 @layer blocks {
@@ -620,10 +801,44 @@
     color: var(--ink-dim);
   }
 
+  /* unit-grid: small units side by side, as many as fit; a unit marked
+   * wide (it holds a table) takes the whole row. One column on a narrow
+   * page. */
+  .unit-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--unit)), 1fr));
+    align-items: start;
+    gap: var(--s4);
+    margin: 0 var(--s5) var(--s4);
+  }
+
+  .unit-grid > .unit,
+  .unit-grid > form > .unit {
+    margin: 0;
+  }
+
+  .unit-grid > .wide {
+    grid-column: 1 / -1;
+  }
+
+  /* A form whose units are the grid's cells. */
+  .unit-grid > form {
+    display: contents;
+  }
+
   /* A block of form fields under a table keeps the width of a form. */
   .unit-body > table + form,
   .unit-body > .empty + form {
     margin-top: var(--s5);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+    margin: var(--s4) 0 0;
+    max-width: none;
   }
 
   .stack {
@@ -836,6 +1051,28 @@
     border-color: color-mix(in oklab, var(--link), var(--ink) 18%);
   }
 
+  .button.quiet {
+    background: transparent;
+    color: var(--ink);
+    border-color: var(--line-strong);
+    font-weight: 400;
+  }
+
+  .button.quiet:hover {
+    background: var(--surface-high);
+    border-color: var(--accent);
+  }
+
+  .button.danger {
+    background: var(--err);
+    border-color: var(--err);
+  }
+
+  .button.quiet.danger {
+    background: transparent;
+    color: var(--err);
+  }
+
   .button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -846,6 +1083,10 @@
     background: none;
     border: 0;
     cursor: pointer;
+  }
+
+  .link.danger {
+    color: var(--err);
   }
 
   @media (prefers-reduced-motion: no-preference) {

@@ -195,6 +195,15 @@ address within ten minutes hold that address back. A session ends after two
 idle hours, twelve hours after sign-in, on sign-out, and whenever the password
 is set again.
 
+The Security page changes the password and lists open
+sessions. Changes on the Security page ask for the password
+again, and other sensitive changes need a full sign-in within the last five
+minutes.
+
+Security is split into tabs, each with its own address: Sign-in
+(`/security`) and
+Sessions (`/security/sessions`).
+
 Pages carry a strict Content-Security-Policy (only the GUI's own scripts and
 styles, nothing inline, no framing), refuse cross-site requests, and check a
 CSRF token on every change.

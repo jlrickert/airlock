@@ -17,6 +17,7 @@ func TestHelpButtons(t *testing.T) {
 	h.login(testPassword)
 	for _, path := range []string{
 		"/",
+		"/security",
 	} {
 		w := h.do(req{method: "GET", path: path})
 		if w.Code != http.StatusOK {

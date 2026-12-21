@@ -77,18 +77,23 @@ func (s *Server) loadSession(r *http.Request) (store.WebSession, bool) {
 	return ws, true
 }
 
-// openSession starts a session after a sign-in and sets its
+// openSession starts a session after a sign-in by method and sets its
 // cookie. Any session the request already had is ended first, so a cookie
 // set before sign-in is never promoted.
-func (s *Server) openSession(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) openSession(w http.ResponseWriter, r *http.Request, method string) error {
 	if old, ok := sessionFrom(r.Context()); ok {
 		_ = s.cfg.Owner.Store.DeleteWebSessions("", old.ID)
 	}
 	value := randomToken()
 	now := s.cfg.Now()
+	ua := r.UserAgent()
+	if len(ua) > 200 {
+		ua = ua[:200]
+	}
 	ws := store.WebSession{
-		ID: sessionID(value), CSRF: randomToken(),
-		Created: now, LastSeen: now,
+		ID: sessionID(value), CSRF: randomToken(), Method: method,
+		Created: now, LastSeen: now, ReauthAt: now,
+		Addr: addrFrom(r.Context()), UserAgent: ua,
 	}
 	if err := s.cfg.Owner.Store.PutWebSession(ws, now.Add(-IdleTimeout)); err != nil {
 		return err

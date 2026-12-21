@@ -5,9 +5,9 @@
 
 {{/* field: a Field. An input (field NAME LABEL opts…), or one
      a handler built with the form's values and errors.
-     Options: type, value, hint (a rule needed while typing, under the
+     Options: id, type, value, hint (a rule needed while typing, under the
      field), help (what the field is, behind a "?"), autocomplete,
-     placeholder,
+     minlength, maxlength, placeholder,
      required, autofocus, prose (ordinary words, so spelling is checked). A hint's
      `quoted` parts show as code. */}}
 {{define "field"}}
@@ -21,6 +21,8 @@
   <input type="{{or .Type "text"}}" id="{{$id}}" name="{{.Name}}"
     {{- if .Value}} value="{{.Value}}"{{end}}
     {{- if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}
+    {{- if .MinLength}} minlength="{{.MinLength}}"{{end}}
+    {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
     {{- if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}
     {{- if not (or .Prose (eq .Type "file" "number"))}} spellcheck="false"{{end}}
     {{- with .Described}} aria-describedby="{{.}}"{{end}}

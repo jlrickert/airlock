@@ -1,0 +1,39 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// notices are the messages a page shows after a change, by the key in its
+// ?notice= parameter, so no text from the address reaches the page.
+var notices = map[string]string{ // #nosec G101 -- messages shown after a change, not credentials
+	"password":      "Password changed. Your other sessions have ended.",
+	"session-ended": "Session ended.",
+	"others-ended":  "All other sessions have ended.",
+}
+
+// noticeURL is path with the notice to show there.
+func noticeURL(path, key string) string {
+	sep := "?"
+	u := path + sep + "notice=" + url.QueryEscape(key)
+	return u
+}
+
+// redirectNotice sends the browser on to path after a change, to show the
+// notice key there. path is built by the page address helpers, never
+// taken from the request; anything but a path on this site goes to the
+// overview.
+func redirectNotice(w http.ResponseWriter, r *http.Request, path, key string) {
+	if !localPath(path) {
+		path = "/"
+	}
+	http.Redirect(w, r, noticeURL(path, key), http.StatusSeeOther) // #nosec G710 -- a local path, checked above
+}
+
+// localPath reports whether path is an address on this site: absolute, with
+// no scheme or host, and no backslash a browser might read as a slash.
+func localPath(path string) bool {
+	return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") && !strings.Contains(path, `\`)
+}

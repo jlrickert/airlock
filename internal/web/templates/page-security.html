@@ -1,0 +1,53 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Security" (tabs "Security settings" $d.Tabs))}}
+<div class="unit-grid">
+{{- if eq $d.Tab "signin"}}
+{{- template "section" (section "password" "Password" "security-password" .)}}
+{{- else}}
+{{- template "section" (section "sessions" "Sessions" "security-sessions" . wide (count (len $d.Sessions)))}}
+{{- end}}
+</div>
+{{end}}
+
+{{define "security-password"}}
+<form method="post" action="/security/password" class="stack">
+  {{- template "csrf" .CSRF}}
+  <input type="text" name="username" value="owner" autocomplete="username" hidden>
+  {{- template "field" (field "password" "Current password" (id "pw-current") (type "password") (autocomplete "current-password") required)}}
+  {{- template "field" (field "new_password" "New password" (type "password") (autocomplete "new-password") (minlength 12) (maxlength 256) required (hint "At least 12 characters. Your other sessions end when it changes."))}}
+  {{- template "field" (field "confirm_password" "New password again" (type "password") (autocomplete "new-password") (minlength 12) (maxlength 256) required)}}
+  <p class="actions"><button type="submit" class="button">Change password</button></p>
+</form>
+{{end}}
+
+{{define "security-sessions"}}
+{{- template "table" (table "session-row" .Data.Sessions (cols "Signed in" "Last used" "How" "From" "") (ctx .CSRF))}}
+{{- if gt (len .Data.Sessions) 1}}
+<form method="post" action="/security/sessions/end" class="actions">
+  {{- template "csrf" .CSRF}}
+  <input type="hidden" name="id" value="others">
+  <button type="submit" class="button quiet danger">End all other sessions</button>
+</form>
+{{- end}}
+<p class="hint">Ending a session asks you to confirm it's you if your last full sign-in is more than five minutes old.</p>
+{{end}}
+
+{{define "session-row"}}
+{{- $csrf := .Ctx}}
+{{- with .It}}
+<tr>
+  <th scope="row" data-label="Signed in">{{when .Created}}{{if .Current}} <span class="state ok">this session</span>{{end}}</th>
+  <td data-label="Last used">{{when .LastSeen}}</td>
+  <td data-label="How">{{.Method}}</td>
+  <td data-label="From"><code>{{.Addr}}</code><br><small>{{.UserAgent}}</small></td>
+  <td>
+    <form method="post" action="/security/sessions/end">
+      {{- template "csrf" $csrf}}
+      <input type="hidden" name="id" value="{{.ID}}">
+      <button type="submit" class="button quiet">{{if .Current}}Sign out{{else}}End{{end}}</button>
+    </form>
+  </td>
+</tr>
+{{- end}}
+{{- end}}

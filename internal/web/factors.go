@@ -72,6 +72,13 @@ func (s *Server) checkPassword(ctx context.Context, addr, password string) (stor
 	return o, nil
 }
 
+// checkFactors is a full sign-in on a form: the password. It returns the owner.
+func (s *Server) checkFactors(r *http.Request) (store.Owner, error) {
+	addr := addrFrom(r.Context())
+	o, err := s.checkPassword(r.Context(), addr, r.PostFormValue("password"))
+	return o, err
+}
+
 // factorMessage is what a page says about err, and its status code.
 func factorMessage(err error) (int, string, bool) {
 	var fe *errFactor
