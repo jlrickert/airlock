@@ -129,6 +129,13 @@ func (a Activity) Cols() int {
 	return 7
 }
 
+// Toggle is a switch: its state, and the one button that flips it by
+// posting Name as switch to Action. What names it for a screen reader.
+type Toggle struct {
+	CSRF, Action, Name, What string
+	On                       bool
+}
+
 // Facts is a map shown as NAME and value, sorted by name, or Empty as a
 // line when it has none.
 type Facts struct {
@@ -381,6 +388,9 @@ var uiFuncs = template.FuncMap{
 	"section":  newSection,
 	"confirm":  newConfirm,
 	"table":    newTable,
+	"toggle": func(csrf, action, name, what string, on bool) Toggle {
+		return Toggle{CSRF: csrf, Action: action, Name: name, What: what, On: on}
+	},
 	"activity": newActivity,
 	"field": func(name, label string, opts ...opt) (Field, error) {
 		return newField(kindInput, name, label, opts...)

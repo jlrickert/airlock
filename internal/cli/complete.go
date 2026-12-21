@@ -56,6 +56,7 @@ var (
 	scriptNames     = listNames("/scripts")
 	builtinNames    = listNames("/builtins")
 	tokenNames      = listNames("/tokens")
+	sshkeyNames     = listNames("/sshkeys")
 	toolNames       = both(scriptNames, builtinNames)
 )
 
@@ -239,6 +240,7 @@ var nounNames = map[string]namer{
 	"connection": connectionNames,
 	"credential": credentialNames,
 	"token":      tokenNames,
+	"sshkey":     sshkeyNames,
 }
 
 // verbNames covers commands whose NAME is not the noun's own resource.

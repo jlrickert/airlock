@@ -37,7 +37,7 @@ func NewCommand(a *App) *cobra.Command {
 		loginCmd(a), logoutCmd(a), whoamiCmd(a), statusCmd(a), versionCmd(a),
 		scriptCmd(a), builtinCmd(a), tagCmd(a), connectionCmd(a), secretCmd(a), credentialCmd(a),
 		tokenCmd(a), toolCmd(a), targetCmd(a), vaultCmd(a), auditCmd(a), useCmd(a), mcpCmd(a),
-		tunnelCmd(a), settingsCmd(a),
+		tunnelCmd(a), sshkeyCmd(a), settingsCmd(a),
 	)
 	// A noun alone prints help; unknown subcommands are usage errors.
 	var walk func(c *cobra.Command)
@@ -265,6 +265,13 @@ func statusCmd(a *App) *cobra.Command {
 				}
 				for _, b := range st.Breakers {
 					fmt.Fprintf(a.Out, "blocked:      %s (%s)\n", b.Connection, blockedText(b))
+				}
+				if e := st.SSHEndpoint; e != nil {
+					accepts := ""
+					if e.Accepts() != "keys" {
+						accepts = ", " + e.Accepts()
+					}
+					fmt.Fprintf(a.Out, "ssh endpoint: %s, host key %s%s\n", e.Listen, e.Fingerprint, accepts)
 				}
 			})
 		},

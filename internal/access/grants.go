@@ -33,7 +33,7 @@ type grant struct {
 // covers reports whether the grant is for exactly this.
 func (g *grant) covers(act Action) bool {
 	switch {
-	case g.Connection != act.Connection:
+	case act.Reach || g.Connection != act.Connection:
 		return false
 	case act.Service != "":
 		return g.Service == act.Service

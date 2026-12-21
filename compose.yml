@@ -5,7 +5,7 @@
 # integration tests run their own stack next to the dev one.
 #
 #   gateway  airlockd, published on 127.0.0.1:8443 only (plain HTTP, dev only),
-#            the GUI on 127.0.0.1:8445
+#            the GUI on 127.0.0.1:8445, the SSH endpoint (tunnels) on 127.0.0.1:2222
 #   web-1    OpenSSH test server (users deploy: key, pwuser: password)
 #   web-2    same
 #   client   `mise run shell:admin` (or `shell`): airlock CLI logged in as the
@@ -28,6 +28,7 @@ services:
     ports:
       - "127.0.0.1:${AIRLOCK_STACK_PORT:-8443}:8443"
       - "127.0.0.1:${AIRLOCK_STACK_WEB_PORT:-8445}:8444"
+      - "127.0.0.1:${AIRLOCK_STACK_SSH_PORT:-2222}:2222"
 
   web-1:
     build: &target {context: dev/target, dockerfile: Containerfile}

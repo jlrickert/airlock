@@ -128,6 +128,32 @@ func TestTunnelsOff(t *testing.T) {
 	e.do("POST", "/tunnels", wire.TunnelRequest{Connection: "web-1", Port: 5432}, http.StatusNotFound, nil)
 }
 
+func TestSSHKeysAPI(t *testing.T) {
+	e := setup(t)
+	line := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhs3Kp2X7lCDsKkxFHw1dVb9Zl7y7mTn6d7V2r4wJ3m me@laptop"
+	var k store.SSHKey
+	e.do("POST", "/sshkeys", wire.SSHKeyRequest{Name: "laptop", PublicKey: line}, http.StatusCreated, &k)
+	if k.Name != "laptop" || !strings.HasPrefix(k.Fingerprint, "SHA256:") {
+		t.Fatalf("key: %+v", k)
+	}
+	var keys []store.SSHKey
+	e.do("GET", "/sshkeys", nil, http.StatusOK, &keys)
+	if len(keys) != 1 {
+		t.Fatalf("keys: %+v", keys)
+	}
+	e.do("POST", "/sshkeys", wire.SSHKeyRequest{Name: "bad", PublicKey: "nope"}, http.StatusBadRequest, nil)
+	e.doAs(e.agent, "GET", "/sshkeys", nil, http.StatusUnauthorized, nil)
+	e.do("DELETE", "/sshkeys/laptop", nil, http.StatusNoContent, nil)
+	e.do("DELETE", "/sshkeys/laptop", nil, http.StatusNotFound, nil)
+
+	// Adding a key is an owner change: it waits for the passkey.
+	ea, _ := approvalEnv(t, "https://gui.example.com")
+	ea.do("POST", "/sshkeys", wire.SSHKeyRequest{Name: "laptop", PublicKey: line}, http.StatusAccepted, nil)
+	if keys, _ := ea.st.ListSSHKeys(); len(keys) != 0 {
+		t.Fatal("key added before approval")
+	}
+}
+
 func TestEndTunnel(t *testing.T) {
 	// Approval is on: ending a tunnel still needs none.
 	e, s := tunnelEnv(t, true)
@@ -172,6 +198,61 @@ func TestEndTunnel(t *testing.T) {
 		t.Fatalf("still listed: %+v", st.Tunnels)
 	}
 	e.doAs(e.agent, "DELETE", "/tunnels/open/"+tun.ID(), nil, http.StatusUnauthorized, nil)
+}
+
+// Ending a login to the SSH endpoint needs no approval either, and takes
+// what is open on it along.
+func TestEndSSHLogin(t *testing.T) {
+	e, s := tunnelEnv(t, true)
+	e.tr.TunnelFunc = func(context.Context, store.Connection, int) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() { _, _ = io.Copy(b, b) }()
+		return a, nil
+	}
+	conn, err := e.st.GetConnection("web-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A login to the SSH endpoint with one tunnel open on it.
+	who := access.Principal{Actor: audit.Actor{Kind: access.KindSSHKey, Name: "laptop", Via: audit.ViaSSH, Login: "ssh_1"}}
+	login, _ := s.Owner.Live.Start(live.Login, who, "web-1")
+	login.Open("ssh_1", func() any {
+		return wire.LoginInfo{ID: "ssh_1", Kind: who.Kind, Name: who.Name, Connection: "web-1", Client: "OpenSSH_9.9"}
+	})
+	defer login.Close()
+	tun, err := s.Owner.Tunnels.Open(context.Background(), who, conn, tunnel.Request{Port: 5432})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, server := net.Pipe()
+	defer client.Close()
+	done := make(chan tunnel.Stats, 1)
+	go func() { done <- tun.Serve(server) }()
+
+	var st wire.TunnelStatus
+	e.do("GET", "/tunnels", nil, http.StatusOK, &st)
+	if len(st.Tunnels) != 1 || st.Tunnels[0].ID != tun.ID() || st.Tunnels[0].Parent != "ssh_1" {
+		t.Fatalf("status: %+v", st)
+	}
+	var logins wire.SSHLoginStatus
+	e.do("GET", "/sshlogins", nil, http.StatusOK, &logins)
+	if l := logins.Logins; len(l) != 1 || l[0].ID != "ssh_1" || l[0].Name != "laptop" || l[0].Tunnels != 1 {
+		t.Fatalf("logins: %+v", logins)
+	}
+	e.doAs(e.agent, "DELETE", "/sshlogins/ssh_1", nil, http.StatusUnauthorized, nil)
+	e.do("DELETE", "/sshlogins/ssh_nope", nil, http.StatusNotFound, nil)
+	e.do("DELETE", "/sshlogins/ssh_1", nil, http.StatusNoContent, nil)
+	select {
+	case s := <-done:
+		if s.Reason != live.ReasonEnded {
+			t.Fatalf("reason %q, want %q", s.Reason, live.ReasonEnded)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the login's tunnel was not ended with it")
+	}
+	if login.Reason() != live.ReasonEnded {
+		t.Fatalf("login reason %q", login.Reason())
+	}
 }
 
 // A grant binds to a named service as it does to a port.

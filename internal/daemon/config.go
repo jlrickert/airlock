@@ -38,6 +38,8 @@ type Config struct {
 	API API `json:"api"`
 	// Web turns on the owner's web GUI on its own listener.
 	Web *Web `json:"web,omitempty"`
+	// SSHEndpoint turns on the forwarding-only SSH endpoint for tunnels.
+	SSHEndpoint *SSHEndpoint `json:"ssh_endpoint,omitempty"`
 
 	// Tools bounds concurrent tool calls.
 	Tools Tools `json:"tools"`
@@ -64,6 +66,16 @@ type API struct {
 	// SessionTimeout ends an MCP session idle this long; zero means 1h.
 	SessionTimeout spec.Duration `json:"session_timeout,omitempty"`
 }
+
+// SSHEndpoint configures the forwarding-only SSH endpoint.
+type SSHEndpoint struct {
+	Listen string `json:"listen"`
+	// AllowedCIDRs limits client addresses; empty allows any.
+	AllowedCIDRs []string `json:"allowed_cidrs,omitempty"`
+}
+
+// SSHHostKeyPath is the SSH endpoint's host key, made on first start.
+func (c *Config) SSHHostKeyPath() string { return filepath.Join(c.StateDir, "ssh_host_ed25519_key") }
 
 // Tunnels bounds tunnels. Zero fields take the defaults: 16 per
 // connection, 30m idle, 12h at most, 8 lanes.
@@ -220,6 +232,18 @@ func (c *Config) check() error {
 	}
 	if c.Web != nil {
 		p = append(p, c.Web.check()...)
+	}
+	if e := c.SSHEndpoint; e != nil {
+		if _, port, err := net.SplitHostPort(e.Listen); err != nil {
+			p = append(p, fmt.Sprintf("ssh_endpoint.listen %q must be host:port", e.Listen))
+		} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+			p = append(p, fmt.Sprintf("ssh_endpoint.listen port %q is invalid", port))
+		}
+		for _, c := range e.AllowedCIDRs {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				p = append(p, fmt.Sprintf("ssh_endpoint: %q is not a CIDR", c))
+			}
+		}
 	}
 	if len(p) > 0 {
 		return fmt.Errorf("config: %s", strings.Join(p, "; "))

@@ -112,3 +112,57 @@ for i in 1 2 3; do printf '' | airlock tunnel open itest-tunblk --port 8080 --st
 		t.Error("connection show does not report the block")
 	}
 }
+
+// testSSHEndpoint uses OpenSSH in the client container against airlockd's
+// SSH endpoint: a registered key forwards to web-1's loopback file server
+// with -L and -W; a shell, other
+// ports, other hosts, remote forwarding and an unregistered key are
+// refused.
+func testSSHEndpoint(t *testing.T) {
+	want := strings.Fields(onTarget(t, "web-1", "cat /srv/files/big.bin.sha256"))[0]
+	script := `set -eu
+ssh-keygen -q -t ed25519 -N '' -C itest -f /tmp/k
+ssh-keygen -q -t ed25519 -N '' -C stranger -f /tmp/stranger
+airlock sshkey create itest --file /tmp/k.pub
+ssh-keyscan -p 2222 -t ed25519 gateway 2>/dev/null > /tmp/kh
+fp=$(airlock status --json | jq -r .ssh_endpoint.fingerprint)
+scan=$(ssh-keygen -lf /tmp/kh | awk '{print $2}')
+[ "$fp" = "$scan" ] || { echo "status fingerprint $fp, server presents $scan"; exit 1; }
+opts="-p 2222 -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10"
+
+echo "== -L"
+ssh $opts -i /tmp/k -N -L 15090:localhost:8080 web-1@gateway &
+pid=$!
+i=0; until curl -sf http://127.0.0.1:15090/hello.txt >/dev/null 2>&1 || [ $i -ge 100 ]; do sleep 0.1; i=$((i+1)); done
+echo "ssh sha256 $(curl -sf http://127.0.0.1:15090/big.bin | sha256sum | cut -d' ' -f1)"
+kill $pid; wait $pid 2>/dev/null || true
+
+echo "== -W"
+printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | ssh $opts -i /tmp/k -W localhost:8080 web-1@gateway | grep 'hello from web-1'
+
+echo "== refusals"
+if ssh $opts -i /tmp/k web-1@gateway true 2>&1; then echo "REFUSAL FAILED: shell"; fi
+if printf '' | ssh $opts -i /tmp/k -W localhost:22 web-1@gateway 2>&1; then echo "REFUSAL FAILED: port 22"; fi
+if printf '' | ssh $opts -i /tmp/k -W web-2:8080 web-1@gateway 2>&1; then echo "REFUSAL FAILED: other host"; fi
+if ssh $opts -i /tmp/k -N -o ExitOnForwardFailure=yes -R 15099:localhost:80 web-1@gateway 2>&1; then echo "REFUSAL FAILED: -R"; fi
+if ssh $opts -i /tmp/stranger -N web-1@gateway 2>&1; then echo "REFUSAL FAILED: stranger"; fi
+airlock sshkey delete itest
+echo done
+`
+	out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", script)
+	for _, w := range []string{"ssh sha256 " + want, "hello from web-1", "done", "remote port forwarding failed", "Permission denied"} {
+		if !strings.Contains(out, w) {
+			t.Fatalf("missing %q in:\n%s", w, out)
+		}
+	}
+	if strings.Contains(out, "REFUSAL FAILED") {
+		t.Fatalf("a refusal failed:\n%s", out)
+	}
+	if n := strings.Count(out, "administratively prohibited"); n != 3 {
+		t.Fatalf("%d prohibited channels, want 3 (shell, port 22, other host):\n%s", n, out)
+	}
+	audit := cli(t, "audit", "tail", "--connection", "web-1", "--limit", "200", "--json")
+	if !strings.Contains(audit, `"actor_kind":"sshkey"`) {
+		t.Errorf("audit lacks the ssh tunnels:\n%.2000s", audit)
+	}
+}

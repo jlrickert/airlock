@@ -11,7 +11,7 @@ type tabItem struct {
 	Title, URL string
 	Current    bool
 	// Count is shown after the title when not zero; State is a short
-	// badge such as "blocked".
+	// badge such as "blocked" or "off".
 	Count int
 	State string
 	// ID is the link's id, so a refreshed tab bar keeps the focus.

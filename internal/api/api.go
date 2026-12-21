@@ -157,6 +157,13 @@ func (s *Server) Handler() http.Handler {
 	route("DELETE /tunnels/{id}", s.deleteTunnel)
 	route("DELETE /tunnels/open/{id}", s.endTunnel)
 
+	route("GET /sshlogins", s.listSSHLogins)
+	route("DELETE /sshlogins/{id}", s.endSSHLogin)
+
+	route("GET /sshkeys", s.listSSHKeys)
+	route("POST /sshkeys", s.addSSHKey)
+	route("DELETE /sshkeys/{name}", s.deleteSSHKey)
+
 	route("GET /settings", s.getSettings)
 	route("PUT /settings", s.putSettings)
 

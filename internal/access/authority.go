@@ -2,6 +2,7 @@ package access
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -149,6 +150,41 @@ func (a *Authority) Bearer(secret, addr, endpoint string) (Principal, error) {
 	return p, nil
 }
 
+// admits is the check that the owner still lets keys
+// log in to the SSH endpoint.
+func (a *Authority) admits() error {
+	if sw, _ := a.Store.Switches(); !sw.AdmitsSSH() {
+		return refuse(ErrGone, "ssh endpoint or this way of logging in turned off")
+	}
+	return nil
+}
+
+// SSHKey is the principal for a registered key logging in to the SSH
+// endpoint from addr. It stands while the key is registered and keys are
+// admitted. A key bound to an agent token acts as that token: named for
+// it, and held to its scope, address list and lifetime.
+func (a *Authority) SSHKey(k store.SSHKey, addr netip.Addr) (Principal, error) {
+	p := Principal{Actor: audit.Actor{Name: k.Name, Kind: KindSSHKey, Via: audit.ViaSSH, Addr: addr.Unmap().String()}, auth: a}
+	p.cred = func() error {
+		if err := a.admits(); err != nil {
+			return err
+		}
+		keys, err := a.Store.ListSSHKeys()
+		if err != nil || !slices.ContainsFunc(keys, func(o store.SSHKey) bool { return o.Fingerprint == k.Fingerprint }) {
+			return refuse(ErrGone, "key removed")
+		}
+		return nil
+	}
+	if k.Token != "" {
+		tok, err := a.Store.GetToken(k.Token)
+		if err != nil || tok.Kind != store.TokenAgent {
+			return p, refuse(ErrGone, "the key's token is gone")
+		}
+		p.Name, p.Kind, p.Until, p.agent, p.addr = tok.Name, KindAgent, tok.Expires, &tok, addr
+	}
+	return p, p.Check()
+}
+
 // Allow checks that p may do act now. It returns the connection and p
 // held to act: its Check asks the same question again, and for a service
 // also that the service still ends where it does now. When it refuses, p
@@ -210,6 +246,10 @@ func (a *Authority) permits(p *Principal, act Action) (store.Connection, error) 
 // offers says why conn does not offer what act asks for, or "".
 func offers(conn *store.Connection, act Action, was *store.Service) string {
 	switch {
+	case act.Reach:
+		if !conn.HasTunnels() {
+			return "connection has no tunnel ports or services"
+		}
 	case act.Service != "":
 		now, ok := conn.Services[act.Service]
 		if !ok {
@@ -231,6 +271,15 @@ func covers(tok *store.Token, conn *store.Connection, act Action) string {
 	switch {
 	case !tok.AllowsConnection(conn):
 		return "token does not reach this connection"
+	case act.Reach:
+		for name := range conn.Services {
+			if tok.AllowsService(conn, name) {
+				return ""
+			}
+		}
+		if !slices.ContainsFunc(conn.TunnelPorts, func(p int) bool { return tok.AllowsTunnel(conn, p) }) {
+			return "token has nothing it may use on this connection"
+		}
 	case act.Service != "":
 		if !tok.AllowsService(conn, act.Service) {
 			return "token does not list this service"

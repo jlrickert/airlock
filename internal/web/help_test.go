@@ -24,7 +24,7 @@ func TestHelpButtons(t *testing.T) {
 		`(<code>airlock token save</code>)`)
 	for _, path := range []string{
 		"/", "/connections", "/connections/new", "/credentials", "/credentials/new", "/tokens", "/tokens/new",
-		"/scripts", "/scripts/uptime", "/scripts/uptime/access", "/scripts/uptime/edit", "/security",
+		"/scripts", "/scripts/uptime", "/scripts/uptime/access", "/scripts/uptime/edit", "/security", "/security/ssh",
 		"/audit", "/vault",
 	} {
 		w := h.do(req{method: "GET", path: path})

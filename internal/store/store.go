@@ -1,7 +1,7 @@
 // Package store keeps airlock's state in a single bbolt file, and holds
 // the types that state is made of: scripts and their versions,
 // connections with their secrets and services, credentials (sealed by the
-// vault), tokens, breakers, and the owner's
+// vault), tokens, SSH keys, breakers, and the owner's
 // sign-in factors, switches and settings.
 //
 // Each kind of record has its own file, with the rules a record must meet
@@ -114,7 +114,7 @@ func checkSchema(meta *bolt.Bucket) error {
 func (s *Store) Close() error { return s.db.Close() }
 
 // Watch returns a channel that receives a value after any change to what
-// decides who may do what: scripts, connections, tokens
+// decides who may do what: scripts, connections, tokens, SSH keys
 // and the owner's switches. Credentials, secrets, settings
 // and how the owner signs in do not signal. Signals coalesce: one pending
 // value stands for any number of changes. Call cancel when done.

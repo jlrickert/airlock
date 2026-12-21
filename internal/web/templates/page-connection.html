@@ -391,7 +391,7 @@
 
 {{define "conn-tunnel-fields"}}
 {{- $f := .}}
-{{- template "field" (field "tunnel_ports" "Tunnel ports (optional)" (value $f.TunnelPorts) (inputmode "numeric") (help "Ports on the server's loopback that `airlock tunnel open` may reach by number.") (hint "Separated by spaces."))}}
+{{- template "field" (field "tunnel_ports" "Tunnel ports (optional)" (value $f.TunnelPorts) (inputmode "numeric") (help "Ports on the server's loopback that `airlock tunnel open` and the SSH endpoint may reach by number.") (hint "Separated by spaces."))}}
 {{- template "field" (field "services" "Tunnel services (optional)" (value $f.Services) (rows 4) (hint "One per line: name = port 5432, name = socket /run/postgresql/.s.PGSQL.5432, or name = script STREAM_SCRIPT key=value. Optional limits: idle_timeout=3h max_duration=72h (at most 168h). Add a description after \" # \".") (help "Agent tokens list service names and never see where a service ends. A service's own idle_timeout and max_duration replace airlockd's tunnel limits for its tunnels; raise them for long transfers, such as a restore that builds indexes and sends nothing for a while. A grant's or token's expiry still ends a tunnel."))}}
 {{end}}
 

@@ -66,10 +66,10 @@ type TunnelInfo struct {
 	// Port is then the service's port, or 0 for a socket or a script.
 	Service     string `json:"service,omitempty"`
 	ServiceKind string `json:"service_kind,omitempty"`
-	// Via is the way in: audit.ViaAPI for airlock tunnel
+	// Via is the way in: audit.ViaSSH, or audit.ViaAPI for airlock tunnel
 	// open.
 	Via string `json:"via,omitempty"`
-	// Parent is what the tunnel belongs to: the
+	// Parent is what the tunnel belongs to: the SSH login's ID, the
 	// owner's grant, or the ID an agent's CLI gave for its command.
 	Parent string `json:"parent,omitempty"`
 	// Entry is where the client takes the bytes in ("stdio", "port",

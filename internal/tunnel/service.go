@@ -50,7 +50,8 @@ type Request struct {
 	Port    int
 	Service string
 	// Entry is where the client takes the bytes in ("stdio", "port",
-	// "listen 127.0.0.1:15432"): what airlock tunnel open says. It is the
+	// "listen 127.0.0.1:15432"): what airlock tunnel open says, or on the
+	// SSH endpoint what the forward's origin port suggests. It is the
 	// client's claim: shown, never used for access.
 	Entry string
 }

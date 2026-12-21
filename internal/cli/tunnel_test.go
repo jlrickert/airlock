@@ -24,6 +24,7 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport/fake"
 	"github.com/jlrickert/airlock/internal/tunnel"
@@ -238,6 +239,37 @@ func TestTunnelListen(t *testing.T) {
 	if g := svc.Grants.List(); len(g) != 0 {
 		t.Fatalf("grant left behind: %+v", g)
 	}
+}
+
+func TestSSHKeyCommands(t *testing.T) {
+	h := newHarness(t)
+	pub := h.file("id.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGhs3Kp2X7lCDsKkxFHw1dVb9Zl7y7mTn6d7V2r4wJ3m me@laptop\n")
+	if _, errs := h.okErr("sshkey create laptop --file " + pub); !strings.Contains(errs, "created ssh key laptop (SHA256:") {
+		t.Fatalf("add: %s", errs)
+	}
+	if out := h.ok("sshkey list", ""); !strings.Contains(out, "laptop") || !strings.Contains(out, "me@laptop") {
+		t.Fatalf("list:\n%s", out)
+	}
+	h.fails("sshkey create other --file "+pub, "", ExitError, "already exists")
+	h.fails("sshkey create bad --file "+h.file("bad.pub", "not a key"), "", ExitError, "not an OpenSSH public key")
+	// A key for an agent is bound to its token and leaves with it.
+	h.ok("token create bot --connection web-1 --all-tools --tunnel-port 5432", "")
+	k2, _ := sshkey.Generate("bot@vm")
+	pub2 := h.file("bot.pub", k2.Public)
+	if _, errs := h.okErr("sshkey create bot-key --file " + pub2 + " --token bot"); !strings.Contains(errs, "held to agent token bot") {
+		t.Fatalf("bound add: %s", errs)
+	}
+	if out := h.ok("sshkey list", ""); !strings.Contains(out, "token bot") || !strings.Contains(out, "owner") {
+		t.Fatalf("list:\n%s", out)
+	}
+	k3, _ := sshkey.Generate("")
+	h.fails("sshkey create nobody --file "+h.file("n.pub", k3.Public)+" --token nope", "", ExitNotFound, "nope")
+	h.ok("token revoke bot", "")
+	if out := h.ok("sshkey list", ""); strings.Contains(out, "bot-key") {
+		t.Fatalf("the key outlived its token:\n%s", out)
+	}
+	h.ok("sshkey delete laptop", "")
+	h.fails("sshkey delete laptop", "", ExitNotFound, "not found")
 }
 
 func TestTunnelListCloseRevoke(t *testing.T) {

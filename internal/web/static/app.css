@@ -1430,6 +1430,44 @@
     font-size: var(--t-small);
   }
 
+  /* switches: settings that are on or off, one a row: what it is, then its
+   * state and the button that changes it. */
+  .switches {
+    margin: var(--s4) 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .switches > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2) var(--s5);
+    padding: var(--s3) 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .switches > li > div {
+    flex: 1 1 var(--column);
+  }
+
+  .switches h3 {
+    margin: 0;
+    font-size: var(--t-body);
+  }
+
+  .switches .hint {
+    margin: 0;
+  }
+
+  .switches form {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+  }
+
   /* kv: a NAME=value list as rows or text, switched by small tabs. */
 
   .kv {

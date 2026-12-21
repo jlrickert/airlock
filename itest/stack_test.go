@@ -2,7 +2,7 @@
 
 // Package itest runs airlock end to end against the compose stack: airlockd
 // in a container and two OpenSSH targets. It starts its own stack (project
-// airlock-itest on 127.0.0.1:18443, 18444, state in .itest/) so it never touches
+// airlock-itest on 127.0.0.1:18443, 18444 and 18422, state in .itest/) so it never touches
 // the dev stack, seeds it with dev/fixtures through the CLI, and removes it
 // afterwards unless AIRLOCK_ITEST_KEEP=1.
 //
@@ -28,6 +28,7 @@ const (
 	port    = "18443"
 	baseURL = "http://127.0.0.1:" + port
 	webPort = "18444"
+	sshPort = "18422"
 	webURL  = "http://127.0.0.1:" + webPort
 )
 
@@ -97,6 +98,7 @@ func stackCmd(args ...string) *exec.Cmd {
 		"AIRLOCK_STACK_PROJECT="+project,
 		"AIRLOCK_STACK_PORT="+port,
 		"AIRLOCK_STACK_WEB_PORT="+webPort,
+		"AIRLOCK_STACK_SSH_PORT="+sshPort,
 		"AIRLOCK_STACK_DIR="+stateDir,
 		"PODMAN_COMPOSE_WARNING_LOGS=false",
 	)

@@ -9,7 +9,7 @@ type TokenUse struct {
 	Time time.Time
 	// Addr is the client's address as the gateway saw it.
 	Addr string
-	// Via is the way in: "mcp" or "tunnel".
+	// Via is the way in: "mcp", "tunnel" or "ssh".
 	Via string
 }
 

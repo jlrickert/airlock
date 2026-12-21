@@ -12,7 +12,7 @@ func TestLogRecord(t *testing.T) {
 	ring := NewRing(4)
 	var out bytes.Buffer
 	log := NewLog(ring.Handler(slog.NewJSONHandler(&out, nil)))
-	who := Actor{Name: "ci", Kind: "agent", Via: ViaAPI, Addr: "192.0.2.7"}
+	who := Actor{Name: "ci", Kind: "agent", Via: ViaAPI, Addr: "192.0.2.7", Login: "ssh_1a2b"}
 	log.Record(Event{Type: ToolCall, Actor: who, Target: "web-1", Attrs: []any{"port", 5432}})
 	log.Record(Event{Type: ToolCall, Actor: Actor{Name: "ci", Via: ViaMCP}, Target: "web-1", Tool: "uptime",
 		Subject: "out_1", Err: errors.New(" the server is unreachable\n")})
@@ -23,7 +23,7 @@ func TestLogRecord(t *testing.T) {
 	}
 	open, call := recs[0], recs[1]
 	if open.Type != ToolCall || !open.OK() || open.Str(KeyActor) != "ci" || open.Str(KeyActorKind) != "agent" ||
-		open.Str(KeyVia) != ViaAPI || open.Str(KeyAddr) != "192.0.2.7" ||
+		open.Str(KeyVia) != ViaAPI || open.Str(KeyAddr) != "192.0.2.7" || open.Str(KeyLogin) != "ssh_1a2b" ||
 		open.Str(KeyTarget) != "web-1" || open.Attrs["port"] != int64(5432) {
 		t.Fatalf("open = %+v", open)
 	}
@@ -36,6 +36,9 @@ func TestLogRecord(t *testing.T) {
 	if call.OK() || call.Str(KeyError) != "the server is unreachable" || call.Str(KeyTool) != "uptime" ||
 		call.Str(KeySubject) != "out_1" {
 		t.Fatalf("call = %+v", call)
+	}
+	if _, ok := call.Attrs[KeyLogin]; ok {
+		t.Error("a call outside a login names one")
 	}
 
 	// The file gets the type as the message, and a refusal as a warning.
