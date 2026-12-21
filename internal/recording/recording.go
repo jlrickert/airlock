@@ -27,8 +27,9 @@ import (
 
 // Kinds of session.
 const (
-	KindShell = "shell" // interactive login shell
-	KindExec  = "exec"  // one command
+	KindShell     = "shell"     // interactive login shell
+	KindExec      = "exec"      // one command
+	KindSubsystem = "subsystem" // sftp: metadata and byte counts only
 )
 
 // ErrLimit means a transcript reached its size limit.

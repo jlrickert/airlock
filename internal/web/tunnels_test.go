@@ -107,6 +107,10 @@ func TestTunnelsPage(t *testing.T) {
 	mover := principal(access.KindAgent, "mover", "192.0.2.8", audit.ViaSSH, "ssh_bbbbbbbb")
 	laptopLogin := parts.login(t, laptop, "web-1", "OpenSSH_9.9", time.Now().Add(-time.Minute))
 	moverLogin := parts.login(t, mover, "web-2", "libssh2_1.11", time.Now())
+	// The mover has a shell open on its login.
+	sh, _ := parts.live.Start(live.Shell, mover, "web-2")
+	sh.Open("rec_1", func() any { return wire.ShellInfo{ID: "rec_1"} })
+	t.Cleanup(sh.Close)
 	h = setup(t, func(c *Config) {
 		parts.config(c)
 		c.PublicURL = "https://airlock.example.com:8443"
@@ -198,6 +202,10 @@ func TestTunnelsPage(t *testing.T) {
 	// The login is ended; the other is left.
 	if moverLogin.Reason() != live.ReasonEnded || laptopLogin.Reason() != "" {
 		t.Fatalf("ended: mover %q, laptop %q", moverLogin.Reason(), laptopLogin.Reason())
+	}
+	// So is the shell open on it.
+	if sh.Reason() != live.ReasonEnded {
+		t.Fatalf("its shell: %q", sh.Reason())
 	}
 	moverLogin.Close() // as the endpoint does once its client is gone
 	seeOther(t, h.post("/tunnels/ssh/end", url.Values{"id": {"ssh_bbbbbbbb"}}), "/tunnels?notice=ssh-session-gone")

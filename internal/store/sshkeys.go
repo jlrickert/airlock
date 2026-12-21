@@ -16,7 +16,7 @@ var bSSHKeys = bucket("ssh_keys")
 // SSHKey is a public key that may log in to airlockd's SSH endpoint. With
 // no Token it is the owner's own key and reaches whatever each connection
 // offers. With a Token it is an agent's key: it can do exactly what that
-// agent token allows (connections, tunnel ports, addresses,
+// agent token allows (connections, tunnel ports, shells, addresses,
 // expiry), and stops working when the token is revoked.
 type SSHKey struct {
 	Name string `json:"name"`

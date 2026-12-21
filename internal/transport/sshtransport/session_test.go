@@ -74,3 +74,34 @@ func TestSessionShellPTY(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionSubsystemRefused(t *testing.T) {
+	f := setup(t, store.RunnerKept)
+	if _, err := f.tr.OpenSession(context.Background(), f.conn, transport.SessionRequest{Subsystem: "sftp"}); err == nil {
+		t.Fatal("refused subsystem accepted")
+	}
+}
+
+// TestSessionSubsystem checks a subsystem's bytes both ways and that its
+// exit status arrives: ssh.Session cannot wait for one.
+func TestSessionSubsystem(t *testing.T) {
+	f := setup(t, store.RunnerKept)
+	s, err := f.tr.OpenSession(context.Background(), f.conn, transport.SessionRequest{Subsystem: "echo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, err := io.WriteString(s.Stdin(), "packets"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Stdin().Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, _, e := readAll(t, s)
+	if out != "packets" || e.Code != 3 || e.Signal != "" {
+		t.Fatalf("out %q exit %+v", out, e)
+	}
+	if e2, err := s.Wait(); err != nil || e2 != e {
+		t.Fatalf("second Wait: %+v, %v", e2, err)
+	}
+}

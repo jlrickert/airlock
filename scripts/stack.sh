@@ -97,7 +97,7 @@ case "${1:-}" in
 airlock dev stack is up.
   gateway   $url   (MCP: $url/mcp)
   web GUI   http://localhost:$AIRLOCK_STACK_WEB_PORT   (password in $dir/owner.password)
-  ssh       127.0.0.1:$AIRLOCK_STACK_SSH_PORT   (tunnels)
+  ssh       127.0.0.1:$AIRLOCK_STACK_SSH_PORT   (tunnels, and shells where a connection allows them: ssh -p $AIRLOCK_STACK_SSH_PORT web-1@127.0.0.1 with a key from airlock sshkey create)
   targets   web-1, web-2 (only reachable inside the stack)
 
 Next:

@@ -236,7 +236,7 @@ func TestEndSSHLogin(t *testing.T) {
 	}
 	var logins wire.SSHLoginStatus
 	e.do("GET", "/sshlogins", nil, http.StatusOK, &logins)
-	if l := logins.Logins; len(l) != 1 || l[0].ID != "ssh_1" || l[0].Name != "laptop" || l[0].Tunnels != 1 {
+	if l := logins.Logins; len(l) != 1 || l[0].ID != "ssh_1" || l[0].Name != "laptop" || l[0].Tunnels != 1 || l[0].Shells != 0 {
 		t.Fatalf("logins: %+v", logins)
 	}
 	e.doAs(e.agent, "DELETE", "/sshlogins/ssh_1", nil, http.StatusUnauthorized, nil)

@@ -80,6 +80,7 @@ type tunnelGroup struct {
 	Port    int
 	// LoginID ends an SSH login; GrantID revokes an owner's command.
 	LoginID, GrantID string
+	Shells           int
 	Tunnels          []tunnelRow
 }
 
@@ -256,7 +257,7 @@ func (s *Server) tunnelGroup(t wire.TunnelInfo, rows []loginRow, logins map[stri
 	if t.Via == audit.ViaSSH {
 		l := rows[logins[t.Parent]]
 		return tunnelGroup{Via: audit.ViaSSH, Kind: l.Kind, Name: l.Name, Addr: l.Addr, Connection: l.Connection,
-			Client: l.Client, Entry: entryText(t.Entry), Since: l.Age, LoginID: l.ID}
+			Client: l.Client, Entry: entryText(t.Entry), Since: l.Age, LoginID: l.ID, Shells: l.Shells}
 	}
 	g := tunnelGroup{Via: audit.ViaAPI, Kind: t.Kind, Name: t.Name, Addr: t.Addr, Connection: t.Connection,
 		Service: t.Service, Port: t.Port, Entry: entryText(t.Entry), Since: since(t.Opened)}

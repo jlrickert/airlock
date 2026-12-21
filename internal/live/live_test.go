@@ -62,7 +62,7 @@ func TestEndTakesChildren(t *testing.T) {
 	other, _ := r.Start(Tunnel, principal("ssh_2"), "web-1")
 	other.Open("tun_2", func() any { return wire.TunnelInfo{ID: "tun_2", Parent: "ssh_2"} })
 
-	if l := r.Logins(); len(l) != 1 || l[0].Tunnels != 1 {
+	if l := r.Logins(); len(l) != 1 || l[0].Tunnels != 1 || l[0].Shells != 1 {
 		t.Fatalf("logins %+v", l)
 	}
 	for _, c := range []struct {

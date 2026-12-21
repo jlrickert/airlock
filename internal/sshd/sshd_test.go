@@ -24,6 +24,8 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/recording"
+	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -83,6 +85,8 @@ type env struct {
 	audit  *syncBuf
 	dials  []string
 	mu     sync.Mutex
+	rec    *recording.Store
+	reqs   []transport.SessionRequest
 }
 
 func newSigner(t *testing.T) ssh.Signer {
@@ -129,6 +133,7 @@ func setup(t *testing.T, cidrs ...netip.Prefix) *env {
 	for _, c := range []store.Connection{
 		{Name: "web-1", Host: "canaryhost-7f3a.internal", User: "deploy", Credential: "key", TunnelPorts: []int{e.port, 6000}},
 		{Name: "web-2", Host: "10.0.0.2", User: "deploy", Credential: "key"},
+		{Name: "web-3", Host: "10.0.0.3", User: "deploy", Credential: "key", AllowShell: true},
 	} {
 		if _, err := st.CreateConnection(c); err != nil {
 			t.Fatal(err)
@@ -137,7 +142,7 @@ func setup(t *testing.T, cidrs ...netip.Prefix) *env {
 	if _, err := st.AddSSHKey("laptop", string(ssh.MarshalAuthorizedKey(e.signer.PublicKey())), ""); err != nil {
 		t.Fatal(err)
 	}
-	tr := &fake.Transport{TunnelFunc: func(ctx context.Context, conn store.Connection, port int) (net.Conn, error) {
+	tr := &fake.Transport{SessionFunc: e.fakeSession, TunnelFunc: func(ctx context.Context, conn store.Connection, port int) (net.Conn, error) {
 		e.mu.Lock()
 		e.dials = append(e.dials, fmt.Sprintf("%s:%d", conn.Name, port))
 		e.mu.Unlock()
@@ -154,7 +159,9 @@ func setup(t *testing.T, cidrs ...netip.Prefix) *env {
 	e.live = live.New(live.Config{Store: st, Every: 50 * time.Millisecond})
 	t.Cleanup(func() { _ = e.live.Close(context.Background()) })
 	tuns := tunnel.New(tunnel.Config{Store: st, Transport: tr, Access: e.auth, Live: e.live, Audit: events})
-	e.srv = New(Config{Store: st, Access: e.auth, Live: e.live, Tunnels: tuns, HostKey: newSigner(t), Audit: events,
+	e.rec = &recording.Store{Dir: filepath.Join(t.TempDir(), "recordings")}
+	shells := shell.New(shell.Config{Store: st, Transport: tr, Access: e.auth, Live: e.live, Audit: events, Recordings: e.rec})
+	e.srv = New(Config{Store: st, Access: e.auth, Live: e.live, Tunnels: tuns, Shells: shells, HostKey: newSigner(t), Audit: events,
 		AllowedCIDRs: cidrs, Limit: passwd.NewLimiter(nil)})
 	sl, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

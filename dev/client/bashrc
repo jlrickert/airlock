@@ -27,7 +27,7 @@ else
 airlock admin shell: logged in to http://gateway:8443 as the owner.
   airlock status                 airlock connection list
   airlock script list            airlock tool run uptime --connection web-1
-  airlock shell web-1
+  airlock shell web-1            ssh -i /dev-state/keys/id_ed25519 -p 2222 web-1@gateway
   claude                         Claude Code; /login once, kept for this shell.
                                  Its status line reads "airlock ADMIN".
 Tab completes commands, flags and names (connections, scripts, tokens...).

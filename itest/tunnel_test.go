@@ -115,9 +115,9 @@ for i in 1 2 3; do printf '' | airlock tunnel open itest-tunblk --port 8080 --st
 
 // testSSHEndpoint uses OpenSSH in the client container against airlockd's
 // SSH endpoint: a registered key forwards to web-1's loopback file server
-// with -L and -W; a shell, other
+// with -L and -W; a shell while the connection does not allow them, other
 // ports, other hosts, remote forwarding and an unregistered key are
-// refused.
+// refused. testShells covers the endpoint's shells.
 func testSSHEndpoint(t *testing.T) {
 	want := strings.Fields(onTarget(t, "web-1", "cat /srv/files/big.bin.sha256"))[0]
 	script := `set -eu
@@ -141,6 +141,9 @@ echo "== -W"
 printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | ssh $opts -i /tmp/k -W localhost:8080 web-1@gateway | grep 'hello from web-1'
 
 echo "== refusals"
+# web-1 allows shells in the fixtures; without that the endpoint only forwards.
+airlock connection update web-1 --allow-shell=false >/dev/null
+trap 'airlock connection update web-1 --allow-shell >/dev/null' EXIT
 if ssh $opts -i /tmp/k web-1@gateway true 2>&1; then echo "REFUSAL FAILED: shell"; fi
 if printf '' | ssh $opts -i /tmp/k -W localhost:22 web-1@gateway 2>&1; then echo "REFUSAL FAILED: port 22"; fi
 if printf '' | ssh $opts -i /tmp/k -W web-2:8080 web-1@gateway 2>&1; then echo "REFUSAL FAILED: other host"; fi

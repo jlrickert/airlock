@@ -112,7 +112,7 @@ type BrokenStream interface {
 // SessionOpener starts shells.
 type SessionOpener interface {
 	// OpenSession starts a login shell or a command on the connection's
-	// server. The caller checks the connection allows shells,
+	// server, or a subsystem. The caller checks the connection allows shells,
 	// reads Stdout and Stderr until EOF, and must Close the session.
 	OpenSession(ctx context.Context, conn store.Connection, req SessionRequest) (Session, error)
 }
@@ -154,15 +154,17 @@ type Stream interface {
 
 // PTY asks for a terminal on the server.
 type PTY struct {
-	Term          string `json:"term"`
-	Width, Height int    `json:"-"`
+	Term          string           `json:"term"`
+	Width, Height int              `json:"-"`
+	Modes         map[uint8]uint32 `json:"-"`
 }
 
 // SessionRequest says what a session runs: a login shell when Command
-// is empty.
+// is empty and so is Subsystem.
 type SessionRequest struct {
-	PTY     *PTY
-	Command string
+	PTY       *PTY
+	Command   string
+	Subsystem string
 	// Env is passed with SSH env requests; servers ignore names their
 	// sshd does not accept.
 	Env map[string]string
@@ -174,7 +176,7 @@ type Exit struct {
 	Signal string `json:"signal,omitempty"`
 }
 
-// Session is a running shell or command.
+// Session is a running shell or command, or a subsystem.
 type Session interface {
 	Stdin() io.WriteCloser
 	Stdout() io.Reader

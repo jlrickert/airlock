@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -101,5 +102,66 @@ func TestAgentKeyTokenRules(t *testing.T) {
 	if c, err := e.login("web-1", away); err == nil {
 		c.Close()
 		t.Error("logged in from outside the token's addresses")
+	}
+}
+
+// TestAgentKeyShell: a key gets a shell only if its token has shell, and
+// taking the shell switch away ends the shell.
+func TestAgentKeyShell(t *testing.T) {
+	e := setup(t)
+	// web-3 only offers a shell, and this token has none: no login.
+	tun := e.agentKey(t, store.Token{Name: "tun", Connections: store.Scope{Names: []string{"web-3"}}, Tools: store.Scope{All: true}, TunnelPorts: []int{e.port}})
+	if c3, err := e.login("web-3", tun); err == nil {
+		c3.Close()
+		t.Error("a token without shell logged in to a shell-only connection")
+	}
+
+	// A token with shell on web-3 only.
+	sh := e.agentKey(t, store.Token{Name: "sh", Connections: store.Scope{Names: []string{"web-3"}}, Tools: store.Scope{All: true}, Shell: true})
+	c3, err := e.login("web-3", sh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c3.Close()
+	s, err := c3.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := s.Output("id")
+	if !strings.Contains(string(out), "ran: id") {
+		t.Errorf("command with a shell token: %q", out)
+	}
+
+	s, err = c3.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return e.audited(audit.ShellOpen, `"mode":"shell"`) })
+	if _, err := e.st.UpdateToken("sh", func(tk *store.Token) error { tk.Shell = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the shell went on after the token lost shell")
+	}
+	// The shell says why it ended, and so does the login: with shells
+	// gone, web-3 has nothing left for this key.
+	eventually(t, func() bool {
+		return e.audited(audit.ShellClose, `"reason":"revoked"`) &&
+			e.audited(audit.SSHLogout, `"reason":"revoked"`, `"detail":"token has nothing it may use on this connection"`)
+	})
+	// The login itself is refused now: web-3 has nothing else for it.
+	if c, err := e.login("web-3", sh); err == nil {
+		c.Close()
+		t.Error("logged in for a shell the token no longer has")
 	}
 }

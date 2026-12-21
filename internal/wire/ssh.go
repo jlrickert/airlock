@@ -49,8 +49,9 @@ type LoginInfo struct {
 	// Client is the program the client said it is, e.g. OpenSSH_9.9.
 	Client string    `json:"client,omitempty"`
 	Since  time.Time `json:"since"`
-	// Tunnels counts the tunnels open on it.
+	// Tunnels counts the tunnels open on it, and Shells the shells.
 	Tunnels int `json:"tunnels"`
+	Shells  int `json:"shells"`
 }
 
 // SSHLoginStatus lists the logins to the SSH endpoint.

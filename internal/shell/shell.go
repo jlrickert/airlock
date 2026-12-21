@@ -1,7 +1,7 @@
 // Package shell runs shells and commands on a connection's server for the
 // owner and for agent tokens allowed to, records each one (package
-// recording) and audits it. The HTTPS endpoint
-// (Handler) uses Service.
+// recording) and audits it. It runs sftp sessions too. The HTTPS endpoint
+// (Handler) uses Service, and so do the SSH endpoint (package sshd).
 package shell
 
 import (
@@ -116,6 +116,8 @@ func (s *Service) Refused(who access.Principal, conn, kind string, why error) {
 // KindOf names what a request runs.
 func KindOf(req transport.SessionRequest) string {
 	switch {
+	case req.Subsystem != "":
+		return recording.KindSubsystem
 	case req.Command != "":
 		return recording.KindExec
 	default:
@@ -141,6 +143,9 @@ func (s *Service) Start(ctx context.Context, who access.Principal, conn store.Co
 		width, height, term = req.PTY.Width, req.PTY.Height, req.PTY.Term
 	}
 	meta := recording.Meta{Who: who.Kind + ":" + who.Name, Addr: who.Addr, Connection: conn.Name, Kind: kind, Command: req.Command}
+	if kind == recording.KindSubsystem {
+		meta.Command = req.Subsystem
+	}
 	rec, err := s.cfg.Recordings.Create(meta, width, height, term)
 	if err != nil {
 		sess.Close()
@@ -238,18 +243,21 @@ type Result struct {
 	Recording string
 }
 
-// recWriter records output and counts it.
+// recWriter records output (unless recording only metadata) and counts it.
 type recWriter struct {
-	ss *Session
-	w  io.Writer
+	ss     *Session
+	w      io.Writer
+	record bool
 }
 
 func (r recWriter) Write(p []byte) (int, error) {
 	r.ss.touch()
 	r.ss.down.Add(int64(len(p)))
-	if err := r.ss.rec.Output(p); err != nil {
-		r.ss.recordFailed(err)
-		return 0, err
+	if r.record {
+		if err := r.ss.rec.Output(p); err != nil {
+			r.ss.recordFailed(err)
+			return 0, err
+		}
 	}
 	if _, err := r.w.Write(p); err != nil {
 		r.ss.live.End(ReasonClient)
@@ -260,8 +268,9 @@ func (r recWriter) Write(p []byte) (int, error) {
 
 // Run pipes the session until it ends: in to the server (recorded as
 // input), the server's stdout and stderr to out and
-// errOut (recorded as output).
+// errOut (recorded as output). Sftp sessions record byte counts only.
 func (ss *Session) Run(in io.Reader, out, errOut io.Writer) Result {
+	record := ss.kind != recording.KindSubsystem
 	lim := ss.s.cfg.Limits
 	deadline := ss.opened.Add(lim.MaxDuration)
 	if !ss.who.Until.IsZero() && ss.who.Until.Before(deadline) {
@@ -276,9 +285,11 @@ func (ss *Session) Run(in io.Reader, out, errOut io.Writer) Result {
 			if n > 0 {
 				ss.touch()
 				ss.up.Add(int64(n))
-				if rerr := ss.rec.Input(buf[:n]); rerr != nil {
-					ss.recordFailed(rerr)
-					return
+				if record {
+					if rerr := ss.rec.Input(buf[:n]); rerr != nil {
+						ss.recordFailed(rerr)
+						return
+					}
 				}
 				if _, werr := ss.ts.Stdin().Write(buf[:n]); werr != nil {
 					return
@@ -291,8 +302,8 @@ func (ss *Session) Run(in io.Reader, out, errOut io.Writer) Result {
 		}
 	}()
 	var wg sync.WaitGroup
-	wg.Go(func() { _, _ = io.Copy(recWriter{ss, out}, ss.ts.Stdout()) })
-	wg.Go(func() { _, _ = io.Copy(recWriter{ss, errOut}, ss.ts.Stderr()) })
+	wg.Go(func() { _, _ = io.Copy(recWriter{ss, out, record}, ss.ts.Stdout()) })
+	wg.Go(func() { _, _ = io.Copy(recWriter{ss, errOut, record}, ss.ts.Stderr()) })
 	wg.Wait()
 	exit, _ := ss.ts.Wait()
 	reason := ReasonExited
