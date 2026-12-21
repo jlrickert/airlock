@@ -96,6 +96,46 @@ func testConnectionFilters(t *testing.T) {
 	}
 }
 
+// testAgentShell checks the dev stack's agent shell: it holds an agent
+// token as a saved token and nothing of the owner's, and Claude Code is
+// installed in both shells without an API key in reach.
+func testAgentShell(t *testing.T) {
+	out := compose(t, "run", "--rm", "-T", "-e", "ANTHROPIC_API_KEY=sk-ant-must-not-arrive", "agent", "sh", "-c", `
+for p in /dev-state /src; do [ -e $p ] && echo "LEAK: $p is mounted"; done
+[ -e /config/airlock/session.json ] && echo "LEAK: an owner session"
+env | grep -qi '^ANTHROPIC' && echo "LEAK: an Anthropic key in the environment"
+airlock connection list >/dev/null 2>&1 && echo "LEAK: owner API works"
+echo "cwd $(pwd)"
+echo "mcp url $(jq -r .mcpServers.airlock.url .mcp.json) helper $(jq -r .mcpServers.airlock.headersHelper .mcp.json)"
+airlock mcp headers | jq -r 'keys[0]'
+airlock use
+echo "claude $(claude --version)"
+echo "statusline setting $(jq -r .statusLine.command /claude/settings.json)"
+echo '{"model":{"display_name":"Test Model"},"workspace":{"current_dir":"/work"}}' | airlock-dev-statusline
+`)
+	if strings.Contains(out, "LEAK") {
+		t.Fatalf("the agent shell holds more than its token:\n%s", out)
+	}
+	for _, w := range []string{"cwd /work", "mcp url http://gateway:8443/mcp helper airlock mcp headers", "Authorization", "dev-agent", "(Claude Code)",
+		"statusline setting /usr/local/bin/airlock-dev-statusline", "airlock AGENT", "token dev-agent @ gateway:8443 · Test Model · /work"} {
+		if !strings.Contains(out, w) {
+			t.Fatalf("missing %q in:\n%s", w, out)
+		}
+	}
+	if out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", `claude --version; env | grep -ci '^ANTHROPIC' || true
+jq -c .statusLine /claude/settings.json
+echo '{"model":{"display_name":"Test Model"},"workspace":{"current_dir":"/work"}}' | airlock-dev-statusline
+[ -e /src ] && echo "the repo is mounted in the admin shell"
+echo '{"statusLine":{"type":"command","command":"mine"},"theme":"dark"}' > /claude/settings.json`); !strings.Contains(out, "(Claude Code)") ||
+		!strings.Contains(out, "airlock-dev-statusline") || !strings.Contains(out, "airlock ADMIN") || !strings.Contains(out, "owner @ gateway:8443 · Test Model · /work") || strings.Contains(out, "the repo is mounted") {
+		t.Fatalf("the admin shell lacks Claude Code or its status line:\n%s", out)
+	}
+	// A status line chosen by hand in a shell survives the next start.
+	if out := compose(t, "run", "--rm", "-T", "client", "sh", "-c", `jq -c . /claude/settings.json; rm /claude/settings.json`); !strings.Contains(out, `"command":"mine"`) || !strings.Contains(out, `"theme":"dark"`) {
+		t.Fatalf("the entrypoint replaced a chosen status line:\n%s", out)
+	}
+}
+
 // testTokenUse follows one token through both places it lives: created on
 // the gateway and saved in the client in one step, used, seen as used in
 // the GUI, then revoked on the gateway and found refused from the client.

@@ -40,7 +40,7 @@ echo "secret written to .dev/db-agent.token"
 
 cat <<MSG
 
-Seeded. Try, in mise run shell:admin:
+Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell:agent):
   airlock connection test web-1
   airlock tool run uptime --connection web-1
   airlock tool run tail_log --connection web-2 --param log=errors --param lines=5

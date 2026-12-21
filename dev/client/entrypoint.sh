@@ -2,6 +2,8 @@
 # Dev shells. AIRLOCK_DEV_ROLE picks the point of view:
 #   admin (default)  log in to the stack's gateway with the owner token
 #                    from .dev
+#   agent            only an agent token, saved under its name; a scratch
+#                    project in /work that uses it. Never an owner login.
 # Then run the given command or an interactive bash.
 set -eu
 # Claude Code signs in with /login, kept in /claude. An API key in the
@@ -9,7 +11,7 @@ set -eu
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 role="${AIRLOCK_DEV_ROLE:-admin}"
 
-# Claude Code's status line says which Claude this is.
+# Claude Code's status line says which Claude this is (admin or agent).
 # Set once per shell volume; a status line already chosen there is kept.
 statusline() {
   dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -35,8 +37,24 @@ case "$role" in
       exit 1
     fi
     ;;
+  agent)
+    if [ ! -s /run/airlock/agent.token ]; then
+      echo "no agent token; run: mise run stack:seed" >&2
+      exit 1
+    fi
+    if ! out=$(airlock token save dev-agent --server http://gateway:8443 --token-stdin < /run/airlock/agent.token 2>&1); then
+      echo "$out" >&2
+      exit 1
+    fi
+    cd /work
+    # Writes .airlock.json and .mcp.json (the headers helper) here.
+    if ! out=$(airlock use dev-agent 2>&1); then
+      echo "$out" >&2
+      exit 1
+    fi
+    ;;
   *)
-    echo "unknown AIRLOCK_DEV_ROLE: $role (admin)" >&2
+    echo "unknown AIRLOCK_DEV_ROLE: $role (admin or agent)" >&2
     exit 2
     ;;
 esac

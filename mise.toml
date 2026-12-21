@@ -54,6 +54,11 @@ description = "Admin shell in the dev stack: airlock CLI logged in as the owner,
 run = "scripts/stack.sh shell admin"
 raw = true
 
+[tasks."shell:agent"]
+description = "Agent shell in the dev stack: only the dev-agent token (saved under its name), a scratch project, Claude Code; no owner credentials"
+run = "scripts/stack.sh shell agent"
+raw = true
+
 [tasks."release:dry"]
 description = "Build the release archives and SHA256SUMS into ./dist, as the tag workflow does (version 0.0.0-dev)"
 run = "scripts/release.sh v0.0.0-dev"

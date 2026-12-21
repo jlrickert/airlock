@@ -1,5 +1,5 @@
 #!/bin/sh
-# Dev stack helper: stack.sh up|down|reset|logs|shell [admin]|seed|compose ARGS...
+# Dev stack helper: stack.sh up|down|reset|logs|shell [admin|agent]|seed|compose ARGS...
 # Keys, the vault key and tokens live in .dev/ (gitignored).
 #
 # AIRLOCK_STACK_PROJECT (default airlock-dev), AIRLOCK_STACK_PORT (8443),
@@ -100,7 +100,8 @@ airlock dev stack is up.
 
 Next:
   mise run shell:admin  a shell with the airlock CLI, logged in as the owner (also: mise run shell)
-                        Claude Code: run claude, then /login once per shell
+  mise run shell:agent  a shell with only the dev agent's token (after stack:seed)
+                        both have Claude Code: run claude, then /login once per shell
   mise run stack:seed   load dev/fixtures (credentials, scripts, connections, an agent token)
   mise run stack:logs   follow logs     mise run stack:down / stack:reset
 MSG
@@ -115,7 +116,14 @@ MSG
   shell)
     case "${2:-admin}" in
       admin) compose run --rm client ;;
-      *) echo "usage: $0 shell [admin]" >&2; exit 2 ;;
+      agent)
+        if [ ! -s "$dir/agent.token" ]; then
+          echo "no agent token in $dir/agent.token; run: mise run stack:seed" >&2
+          exit 1
+        fi
+        compose run --rm agent
+        ;;
+      *) echo "usage: $0 shell [admin|agent]" >&2; exit 2 ;;
     esac
     ;;
   seed)
@@ -124,5 +132,5 @@ MSG
     compose run --rm -T -v "$PWD/dev/fixtures:/fixtures:ro" -v "$PWD/scripts/seed.sh:/seed.sh:ro" client sh /seed.sh
     ;;
   compose) shift; compose "$@" ;;
-  *) echo "usage: $0 up|down|reset|logs|shell [admin]|seed|compose ARGS..." >&2; exit 2 ;;
+  *) echo "usage: $0 up|down|reset|logs|shell [admin|agent]|seed|compose ARGS..." >&2; exit 2 ;;
 esac

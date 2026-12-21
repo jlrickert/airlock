@@ -903,6 +903,7 @@ mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # agent token dev-agent (all tools) and agent token dev-db (web-1, tools tagged db)
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner;
                        # `mise run shell` is the same
+mise run shell:agent   # shell with only the dev-agent token: what an agent gets
 mise run stack:logs
 mise run stack:down    # stop, keep data
 mise run stack:reset   # remove data (keys in .dev/ are kept)
@@ -923,8 +924,26 @@ claude mcp add --transport http airlock-dev http://127.0.0.1:8443/mcp \
   --header "Authorization: Bearer $(cat .dev/agent.token)"
 ```
 
+**Two shells, two points of view.** Both run in the stack's network and have
+Claude Code installed (Anthropic's native installer, in the dev client image
+only):
+
+| | `shell:admin` | `shell:agent` |
+|---|---|---|
+| airlock credential | owner session, from `.dev/owner.token` | the agent token `dev-agent`, saved under its name |
+| Mounted | `.dev/` at `/dev-state`; not the repo | one file, the agent token; nothing else from the host |
+| Starts in | `/work`, a scratch folder | `/work`, a scratch project already set up with `airlock use dev-agent` (`.airlock.json`, `.mcp.json`) |
+| Claude Code sees | the `airlock` CLI as the owner | the `airlock` MCP server through the headers helper |
+
+The agent shell is the rule from
+[Per-project tokens](#per-project-tokens-with-a-headers-helper) made concrete:
+no owner credential sits next to the agent, so `airlock connection list` and
+the like are refused there, and the token decides what Claude can do. It is a
+model for a locked-down agent container.
+
 Inside Claude Code the status line says which one is open: `airlock ADMIN ·
-owner @ gateway:8443` in cyan, with the model and folder. A status line you set
+owner @ gateway:8443` in cyan or `airlock AGENT · token dev-agent @
+gateway:8443` in yellow, with the model and folder. A status line you set
 yourself in a shell is kept.
 
 Run `claude` and `/login` once in each shell; the sign-in is kept in a volume
