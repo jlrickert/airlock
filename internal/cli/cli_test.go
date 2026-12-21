@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
@@ -66,6 +69,7 @@ type harness struct {
 	vs     *vault.State
 	tools  *fakeTools
 	fp     string
+	ring   *audit.Ring
 	config string
 	dir    string
 }
@@ -93,9 +97,10 @@ func newHarness(t *testing.T) *harness {
 	hostKey, _ := sshkey.Generate("")
 	pub, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(hostKey.Public))
 	tools := &fakeTools{st: st}
-	srv := httptest.NewServer((&api.Server{Owner: &owner.Service{Store: st, Vault: vs, Transport: &fake.Transport{}, FetchHostKey: func(context.Context, string, int) (ssh.PublicKey, error) { return pub, nil }}, Tools: tools}).Handler())
+	ring := audit.NewRing(100)
+	srv := httptest.NewServer((&api.Server{Owner: &owner.Service{Store: st, Vault: vs, Transport: &fake.Transport{}, FetchHostKey: func(context.Context, string, int) (ssh.PublicKey, error) { return pub, nil }}, Tools: tools, Records: ring}).Handler())
 	t.Cleanup(srv.Close)
-	hs := &harness{t: t, url: srv.URL, owner: ownerSecret, st: st, vs: vs, tools: tools, fp: ssh.FingerprintSHA256(pub),
+	hs := &harness{t: t, url: srv.URL, owner: ownerSecret, st: st, vs: vs, tools: tools, fp: ssh.FingerprintSHA256(pub), ring: ring,
 		config: t.TempDir(), dir: t.TempDir()}
 	hs.ok("login --server "+srv.URL+" --token-stdin", ownerSecret+"\n")
 	return hs
@@ -502,4 +507,60 @@ func TestBlockedConnections(t *testing.T) {
 		t.Fatalf("still blocked: %s", out)
 	}
 	h.fails("breaker list", "", ExitUsage, "")
+}
+
+func TestAuditTail(t *testing.T) {
+	h := newHarness(t)
+	// Tool runs go through a real gateway whose audit log feeds the ring.
+	tr := &fake.Transport{}
+	gw := gateway.New(gateway.Config{Store: h.st, Transport: tr,
+		Audit: audit.NewLog(h.ring.Handler(slog.NewJSONHandler(io.Discard, nil)))})
+	t.Cleanup(gw.Close)
+	h.tools.next = gw
+
+	def := `{"name": "say_hi", "type": "shell", "description": "Hi.", "params": {"type": "object", "additionalProperties": false, "properties": {}}}`
+	for name, body := range map[string]string{"def.json": def, "body.sh": "echo hi\n"} {
+		if err := os.WriteFile(filepath.Join(h.dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.ok("script create say_hi --type shell --def "+filepath.Join(h.dir, "def.json")+" --body "+filepath.Join(h.dir, "body.sh"), "")
+	h.ok("credential create k1 --type ssh_key", "")
+	for _, c := range []string{"web-1", "web-2"} {
+		h.ok("connection create "+c+" --host "+c+".example.com --user u --credential k1 --host-key-fingerprint "+h.fp, "")
+	}
+	h.ok("tool run say_hi --connection web-1", "")
+	h.ok("tool run say_hi --connection web-2", "")
+	tr.RunFunc = func(context.Context, store.Connection, protocol.Request) (protocol.Response, error) {
+		return protocol.Response{}, errors.New("boom")
+	}
+	h.run("tool run say_hi --connection web-2", "")
+
+	out := h.ok("audit tail", "")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "TIME") {
+		t.Fatalf("audit tail:\n%s", out)
+	}
+	if f := strings.Fields(lines[3]); len(f) < 9 || f[2] != "tool_call" || f[3] != "owner" || f[4] != "say_hi" || f[5] != "web-2" || f[6] != "no" || f[8] != "boom" {
+		t.Fatalf("last line %q", lines[3])
+	}
+	out = h.ok("audit tail --connection web-1 --json", "")
+	if n := strings.Count(out, "\n"); n != 1 || !strings.Contains(out, `"target":"web-1"`) {
+		t.Fatalf("json filter:\n%s", out)
+	}
+	// The records name who ran the tool and how they came.
+	if out = h.ok("audit tail --actor owner --type tool --json", ""); strings.Count(out, "\n") != 3 || !strings.Contains(out, `"via":"api"`) ||
+		!strings.Contains(out, `"actor_kind":"owner"`) || !strings.Contains(out, `"addr":"127.0.0.1"`) {
+		t.Fatalf("actor filter:\n%s", out)
+	}
+	if out = h.ok("audit tail --actor nobody --json", ""); out != "" {
+		t.Fatalf("another actor's records:\n%s", out)
+	}
+	out = h.ok("audit tail --limit 1", "")
+	if n := strings.Count(out, "\n"); n != 2 {
+		t.Fatalf("limit 1:\n%s", out)
+	}
+	if code, _, _ := h.run("audit tail --limit 0", ""); code != ExitUsage {
+		t.Fatalf("--limit 0 exit %d", code)
+	}
 }

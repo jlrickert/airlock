@@ -2,6 +2,7 @@ package audit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -110,5 +111,67 @@ func TestRingReadFilters(t *testing.T) {
 	// A cursor from before a restart starts over.
 	if recs, _ := r.Read(99, Filter{}, 1); !equal(seqs(recs), []uint64{5}) {
 		t.Fatalf("stale cursor %v", seqs(recs))
+	}
+}
+
+func TestRingWait(t *testing.T) {
+	r := NewRing(10)
+	log := slog.New(r.Handler(slog.NewJSONHandler(io.Discard, nil)))
+	log.Info("tool_call", "tool", "a")
+	got := make(chan []Record, 1)
+	go func() {
+		recs, _ := r.Wait(context.Background(), 1, Filter{Tool: "b"}, 0)
+		got <- recs
+	}()
+	time.Sleep(20 * time.Millisecond)
+	log.Info("tool_call", "tool", "a") // filtered out; keeps waiting
+	select {
+	case recs := <-got:
+		t.Fatalf("returned early with %v", seqs(recs))
+	case <-time.After(50 * time.Millisecond):
+	}
+	log.Info("tool_call", "tool", "b")
+	select {
+	case recs := <-got:
+		if !equal(seqs(recs), []uint64{3}) {
+			t.Fatalf("waited for %v", seqs(recs))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Wait did not return")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	recs, next := r.Wait(ctx, 3, Filter{}, 0)
+	if len(recs) != 0 || next != 3 {
+		t.Fatalf("timeout %v next %d", seqs(recs), next)
+	}
+}
+
+func TestRingWaitNewerFromEmpty(t *testing.T) {
+	r := NewRing(10)
+	log := slog.New(r.Handler(slog.NewJSONHandler(io.Discard, nil)))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if recs, next := r.WaitNewer(ctx, 0, Filter{}, 0); len(recs) != 0 || next != 0 {
+		t.Fatalf("empty ring answered %v next %d", seqs(recs), next)
+	}
+	if recs, _ := r.Wait(context.Background(), 0, Filter{}, 0); len(recs) != 0 {
+		t.Fatalf("Wait from 0 should answer at once, got %v", seqs(recs))
+	}
+	got := make(chan []Record, 1)
+	go func() {
+		recs, _ := r.WaitNewer(context.Background(), 0, Filter{}, 0)
+		got <- recs
+	}()
+	time.Sleep(20 * time.Millisecond)
+	log.Info("tool_call", "tool", "a")
+	select {
+	case recs := <-got:
+		if !equal(seqs(recs), []uint64{1}) {
+			t.Fatalf("waited for %v", seqs(recs))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("WaitNewer did not return")
 	}
 }

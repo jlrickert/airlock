@@ -66,6 +66,7 @@ type airlockd struct {
 	auditF  *auditFile
 	certs   []*certFiles
 	apiCert *certFiles
+	ring    *audit.Ring
 
 	st        *store.Store
 	vs        *vault.State
@@ -113,8 +114,10 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		}
 		d.apiCert, d.certs = c, append(d.certs, c)
 	}
+	// The ring keeps recent records for airlock audit tail.
+	d.ring = audit.NewRing(2000)
 	var auditH slog.Handler = slog.NewJSONHandler(auditOut, nil)
-	auditH = auditH.WithAttrs([]slog.Attr{slog.String("log", "audit")})
+	auditH = d.ring.Handler(auditH).WithAttrs([]slog.Attr{slog.String("log", "audit")})
 	events := audit.NewLog(auditH)
 
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
@@ -183,7 +186,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	d.onClose(d.gw.Close)
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Audit: events}
 
-	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Log: log}
+	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log}
 	mux := http.NewServeMux()
 	mux.Handle(wire.Prefix+"/", apiSrv.Handler())
 	mux.Handle("/mcp", d.gw.Handler())

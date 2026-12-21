@@ -32,7 +32,9 @@ type Server struct {
 	Owner *owner.Service
 	// Tools runs a tool as the owner (airlock tool run).
 	Tools owner.ToolRunner
-	Log   *slog.Logger
+	// Records holds recent audit records for GET /audit; nil serves none.
+	Records *audit.Ring
+	Log     *slog.Logger
 }
 
 // who is the caller, for the audit record: the owner token the request
@@ -118,6 +120,8 @@ func (s *Server) Handler() http.Handler {
 
 	route("GET /breakers", s.listBreakers)
 	route("DELETE /breakers/{name}", s.resetBreaker)
+
+	route("GET /audit", s.auditRecords)
 
 	route("GET /settings", s.getSettings)
 	route("PUT /settings", s.putSettings)

@@ -504,7 +504,15 @@ the same keys:
 | `tool` | The tool called. |
 | `ok`, `error` | Whether it happened, and if not the real cause, which an agent is not shown. |
 
-A tool call also records its request id and duration.
+A tool call also records its request id and duration. The gateway keeps the
+last 2000 records in memory:
+
+```sh
+airlock audit tail                               # the last 50 records
+airlock audit tail --connection web-1 --follow   # keep printing new ones
+airlock audit tail --tool restart_app --json     # one JSON record per line
+airlock audit tail --actor laptop-claude         # what this token did
+```
 
 ## Before using airlock on real servers
 
@@ -538,7 +546,7 @@ Then, with the connection in kept mode:
 1. `airlock connection test web-1` shows the architecture and `installed`.
 2. Through your agent (or `airlock tool run`): one script tool, one built-in,
    a fan-out call across two connections, and a dry run of a tool that has
-   `dry_run`.
+   `dry_run`. Check each in `airlock audit tail`.
 3. `airlock connection uninstall web-1`.
 4. Take `after.txt` the same way. `diff before.txt after.txt` must print
    nothing: `authorized_keys` untouched, nothing left in home, nothing
