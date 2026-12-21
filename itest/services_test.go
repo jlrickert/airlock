@@ -96,6 +96,7 @@ no() { what=$1; shift; if "$@" </dev/null >/tmp/o 2>&1; then echo "REFUSAL FAILE
 no "sql" airlock tunnel open web-1 --service sql --stdio --token-name dump
 no "restore_copy" airlock tunnel open web-1 --service restore_copy --stdio --token-name dump
 no "port 5432" airlock tunnel open web-1 --port 5432 --stdio --token-name dump
+no "shell" airlock shell web-1 --token-name dump -- true
 no "ssh sql" ssh $opts -i /tmp/kd -W sql:1 web-1@gateway
 no "ssh port" ssh $opts -i /tmp/kd -W localhost:5432 web-1@gateway
 no "ssh shell" ssh $opts -i /tmp/kd web-1@gateway true

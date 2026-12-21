@@ -61,6 +61,7 @@ func TestGrants(t *testing.T) {
 func TestGrantCovers(t *testing.T) {
 	port := &grant{Grant: wire.Grant{Connection: "web-1", Port: 5432}}
 	svc := &grant{Grant: wire.Grant{Connection: "web-1", Service: "db", Port: 5432}}
+	shell := &grant{Grant: wire.Grant{Connection: "web-1"}, shell: true}
 	for _, tc := range []struct {
 		name string
 		g    *grant
@@ -71,13 +72,41 @@ func TestGrantCovers(t *testing.T) {
 		{"another port", port, Action{Connection: "web-1", Port: 6379}, false},
 		{"another connection", port, Action{Connection: "web-2", Port: 5432}, false},
 		{"a service at its port", port, Action{Connection: "web-1", Service: "db"}, false},
+		{"a shell", port, Action{Connection: "web-1", Shell: true}, false},
 		{"its service", svc, Action{Connection: "web-1", Service: "db"}, true},
 		{"another service", svc, Action{Connection: "web-1", Service: "cache"}, false},
 		{"its service's port, bare", svc, Action{Connection: "web-1", Port: 5432}, false},
+		{"shell pass, a shell", shell, Action{Connection: "web-1", Shell: true}, true},
+		{"shell pass, a port", shell, Action{Connection: "web-1", Port: 5432}, false},
+		{"shell pass, elsewhere", shell, Action{Connection: "web-2", Shell: true}, false},
 		{"a login", port, Action{Connection: "web-1", Reach: true}, false},
 	} {
 		if got := tc.g.covers(tc.act); got != tc.want {
 			t.Errorf("%s: covers = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestPasses(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	p := &Passes{Now: func() time.Time { return now }}
+	tok := store.Token{Name: "cli-1", Kind: store.TokenCLI}
+	secret, pass, err := p.Issue(tok, "web-1", now.Add(time.Minute))
+	if err != nil || pass.ID == "" || pass.Token != "cli-1" || pass.Subject != "web-1" {
+		t.Fatalf("pass = %+v, %v", pass, err)
+	}
+	if _, ok := p.Take(secret + "x"); ok {
+		t.Fatal("wrong secret took a pass")
+	}
+	if got, ok := p.Take(secret); !ok || got.ID != pass.ID {
+		t.Fatalf("take = %+v %v", got, ok)
+	}
+	if _, ok := p.Take(secret); ok {
+		t.Fatal("a pass was good twice")
+	}
+	secret, _, _ = p.Issue(tok, "web-1", now.Add(time.Minute))
+	now = now.Add(time.Minute)
+	if _, ok := p.Take(secret); ok {
+		t.Fatal("an expired pass was taken")
 	}
 }

@@ -133,6 +133,13 @@ func (t *Token) AllowsPort(c *Connection, port int) bool {
 	return t.AllowsTunnel(c, port)
 }
 
+// AllowsShell reports whether an agent token may open shells or run
+// commands on the connection: the token has Shell, reaches the
+// connection, and the connection allows shells.
+func (t *Token) AllowsShell(c *Connection) bool {
+	return t.Kind == TokenAgent && t.Shell && t.AllowsConnection(c) && c.AllowShell
+}
+
 // UnmapPrefix masks p and writes an IPv4-mapped prefix (::ffff:10.0.0.0/104)
 // as the IPv4 prefix it covers, since addresses are unmapped before they
 // are matched.

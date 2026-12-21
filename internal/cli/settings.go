@@ -30,6 +30,7 @@ func settingsCmd(a *App) *cobra.Command {
 
 	var theme, scheme, mode, user, cred string
 	var port int
+	var allowShell bool
 	var addTag, rmTag, setR, unsetR []string
 	set := &cobra.Command{
 		Use:   "set",
@@ -39,7 +40,7 @@ func settingsCmd(a *App) *cobra.Command {
 New connection defaults: the GUI's New connection form starts from all of
 them. A connection created with the CLI or the API takes the runner mode,
 user, port and credential when it leaves them out; tags and roots
-only ever come from what it gives. An empty value (--user "") clears one.`,
+only ever come from what it gives, and so do shells. An empty value (--user "") clears one.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !localChanged(cmd) {
@@ -68,6 +69,9 @@ only ever come from what it gives. An empty value (--user "") clears one.`,
 			if fl.Changed("credential") {
 				d.Credential = cred
 			}
+			if fl.Changed("allow-shell") {
+				d.AllowShell = allowShell
+			}
 			var err error
 			if d.Tags, err = editList(d.Tags, addTag, rmTag, "tag"); err != nil {
 				return err
@@ -88,6 +92,7 @@ only ever come from what it gives. An empty value (--user "") clears one.`,
 	f.StringVar(&user, "user", "", "new connections' login user")
 	f.IntVar(&port, "port", 0, "new connections' SSH port (0 for 22)")
 	f.StringVar(&cred, "credential", "", "new connections' credential")
+	f.BoolVar(&allowShell, "allow-shell", false, "new connections in the GUI start with shells allowed")
 	f.StringArrayVar(&addTag, "add-tag", nil, "tag new connections in the GUI start with (repeatable)")
 	f.StringArrayVar(&rmTag, "remove-tag", nil, "tag to drop from the defaults (repeatable)")
 	f.StringArrayVar(&setR, "set-root", nil, "root NAME=/abs/path new connections in the GUI start with (repeatable)")
@@ -111,4 +116,5 @@ func (a *App) showSettings(st store.Settings) {
 	p("new connections: credential", orDash(d.Credential))
 	p("new connections: tags", orDash(strings.Join(d.Tags, " ")))
 	p("new connections: roots", orDash(joinKV(d.Roots)))
+	p("new connections: shells", map[bool]string{true: "allowed", false: "-"}[d.AllowShell])
 }

@@ -8,6 +8,10 @@ how servers are reached.
 It is a single-user tool: one owner runs `airlockd` (the gateway) and manages
 it with the `airlock` CLI.
 
+For the times a script is not enough, a connection can also allow recorded
+[shells](#shells), for you and, only if you say so, for an agent. That is off
+by default and changes what the agent can learn; see the security model.
+
 ```
 agent ──MCP──▶ airlockd ──SSH──▶ server: airlock-runner runs the approved script
                (tokens, scripts,          (no shell, sealed script, cleared env,
@@ -86,12 +90,30 @@ whatever access you gave the credential. That rules out forced commands and
   the agent gets its bytes, never the command, its parameters or the
   credentials it uses. See [Tunnel services](#tunnel-services).
 
+**Shells are the exception, and only where you turn them on.** A shell is the
+opposite of an approved script: whoever holds it can run anything the login
+account can, and can see the host name, the account and the network from
+inside. So shells take two switches, both off by default and both owner
+changes (a passkey approval from the CLI, a recent sign-in in the GUI):
+
+- `allow_shell` on the **connection**. Without it nobody gets a shell there,
+  not even you.
+- `shell` on the **agent token**. Without it an agent has no `airlock shell`, whatever its connections allow.
+
+For a token with `shell`, on connections with `allow_shell`, airlock gives up
+the guarantees above: parameters are shell, output is whatever the command
+prints, and the agent can
+learn how that server is reached. What protects you there is the two
+opt-ins, a transcript of every session (see [Recordings](#recordings)) and
+the audit log. Everything else about that token, and every other connection,
+is unchanged.
+
 There are two kinds of credentials, and they must never mix:
 
 | | Agent token (`alk_…`) | Owner credentials |
 |---|---|---|
 | What it is | `airlock token create` or the GUI's Tokens page | GUI sign-in, `airlock login` CLI session (`alc_…`), `airlockd owner token` (`alo_…`) |
-| What it reaches | `/mcp`, limited to the token's connections and tools; `/tunnel` only for the token's tunnel ports and services; the SSH endpoint with a key bound to the token, under the same limits | `/api` and the GUI: scripts, connections, credentials, tokens, vault; tunnels through an approved grant |
+| What it reaches | `/mcp`, limited to the token's connections and tools; `/tunnel` only for the token's tunnel ports and services; `/shell` only with the token's `shell` switch, on connections that allow shells; the SSH endpoint with a key bound to the token, under the same limits | `/api` and the GUI: scripts, connections, credentials, tokens, vault; tunnels and shells through an approved grant |
 | Where it may live | On the machine or VM where the agent runs | Never where an agent runs unattended |
 
 Anything running as the same OS user as an agent can read what that user can.
@@ -174,6 +196,8 @@ a new secret.
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
+| `shells` | Limits for [shells](#shells): `per_connection` (4 open sessions), `idle_timeout` (30m) and `max_duration` (12h). |
+| `recordings` | Where shell [recordings](#recordings) go: `dir` (`state_dir/recordings`), `retention` (`90d`) and `max_size` (1GiB, then the session ends). A `dir` outside `state_dir` must be writable by airlockd: under the shipped unit, add it to `ReadWritePaths=`. |
 | `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
 
 Durations are Go durations such as `90s` or `1h30m`, or whole days such as
@@ -258,7 +282,7 @@ The other pages do what the CLI does:
 - **Connections**: the list filters as you type. Search matches every word
   against name, description, host, user and tags; further filters are
   tags (picked from the tags in use; each one added narrows the list), runner
-  mode and state, and "has tunnel ports". A tag on a row or on a
+  mode and state, and "has tunnel ports", and "allows shells". A tag on a row or on a
   connection's page is a link to everything else with it. A connection's
   Settings offer the tags in use to tick, and a field for new ones.
   The filters live in the address (`/connections?tag=prod&q=billing`),
@@ -295,7 +319,7 @@ The other pages do what the CLI does:
   "Reaches now" summary says what the choice reaches, why, and what deny
   removed, naming the first 10 of each list with the rest folded under
   "and N more". Last use (time, address and way in: MCP, tunnel or
-  SSH) is kept in memory only, so it starts empty when airlockd restarts.
+  SSH, or a shell) is kept in memory only, so it starts empty when airlockd restarts.
 - **Run** (from a script, built-in or connection page): a form built from the
   tool's parameters, with a dry run where the tool has one. It goes through
   the agents' call path and shows what came back: the state and exit code,
@@ -318,15 +342,15 @@ gateway so every browser looks the same. Each has its own tab:
   Wave when dark; or Kanagawa Dragon, which is Lotus and Dragon) and the
   scheme (system, light or dark). Every theme keeps text at WCAG AA contrast.
 - **New connections**: the runner mode, user, port, credential, tags and
-  roots the New connection form starts with. A connection created with
+  roots the New connection form starts with, and whether it allows shells. A connection created with
   the CLI or the API takes the runner mode, user, port and credential when it
   leaves them out; its tags and roots only ever come from what it
-  gives. `airlock settings show` and `airlock settings set --runner-mode
+  gives, and so do shells. `airlock settings show` and `airlock settings set --runner-mode
   ephemeral --user deploy …` do the same from the CLI.
 
 A connection's page edits it three ways:
 - on the **Overview**, each section (account, runner, tags, variables,
-  secrets, roots and interpreters, tunnels) has an **Edit** button
+  secrets, roots and interpreters, tunnels, shells) has an **Edit** button
   that opens just that part in a dialog;
 - the **Settings** tab is the whole form, for many changes at once;
 - its **JSON** sub-tab is the same settings as text, in the format of
@@ -344,6 +368,7 @@ for one first:
 - creating or updating tokens;
 - importing connections;
 - pinning a new host key;
+- turning shells on for a connection, or for new connections by default;
 - turning the SSH endpoint, or one of its two ways of logging in, back on;
 - approving a CLI login.
 
@@ -768,7 +793,7 @@ options are the tool calls; a tool's output goes to stdout.
 | `targets` / `tags` (fan-out) | `--target T1 --target T2` / `--tag T` |
 | `dry_run` | `--dry-run` |
 | `read_output`, `airlock://output/ID` | `airlock tool output ID [--stream stderr] [--offset N] [--length N]`, or `--all` for the whole of it |
-| (none: MCP carries no byte streams) | `airlock tunnel open` |
+| (none: MCP carries no byte streams) | `airlock tunnel open`, `airlock shell T` |
 
 ```sh
 airlock target list
@@ -884,7 +909,7 @@ the server named in `.airlock.json` or in Claude Code's
 
 `airlock tunnel open` uses your session when you're logged
 in. On a machine with no session, such as an agent's container, it follows
-the same order and prints which saved token it picked.
+the same order and prints which saved token it picked. `airlock shell` does the same.
 
 `.airlock.json` is a pointer, not a permission. Anything running as you can
 edit it, run `airlock use`, or pass `--token-name`, and so reach any token
@@ -1131,7 +1156,7 @@ airlock tunnel open db-1 --service dump_app --stdio --token-name mover |
   airlock tunnel open db-2 --service restore_app --stdio --token-name mover
 ```
 
-That token cannot open a SQL session or reach any other port.
+That token cannot open a SQL session or reach any other port. Nor can it get a shell.
 
 **When a script fails.** If a stream script exits non-zero, airlockd breaks the
 client's connection instead of closing it, so `airlock tunnel open` ends with
@@ -1168,7 +1193,8 @@ SSH sessions and tunnels through the endpoint end within seconds. The port
 stays bound, so turning it back on needs no restart; turning something on
 needs a recent full sign-in, turning it off does not. Both are audited. There
 is no CLI command for these switches; `airlock status`
-reports what the endpoint accepts when it is not everything. Tunnels through the `airlock` CLI go over HTTPS and are not affected.
+reports what the endpoint accepts when it is not everything. Tunnels and
+shells through the `airlock` CLI go over HTTPS and are not affected.
 
 Register your own public key.
 Adding a key is an owner change, so with approval
@@ -1221,6 +1247,75 @@ under the token's name. Narrowing the token ends what it no
 longer allows within seconds; `airlock token revoke` removes its keys with
 it. So an agent has the same permissions whether you hand it a key or the
 CLI with a token: the token decides.
+
+## Shells
+
+Scripts are the normal way to work through airlock. A shell is for what they
+don't cover: looking around after an incident, a one-off fix, copying a file.
+Turn it on per connection:
+
+```sh
+airlock connection update web-1 --allow-shell        # --allow-shell=false turns it off
+```
+
+From then on you can open a shell on `web-1`. Each shell logs in with the
+connection's credential, pinned host key and block state, exactly like tools,
+and `authorized_keys` on the server is untouched.
+
+**Over HTTPS, with the CLI.** Nothing to set up; each shell is one passkey
+approval (when approval is on):
+
+```sh
+airlock shell web-1                       # a login shell on a terminal
+airlock shell web-1 -- uptime             # one command; its exit code is yours
+airlock shell web-1 -- 'ps aux | grep nginx'
+tar cz ./site | airlock shell web-1 -- 'tar xz -C /srv/www'
+```
+
+A command's words are joined with spaces and run by the account's shell, as
+`ssh` does, so quote pipes and redirections that should happen on the server.
+stdout and stderr stay apart; `-t` forces a terminal, `-T` none.
+
+Limits come from the `shells` config section: four open sessions per connection
+(yours and agents', however opened), 30 minutes idle, 12 hours at most.
+A
+session also ends within seconds when what allowed it goes: `allow_shell` is
+turned off, or
+the token loses its `shell` switch or the connection.
+
+### Shells for an agent
+
+An agent gets nothing of this unless its token says so:
+
+```sh
+airlock token create claude-ops --connection web-1 --tool uptime --shell
+airlock token update claude-ops --shell=false        # take it away again
+```
+
+With `shell`, on the token's connections that have `allow_shell`, the agent
+gets shells there: `airlock shell web-1 --token-name NAME` opens one with an
+agent's [saved token](#per-project-tokens-with-a-headers-helper).
+
+Read the [security model](#security-model) before turning this on: on those
+connections the agent is no longer held to your scripts.
+
+### Recordings
+
+Every shell and command is recorded, yours and an
+agent's alike, as an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/)
+file under `recordings.dir/YYYY/MM/DD/` (mode 0600; `state_dir/recordings` by default). Recording is not
+optional: if the file cannot be created no session starts, and if a write
+fails or the file passes `recordings.max_size` the session ends.
+
+- A terminal session records what was printed **and what was typed**. A
+  password typed at a `sudo` prompt is in the recording even though the
+  terminal did not echo it. Treat recordings like the credentials they may
+  hold.
+- A command records the command line, then stdout and stderr.
+
+Each `shell_open` and `shell_close` audit record names its
+recording. Files older than
+`recordings.retention` (`90d`) are deleted daily.
 
 ## Runner modes
 
@@ -1276,7 +1371,7 @@ When a server rejects airlock's login, the connection is blocked for
 ### Audit
 
 Everything airlockd does for someone writes one JSON record to `audit_log`:
-tool calls, tunnels, SSH logins and logouts, sign-ins, approvals, and
+tool calls, tunnels, shells, SSH logins and logouts, sign-ins, approvals, and
 every owner change, whether it came from the API, the web GUI or the admin
 socket. A record's `msg` is its type (`tool_call`, `tunnel_open`,
 `connection_update`, `token_revoke`, `web_signin`, …), and every record uses
@@ -1311,6 +1406,10 @@ airlock audit tail --type tunnel                 # tunnel_open and tunnel_close
 - Install the credential's public key the way you normally manage access;
   airlock does not touch `authorized_keys`.
 - Start with read-only scripts and a narrow token, and read the audit log.
+- Leave `allow_shell` off until you need it, and take the footprint (below)
+  before your first interactive shell: a shell's own startup and history
+  files (`.bash_history`) are the account's, not airlock's, and will show in
+  a later diff.
 - If the gateway's certificate comes from an internal CA, the machines that
   run the CLI must trust it: on macOS that means the keychain (the CLI uses
   the system's trust store, not `SSL_CERT_FILE`); on Linux, the system store
@@ -1361,9 +1460,10 @@ A local airlockd with two OpenSSH test servers, for trying things by hand.
 ```sh
 mise run stack         # build and start; bare (empty database)
 mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
-                       # connections web-1, web-2 (ephemeral runner),
+                       # connections web-1 (shells allowed), web-2 (ephemeral runner),
                        # web-2-bare (no runner), web-1-pw,
-                       # SSH key dev, agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app) and agent token dev-db (web-1, tools tagged db)
+                       # SSH key dev, agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app,
+                       # no shell) and agent token dev-db (web-1, tools tagged db)
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner (tab completion on);
                        # `mise run shell` is the same
 mise run shell:agent   # shell with only the dev-agent token: what an agent gets
@@ -1419,7 +1519,8 @@ Code, so the first `mise run stack` and `mise run itest` need the network.
 
 Fixtures use the CLI's own import formats (`dev/fixtures/credentials.json`,
 `connections.json`, `tools/<name>/{tool.json,script}`), so editing them is
-also a way to try those formats.
+also a way to try those formats. In `mise run shell:admin`, try
+`airlock shell web-1`.
 
 ### Integration tests
 
@@ -1437,6 +1538,7 @@ GUI sign-in and sign-out, CLI login and `mcp headers`, tunnels over HTTPS and th
 endpoint (64 MiB transfers checked by SHA-256, and every refusal), a ~100 MB
 PostgreSQL `pg_dump`/`pg_restore` through tunnels, over HTTPS and through the SSH endpoint, compared row for row,
 striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
+shells (`airlock shell` as the owner and as an agent, a transcript for each),
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

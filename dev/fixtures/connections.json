@@ -2,6 +2,7 @@
   {"name": "web-1", "description": "dev target, kept runner", "host": "web-1", "port": 22,
    "user": "deploy", "credential": "deploy-key", "runner_mode": "kept",
    "tags": ["dev", "web"], "roots": {"logs": "/var/log/app"}, "tunnel_ports": [8080, 5432],
+   "allow_shell": true,
    "services": {
      "sql": {"description": "PostgreSQL (database app)", "port": 5432},
      "pg": {"description": "PostgreSQL through its unix socket", "socket": "/var/run/postgresql/.s.PGSQL.5432"},

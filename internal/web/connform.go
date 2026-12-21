@@ -33,6 +33,7 @@ type connForm struct {
 	NewTags string
 	// TagPick is the tag field, filled by fillChoices.
 	TagPick     tagPick
+	AllowShell  bool
 	Credentials []credChoice
 	Types       []string
 	// HostKey is a fetched key waiting for the owner's confirmation, read
@@ -86,7 +87,7 @@ func formOf(c store.Connection) connForm {
 	return connForm{Name: c.Name, Description: c.Description, Host: c.Host, Port: strconv.Itoa(c.Port), User: c.User,
 		Credential: c.Credential, RunnerMode: c.RunnerMode, Tags: c.Tags, Vars: formatPairs(c.Vars),
 		Roots: formatPairs(c.Roots), Interpreters: formatPairs(c.Interpreters), TunnelPorts: formatPorts(c.TunnelPorts),
-		Services: formatServices(c.Services)}
+		Services: formatServices(c.Services), AllowShell: c.AllowShell}
 }
 
 // parsePairs reads one name=value pair per line. Blank lines are skipped;
@@ -171,13 +172,14 @@ func connFromForm(r *http.Request) (store.Connection, connForm, []string) {
 	f := connForm{Name: get("name"), Description: get("description"), Host: get("host"), Port: get("port"),
 		User: get("user"), Credential: get("credential"), RunnerMode: get("runner_mode"),
 		TunnelPorts: r.PostFormValue("tunnel_ports"), Services: r.PostFormValue("services"), Modes: map[string]string{},
-		HostKey: get("host_key"), HostKeyFor: get("host_key_for"), Expected: get("expected")}
+		HostKey: get("host_key"), HostKeyFor: get("host_key_for"), Expected: get("expected"),
+		AllowShell: r.PostFormValue("allow_shell") != ""}
 	f.Vars, f.Modes["vars"] = readKV(r.PostForm, "vars")
 	f.Roots, f.Modes["roots"] = readKV(r.PostForm, "roots")
 	f.Interpreters, f.Modes["interpreters"] = readKV(r.PostForm, "interpreters")
 	f.Tags, f.NewTags = readTags(r.PostForm)
 	c := store.Connection{Name: f.Name, Description: f.Description, Host: f.Host, User: f.User, Credential: f.Credential,
-		RunnerMode: f.RunnerMode, Tags: f.Tags}
+		RunnerMode: f.RunnerMode, AllowShell: f.AllowShell, Tags: f.Tags}
 	var problems []string
 	c.Port = 22
 	if f.Port != "" {
@@ -253,6 +255,9 @@ func (s *Server) newConnectionPage(w http.ResponseWriter, r *http.Request) {
 // band, saves in one step when it matches.
 func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	c, f, problems := connFromForm(r)
+	if c.AllowShell && !s.freshFor(w, r) {
+		return
+	}
 	if !store.NameRe.MatchString(c.Name) {
 		problems = append(problems, "A name is lowercase letters, digits, - and _, starting with a letter.")
 	}

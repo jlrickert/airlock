@@ -284,3 +284,42 @@ func TestUseFallbackForTunnel(t *testing.T) {
 	h.ok("use --global --unset", "")
 	h.fails(open, "", ExitError, "not logged in")
 }
+
+// Without a session, shell uses the chosen saved token; with one, it keeps
+// using the session.
+func TestUseFallbackForShell(t *testing.T) {
+	h := newHarness(t)
+	shellServer(t, h)
+	secret := h.ok("token create ci --connection web-1 --all-tools --shell", "")
+	h.ok("token save ci --token-stdin --server "+h.url, secret)
+	h.wd = h.dir
+	h.ok("use ci --global", "")
+	shell := func() (int, string, string) {
+		t.Helper()
+		return h.runArgs([]string{"shell", "web-1", "--", "id"}, "")
+	}
+
+	// Logged in: the session is used, and nothing is said about a saved token.
+	code, out, errs := shell()
+	if code != 3 || out != "ran: id pty=false\n" || strings.Contains(errs, "using saved token") {
+		t.Fatalf("shell with a session: exit %d out %q err %q", code, out, errs)
+	}
+
+	h.ok("logout", "")
+	code, out, errs = shell()
+	if code != 3 || out != "ran: id pty=false\n" || !strings.Contains(errs, "using saved token ci (from the default token)") {
+		t.Fatalf("shell from the default saved token: exit %d out %q err %q", code, out, errs)
+	}
+	h.ok("use ci --no-mcp", "")
+	code, _, errs = shell()
+	if code != 3 || !strings.Contains(errs, "using saved token ci (from "+filepath.Join(h.dir, ".airlock.json")+")") {
+		t.Fatalf("shell from the project saved token: exit %d err %q", code, errs)
+	}
+
+	// Nothing chosen and no session: the usual hint.
+	if err := os.Remove(filepath.Join(h.dir, ".airlock.json")); err != nil {
+		t.Fatal(err)
+	}
+	h.ok("use --global --unset", "")
+	h.fails("shell web-1 -- id", "", ExitError, "not logged in")
+}

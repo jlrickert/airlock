@@ -23,6 +23,8 @@ import (
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/owner"
+	"github.com/jlrickert/airlock/internal/recording"
+	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/sshd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -78,16 +80,18 @@ type airlockd struct {
 	apiCert, webCert *certFiles
 	ring             *audit.Ring
 
-	st        *store.Store
-	vs        *vault.State
-	devices   *approval.Devices
-	changes   *approval.Queue
-	authority *access.Authority
-	sessions  *live.Registry
-	tunnels   *tunnel.Service
-	gw        *gateway.Gateway
-	own       *owner.Service
-	// api serves /api/v1 and /mcp, and tunnels; ssh and gui are nil
+	st         *store.Store
+	vs         *vault.State
+	devices    *approval.Devices
+	changes    *approval.Queue
+	authority  *access.Authority
+	sessions   *live.Registry
+	recordings *recording.Store
+	tunnels    *tunnel.Service
+	shells     *shell.Service
+	gw         *gateway.Gateway
+	own        *owner.Service
+	// api serves /api/v1 and /mcp, and tunnels, and shells too; ssh and gui are nil
 	// when the SSH endpoint or the web GUI is off.
 	api http.Handler
 	ssh *sshd.Server
@@ -219,6 +223,14 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			IdleTimeout:   time.Duration(cfg.Tunnels.IdleTimeout),
 			MaxDuration:   time.Duration(cfg.Tunnels.MaxDuration),
 		}})
+	d.recordings = &recording.Store{Dir: cfg.RecordingsPath(), Max: int64(cfg.Recordings.MaxSize),
+		Retention: time.Duration(cfg.Recordings.Retention)}
+	d.shells = shell.New(shell.Config{Store: st, Transport: tr, Recordings: d.recordings, Access: d.authority, Live: d.sessions,
+		Audit: events, Log: log, Limits: live.Limits{
+			PerConnection: cfg.Shells.PerConnection,
+			IdleTimeout:   time.Duration(cfg.Shells.IdleTimeout),
+			MaxDuration:   time.Duration(cfg.Shells.MaxDuration),
+		}})
 	d.gw = gateway.New(gateway.Config{
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
 		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
@@ -228,7 +240,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	})
 	d.onClose(d.gw.Close)
 	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Access: d.authority, Live: d.sessions,
-		Tunnels: d.tunnels, Audit: events}
+		Tunnels: d.tunnels, Shells: d.shells, Audit: events}
 
 	// The SSH endpoint: forwarding-only, for people with registered keys.
 	if e := cfg.SSHEndpoint; e != nil {
@@ -249,6 +261,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	mux.Handle(wire.Prefix+"/", apiSrv.Handler())
 	mux.Handle("/mcp", d.gw.Handler())
 	mux.Handle(wire.TunnelPath, d.tunnels.Handler())
+	mux.Handle(wire.ShellPath, d.shells.Handler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = io.WriteString(w, "ok\n")
@@ -342,6 +355,7 @@ func (d *airlockd) run(ctx context.Context) error {
 			}
 		}
 	}()
+	go sweepRecordings(ctx, d.recordings, log)
 
 	l, err := d.listen(ctx)
 	if err != nil {
@@ -446,6 +460,24 @@ func (d *airlockd) reload() {
 			log.Error("SIGHUP: could not reload a certificate; the old one stays in use", "err", err)
 		} else {
 			log.Info("SIGHUP: certificate reloaded", "cert", c.cert)
+		}
+	}
+}
+
+// sweepRecordings deletes old shell recordings at start and then daily.
+func sweepRecordings(ctx context.Context, rs *recording.Store, log *slog.Logger) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := rs.Sweep(); err != nil {
+			log.Error("shell recordings: sweep", "err", err)
+		} else if n > 0 {
+			log.Info("shell recordings: deleted old recordings", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
 	}
 }

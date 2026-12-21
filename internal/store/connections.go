@@ -55,9 +55,12 @@ type Connection struct {
 	// loopback port, a unix socket, or a stream script. Agent tokens list
 	// service names; they never learn where a service ends.
 	Services map[string]Service `json:"services,omitempty"`
-	Arch     string             `json:"arch,omitempty"`
-	Created  time.Time          `json:"created"`
-	Updated  time.Time          `json:"updated"`
+	// AllowShell lets the owner open shells and run commands on the
+	// connection, and agent tokens with Shell too. Off by default.
+	AllowShell bool      `json:"allow_shell,omitempty"`
+	Arch       string    `json:"arch,omitempty"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
 }
 
 var (

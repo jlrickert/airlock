@@ -3,7 +3,7 @@
 {{- template "pagehead" (pagehead . "Settings" (help "Saved on the gateway, so every browser you sign in with looks the same and starts new connections the same way.") (tabs "Settings" $d.Tabs))}}
 {{- if eq $d.Tab "connections"}}
 {{- template "section" (section "new-connections" "New connections" "settings-connections" .
-  (help "About new connection defaults" "The New connection form starts from all of these. A connection created with the CLI or the API takes the runner mode, user, port and credential when it leaves them out; its tags and roots only ever come from what it gives."))}}
+  (help "About new connection defaults" "The New connection form starts from all of these. A connection created with the CLI or the API takes the runner mode, user, port and credential when it leaves them out; its tags and roots only ever come from what it gives, and so do shells."))}}
 {{- else}}
 {{- template "section" (section "appearance" "Appearance" "settings-appearance" .)}}
 {{- end}}
@@ -25,6 +25,8 @@
   {{- template "field" (selectbox "credential" "Credential (optional)" $f.CredentialOptions (id "nc-credential") (selected $f.Credential) (blank "None"))}}
   {{- template "tagfield" (tagfield $f.TagPick "Tags (optional)" "Separate new tags with spaces or commas. Only the New connection form starts with them.")}}
   {{- template "kvfield" ($f.KV "roots")}}
+  {{- template "field" (checkbox "allow_shell" "Start with shells allowed" (id "nc-allow_shell") (checked $f.AllowShell)
+    (hint "Only the New connection form starts with it, and creating the connection still needs a recent full sign-in. Turning this on needs one too."))}}
   <p class="actions">
     <button type="submit" class="button">Save</button>
     <a class="button quiet" href="/connections/new">New connection</a>

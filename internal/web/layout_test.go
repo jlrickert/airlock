@@ -120,7 +120,7 @@ func TestConnectionFilters(t *testing.T) {
 		}
 	}
 	add(store.Connection{Name: "web-1", Host: "web-1.example.com", Description: "Front door",
-		Tags: []string{"prod", "ops"}})
+		Tags: []string{"prod", "ops"}, AllowShell: true})
 	add(store.Connection{Name: "web-2", Host: "web-2.example.com",
 		Tags: []string{"dev"}, RunnerMode: store.RunnerEphemeral})
 	add(store.Connection{Name: "db-1", Host: "pg.internal.example.com",
@@ -158,6 +158,7 @@ func TestConnectionFilters(t *testing.T) {
 		"?runner=bogus":      "db-1 web-1 web-2",
 		"?state=blocked":     "web-2",
 		"?state=ready":       "db-1 web-1",
+		"?shell=1":           "web-1",
 		"?tunnels=1":         "db-1",
 		"?tag=":              "db-1 web-1 web-2",
 	} {

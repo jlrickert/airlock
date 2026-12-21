@@ -48,11 +48,12 @@ func (r *Refusal) Unwrap() error { return r.Kind }
 func refuse(kind error, why string) error { return &Refusal{Kind: kind, Why: why} }
 
 // Action is what a principal asks to do on a connection: reach one
-// loopback port or one named service.
+// loopback port or one named service, or a shell.
 type Action struct {
 	Connection string
 	Port       int
 	Service    string
+	Shell      bool
 	// Reach asks only to log in to the connection, which needs something
 	// on offer there: a port or a service.
 	Reach bool
@@ -130,7 +131,7 @@ func (p Principal) Entry() string {
 	return p.grant.Entry
 }
 
-// Parent names what the principal's tunnels belong to: the
+// Parent names what the principal's tunnels and shells belong to: the
 // SSH login, the owner's grant, or the agent's command.
 func (p Principal) Parent() string {
 	switch {

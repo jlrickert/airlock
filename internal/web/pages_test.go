@@ -348,6 +348,27 @@ func TestConnectionPages(t *testing.T) {
 	expect(t, rm.post("/connections/nope", upd), 404)
 	upd.Set("credential", "key")
 
+	// Shells: turning them on needs a fresh sign-in; turning them off does not.
+	upd.Set("allow_shell", "1")
+	seeOther(t, rm.post("/connections/web-1", upd), "/connections/web-1/settings?notice=connection-saved")
+	if c, _ := rm.st.GetConnection("web-1"); !c.AllowShell {
+		t.Fatal("allow_shell not saved")
+	}
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/settings"}), 200, `name="allow_shell" value="1" aria-describedby="f-allow_shell-hint" checked`)
+	upd.Del("allow_shell")
+	rm.stale()
+	seeOther(t, rm.post("/connections/web-1", upd), "/connections/web-1/settings?notice=connection-saved")
+	if c, _ := rm.st.GetConnection("web-1"); c.AllowShell {
+		t.Fatal("allow_shell not turned off")
+	}
+	upd.Set("allow_shell", "1")
+	reauthRedirect(t, rm.post("/connections/web-1", upd))
+	if c, _ := rm.st.GetConnection("web-1"); c.AllowShell {
+		t.Fatal("a stale session turned shells on")
+	}
+	upd.Del("allow_shell")
+	rm.login(testPassword)
+
 	// Test, with and without success.
 	rm.tr.TestFunc = func(_ context.Context, c store.Connection) (wire.TestReport, error) {
 		return wire.TestReport{Connection: c.Name, Arch: "aarch64", RunnerMode: "kept", RunnerStatus: wire.RunnerInstalled,
@@ -625,9 +646,14 @@ func TestTokenPages(t *testing.T) {
 		t.Fatalf("updated %+v", upd)
 	}
 	seeOther(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}), "/tokens/agent/settings?notice=token-saved")
-	if upd, _ := rm.st.GetToken("agent"); !upd.Expires.IsZero() {
+	if upd, _ := rm.st.GetToken("agent"); !upd.Expires.IsZero() || upd.Shell {
 		t.Fatal("never kept an expiry")
 	}
+	seeOther(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"keep"}, "shell": {"1"}}), "/tokens/agent/settings?notice=token-saved")
+	if upd, _ := rm.st.GetToken("agent"); !upd.Shell {
+		t.Fatal("shell not saved")
+	}
+	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/settings"}), 200, `name="shell" value="1" aria-describedby="f-shell-hint" checked`)
 	// A name the token keeps that no longer exists stays ticked.
 	if _, err := rm.st.UpdateToken("agent", func(t *store.Token) error {
 		t.Tools.All, t.Tools.Names = false, []string{"gone_tool"}

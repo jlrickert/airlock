@@ -57,4 +57,16 @@ func TestSettingsPage(t *testing.T) {
 	bad := url.Values{"port": {"seventy"}}
 	expect(t, rm.post("/settings/connections", bad), http.StatusUnprocessableEntity, `aria-current="page">New connections`, "The port is a number", `value="seventy"`)
 	expect(t, rm.post("/settings/connections", url.Values{"credential": {"nope"}}), http.StatusUnprocessableEntity, `aria-current="page">New connections`, "nope")
+	// Shells on by default needs a recent sign-in.
+	nc.Set("allow_shell", "1")
+	rm.stale()
+	reauthRedirect(t, rm.post("/settings/connections", nc))
+	if rm.st.Settings().NewConnection.AllowShell {
+		t.Fatal("a stale session turned shells on by default")
+	}
+	rm.refresh()
+	seeOther(t, rm.post("/settings/connections", nc), "/settings/connections?notice=settings-saved")
+	if !rm.st.Settings().NewConnection.AllowShell {
+		t.Fatal("allow_shell not saved")
+	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
@@ -40,9 +41,10 @@ type Service struct {
 	// Access issues the owner's grants; Live ends what is open.
 	Access *access.Authority
 	Live   *live.Registry
-	// Tunnels hold their limits; nil turns tunnels
+	// Tunnels and Shells hold their limits; nil turns tunnels, or shells,
 	// off.
 	Tunnels *tunnel.Service
+	Shells  *shell.Service
 	// SSHEndpoint describes the SSH endpoint; nil when it is off.
 	SSHEndpoint *wire.SSHEndpointInfo
 	// Audit receives one record per change; nil drops them.
@@ -99,6 +101,7 @@ func badRequest(format string, args ...any) error {
 var (
 	errNoTransport = badRequest("this gateway cannot reach servers")
 	errNoTunnels   = refuse(wire.CodeNotFound, "tunnels are not enabled on this gateway")
+	errNoShells    = refuse(wire.CodeNotFound, "shells are not enabled on this gateway")
 )
 
 // Code classifies an error from a change: the wire code a front-end

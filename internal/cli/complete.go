@@ -177,6 +177,21 @@ func tagNames(tools bool) namer {
 	}
 }
 
+// shellConnectionNames lists connections that allow shells.
+func shellConnectionNames(ctx context.Context, a *App) []string {
+	var cs []store.Connection
+	if !a.completeGet(ctx, "/connections", &cs) {
+		return nil
+	}
+	var names []string
+	for _, c := range cs {
+		if c.AllowShell {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
 func openTunnelIDs(ctx context.Context, a *App) []string {
 	var st wire.TunnelStatus
 	if !a.completeGet(ctx, "/tunnels", &st) {
@@ -250,6 +265,7 @@ var verbNames = map[string]namer{
 	"tunnel open":   tunnelConnectionNames,
 	"tunnel end":    openTunnelIDs,
 	"tunnel revoke": grantIDs,
+	"airlock shell": shellConnectionNames,
 	"airlock use":   savedNames,
 	"token forget":  savedNames,
 }

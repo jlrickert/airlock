@@ -16,7 +16,7 @@
 {{- end}}
 {{- else if eq $d.Tab "ssh"}}
 {{- template "section" (section "ssh-endpoint" "SSH endpoint" "security-endpoint" . wide
-  (help "About the SSH endpoint" "airlock's own SSH server, for `ssh -L` tunnels with plain SSH clients. The user is a connection's name. Tunnels through the `airlock` CLI do not use it and are not affected by these switches. The address and allowed networks are set in `airlockd.json` (`ssh_endpoint`).")
+  (help "About the SSH endpoint" "airlock's own SSH server, for `ssh -L` tunnels with plain SSH clients. The user is a connection's name. Tunnels and shells through the `airlock` CLI do not use it and are not affected by these switches. The address and allowed networks are set in `airlockd.json` (`ssh_endpoint`).")
   (optIf (not $d.SSHEndpoint) (badge "" "not configured")) (optIf (and $d.SSHEndpoint (not $d.SSHEndpoint.Off)) (badge "ok" "on")) (optIf (and $d.SSHEndpoint $d.SSHEndpoint.Off) (badge "" "off")))}}
 {{- if or $d.SSHEndpoint $d.SSHKeys}}
 {{- template "section" (section "ssh-keys" "SSH keys" "security-keys" . wide (count (len $d.SSHKeys))
@@ -133,7 +133,7 @@
 </ul>
 <p class="hint">Turning something on needs a recent full sign-in.</p>
 {{- else}}
-<p>This gateway has no SSH endpoint. To get one, add <code>"ssh_endpoint": {"listen": "0.0.0.0:2222"}</code> to <code>airlockd.json</code> and restart airlockd. Tunnels through the <code>airlock</code> CLI work without it.</p>
+<p>This gateway has no SSH endpoint. To get one, add <code>"ssh_endpoint": {"listen": "0.0.0.0:2222"}</code> to <code>airlockd.json</code> and restart airlockd. Tunnels and shells through the <code>airlock</code> CLI work without it.</p>
 {{- end}}
 {{end}}
 

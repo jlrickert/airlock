@@ -101,7 +101,7 @@ type Grant struct {
 	Expires time.Time `json:"expires"`
 }
 
-// LimitView shows the limits on tunnels.
+// LimitView shows the limits on tunnels, or on shells.
 type LimitView struct {
 	PerConnection int    `json:"per_connection"`
 	IdleTimeout   string `json:"idle_timeout"`

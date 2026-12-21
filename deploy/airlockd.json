@@ -16,5 +16,7 @@
   "ssh_endpoint": {"listen": "0.0.0.0:2222", "allowed_cidrs": ["10.0.0.0/8"]},
   "tools": {"per_connection": 4, "total": 32},
   "servers": {"breaker_for": "1h"},
-  "tunnels": {"per_connection": 16, "idle_timeout": "30m", "max_duration": "12h"}
+  "tunnels": {"per_connection": 16, "idle_timeout": "30m", "max_duration": "12h"},
+  "shells": {"per_connection": 4, "idle_timeout": "30m", "max_duration": "12h"},
+  "recordings": {"retention": "90d"}
 }

@@ -50,6 +50,9 @@ func TestParseConfig(t *testing.T) {
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com", "allowed_cidrs": ["nope"]`),
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"per_connection": -1}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"idle_timeout": "-1s"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "shells": {"per_connection": -1}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "recordings": {"retention": "-1d"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "recordings": {"dir": "rec"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": "2222"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "allowed_cidrs": ["x"]}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 33}}`,
@@ -74,6 +77,14 @@ func TestParseConfig(t *testing.T) {
 	}
 	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 1}}`)); err != nil || c.TunnelLanes() != 1 {
 		t.Errorf("tunnels.lanes 1 (off): %v", err)
+	}
+	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "shells": {"per_connection": 2, "max_duration": "1h"}, "recordings": {"max_size": "10MiB", "retention": "30d"}}`)); err != nil ||
+		c.Shells.PerConnection != 2 || int64(c.Recordings.MaxSize) != 10<<20 || time.Duration(c.Recordings.Retention) != 30*24*time.Hour || c.RecordingsPath() != "/s/recordings" {
+		t.Errorf("shells: %+v %v", c, err)
+	}
+	if c, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "recordings": {"dir": "/var/log/airlock"}}`)); err != nil ||
+		c.RecordingsPath() != "/var/log/airlock" {
+		t.Errorf("recordings.dir: %v", err)
 	}
 	for _, good := range []string{
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://localhost:8444"`),

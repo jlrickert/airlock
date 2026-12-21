@@ -81,6 +81,20 @@ func TestConnectionJSONView(t *testing.T) {
 	if c := must(rm.st.GetConnection("web-1")); c.HostKey != before.HostKey || c.Credential != "key" || len(c.Secrets) != 1 {
 		t.Fatalf("a refusal changed the connection: %+v", c)
 	}
+
+	// Shells on needs a recent full sign-in, as in the form.
+	m["allow_shell"] = true
+	b, _ = json.Marshal(m)
+	rm.stale()
+	reauthRedirect(t, rm.post("/connections/web-1/settings/json", url.Values{"json": {string(b)}}))
+	if must(rm.st.GetConnection("web-1")).AllowShell {
+		t.Fatal("a stale session turned shells on")
+	}
+	rm.refresh()
+	seeOther(t, rm.post("/connections/web-1/settings/json", url.Values{"json": {string(b)}}), "/connections/web-1/settings/json?notice=connection-saved")
+	if !must(rm.st.GetConnection("web-1")).AllowShell {
+		t.Fatal("allow_shell not saved")
+	}
 }
 
 // A connection named like a tab still gets its own tabs.

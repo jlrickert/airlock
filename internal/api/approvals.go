@@ -19,7 +19,7 @@ import (
 // exemptFromApproval are changes that give an agent nothing: reading a
 // host key to show its fingerprint, checking a script without saving it,
 // unsealing the vault, ending one's own CLI session, ending a tunnel
-// grant, an open tunnel or a login to the SSH endpoint.
+// grant, an open tunnel, an open shell or a login to the SSH endpoint.
 var exemptFromApproval = map[string]bool{
 	"POST " + wire.Prefix + "/hostkeys":            true,
 	"POST " + wire.Prefix + "/scripts/validate":    true,
@@ -27,6 +27,7 @@ var exemptFromApproval = map[string]bool{
 	"DELETE " + wire.Prefix + "/session":           true,
 	"DELETE " + wire.Prefix + "/tunnels/{id}":      true,
 	"DELETE " + wire.Prefix + "/tunnels/open/{id}": true,
+	"DELETE " + wire.Prefix + "/shells/open/{id}":  true,
 	"DELETE " + wire.Prefix + "/sshlogins/{id}":    true,
 }
 

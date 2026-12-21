@@ -41,6 +41,9 @@ func listed[T any](r *Registry, c Class) []T {
 // Tunnels lists the open tunnels, oldest first.
 func (r *Registry) Tunnels() []wire.TunnelInfo { return listed[wire.TunnelInfo](r, Tunnel) }
 
+// Shells lists the open shells, oldest first.
+func (r *Registry) Shells() []wire.ShellInfo { return listed[wire.ShellInfo](r, Shell) }
+
 // Logins lists the logins to the SSH endpoint, oldest first, each with
 // how much is open on it.
 func (r *Registry) Logins() []wire.LoginInfo {
