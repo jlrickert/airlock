@@ -495,6 +495,23 @@ func TestCredentialPages(t *testing.T) {
 		t.Fatal("replace kept the old key")
 	}
 
+	// A certificate authority: its page shows both ways a server can trust it.
+	expect(t, rm.do(req{method: "GET", path: "/credentials/new"}), 200, `id="how-ca"`, `name="cert_ttl"`)
+	expect(t, rm.upload("/credentials", map[string]string{"name": "ca", "how": "ca", "cert_ttl": "2s"}, "", ""), 422, "between 1m0s and 24h0m0s")
+	expect(t, rm.upload("/credentials", map[string]string{"name": "ca", "how": "ca", "source_addresses": "nowhere"}, "", ""), 422, "not an address or CIDR")
+	seeOther(t, rm.upload("/credentials", map[string]string{"name": "ca", "how": "ca", "cert_ttl": "10m", "source_addresses": "203.0.113.7\n10.1.0.0/16"}, "", ""),
+		"/credentials/ca?notice=credential-saved")
+	ca, err := rm.st.GetCredential("ca")
+	if err != nil || ca.Kind != store.CredentialSSHCA || ca.TTL() != 10*time.Minute || len(ca.SourceAddresses) != 2 {
+		t.Fatalf("authority %+v %v", ca, err)
+	}
+	caPage := rm.do(req{method: "GET", path: "/credentials/ca"})
+	expect(t, caPage, 200, "Certificate authority", "<dd>10m</dd>", "<code>203.0.113.7/32</code>", "TrustedUserCAKeys /etc/ssh/airlock_ca.pub",
+		"cert-authority "+esc(ca.PublicKey)+" airlock-ca:ca", "airlock never touches")
+	checkNoInline(t, "certificate authority", caPage.Body.String())
+	expect(t, rm.do(req{method: "GET", path: "/credentials"}), 200, "certificate authority")
+	seeOther(t, rm.post("/credentials/ca/delete", nil), "/credentials?notice=credential-deleted")
+
 	// A key of one's own, uploaded or pasted, with its passphrase.
 	key, err := sshkey.Generate("mine")
 	if err != nil {

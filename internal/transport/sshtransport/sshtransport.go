@@ -25,6 +25,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/runnerbin"
+	"github.com/jlrickert/airlock/internal/sshca"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
@@ -155,6 +156,10 @@ func (t *Transport) reap() {
 func stamp(conn store.Connection, cred store.Credential) string {
 	parts := []string{conn.Host, strconv.Itoa(conn.Port), conn.User, conn.HostKey,
 		cred.Name, cred.Updated.UTC().Format(time.RFC3339Nano)}
+	if cred.Kind == store.CredentialSSHCA {
+		// What a login's certificate permits follows the connection.
+		parts = append(parts, strconv.FormatBool(conn.HasTunnels()), strconv.FormatBool(conn.AllowShell))
+	}
 	return strings.Join(parts, "\x00")
 }
 
@@ -270,6 +275,29 @@ func (t *Transport) dial(ctx context.Context, conn store.Connection, st string) 
 		auth = ssh.PublicKeys(signer)
 	case store.CredentialPassword:
 		auth = ssh.Password(string(secret))
+	case store.CredentialSSHCA:
+		// A key made for this login alone, with a certificate that lasts
+		// minutes: it only has to outlast the handshake. The key ID lets
+		// the server's sshd log be matched to this login.
+		ca, err := sshkey.Signer(secret)
+		if err != nil {
+			return nil, fmt.Errorf("credential %s: %w", cred.Name, err)
+		}
+		req := sshca.Request{KeyID: "airlock:" + conn.Name + ":" + sshca.Nonce(), Principals: []string{conn.User},
+			Now: time.Now(), TTL: cred.TTL(), SourceAddresses: cred.SourcePrefixes()}
+		if conn.HasTunnels() {
+			req.Extensions = append(req.Extensions, sshca.PermitPortForwarding)
+		}
+		if conn.AllowShell {
+			req.Extensions = append(req.Extensions, sshca.PermitPTY)
+		}
+		signer, cert, err := sshca.Ephemeral(ca, req)
+		if err != nil {
+			return nil, fmt.Errorf("credential %s: %w", cred.Name, err)
+		}
+		t.cfg.Log.Info("certificate login", "connection", conn.Name, "credential", cred.Name, "key_id", cert.KeyId,
+			"expires", sshca.Expires(cert))
+		auth = ssh.PublicKeys(signer)
 	default:
 		return nil, fmt.Errorf("credential %s: unknown kind %q", cred.Name, cred.Kind)
 	}

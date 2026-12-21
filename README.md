@@ -1369,7 +1369,7 @@ recording, and the GUI's audit page links to it. Files older than
 ## Certificates instead of long-lived keys
 
 SSH certificates replace keys that work forever with ones that work for
-minutes or hours.
+minutes or hours. airlock can use them in both directions, independently.
 
 ### Certificates for the SSH endpoint
 
@@ -1394,6 +1394,53 @@ names (all the endpoint serves, unless you pass `--connection`), for at most
 within seconds; the GUI's Security page lists and revokes them too. With
 `"accept_keys": false` the endpoint accepts certificates only, so no
 long-lived key can log in to it.
+
+### Certificate login to servers
+
+A connection normally logs in with a key that sits in the vault for as long as
+the public half sits in the server's `authorized_keys`. A certificate
+authority credential removes the long-lived key: for every login airlockd makes
+a new key in memory, signs a certificate for it that lasts five minutes, and
+throws both away.
+
+```sh
+airlock credential create ops-ca --type ssh_ca                   # prints the CA's public key
+airlock credential create ops-ca --type ssh_ca --ttl 2m --source-address 192.0.2.10
+```
+
+Each server has to trust the CA **once**. You (or your configuration
+management) install that; airlock never writes to a server's SSH setup.
+`airlock credential show ops-ca` prints both ways with the key filled in:
+
+1. **For every account on the server**, as root: put the public key in
+   `/etc/ssh/airlock_ca.pub`, add `TrustedUserCAKeys /etc/ssh/airlock_ca.pub`
+   to `sshd_config`, and reload sshd. sshd then accepts a certificate signed
+   by that CA for the account it names, while it is valid.
+2. **For one account only**, where you can't change `sshd_config`: add one
+   line to that account's `authorized_keys`:
+   `cert-authority ssh-ed25519 AAAA… airlock-ca:ops-ca`.
+
+Either way this works **beside** `authorized_keys`: keys already there keep
+working and nothing in the file changes (with the second way, you add one
+line). To move a connection over:
+
+```sh
+airlock connection update web-1 --credential ops-ca
+airlock connection test web-1
+```
+
+and, when you are ready, remove the old key from the server yourself.
+
+Each certificate names the connection's user as its only principal, carries
+the ID `airlock:<connection>:<random>` (sshd logs it with every login and
+airlockd logs it when it signs, so the two logs can be matched), permits port forwarding
+only if the connection has tunnel ports and a terminal only if it allows
+shells, and never agent or X11 forwarding. With `--source-address` sshd also
+refuses it from anywhere but the gateway. A server that rejects the
+certificate blocks the connection like any rejected login. What stays
+long-lived is the CA key in the vault: whoever holds the gateway and its vault
+key can still log in, as before; what goes away is a login key that could be
+copied and used from elsewhere, or that keeps working after you forget it.
 
 ## Runner modes
 
@@ -1539,7 +1586,7 @@ A local airlockd with two OpenSSH test servers, for trying things by hand.
 mise run stack         # build and start; bare (empty database)
 mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # connections web-1 (shells allowed), web-2 (ephemeral runner),
-                       # web-2-bare (no runner), web-1-pw,
+                       # web-2-bare (no runner), web-2-ca (certificate login), web-1-pw,
                        # SSH key dev, agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app,
                        # no shell) and agent token dev-db (web-1, tools tagged db)
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner (tab completion on);
@@ -1555,7 +1602,7 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
 | web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
 | SSH endpoint | `127.0.0.1:2222` | tunnels, and shells on web-1; the seed registers `.dev/keys/id_ed25519` as key `dev` |
-| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). |
+| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). Their sshd trusts the CA in `/etc/ssh/airlock_ca.pub`, which `stack:seed` fills with `dev-ca`'s key as root |
 
 Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
 (gitignored) on the first `mise run stack`. Open the GUI at `localhost`, not
@@ -1619,8 +1666,9 @@ PostgreSQL `pg_dump`/`pg_restore` through tunnels, over HTTPS and through the SS
 striped tunnels (lanes in the audit log, one lane without a runner) and a service's own `idle_timeout`,
 shells (OpenSSH with a terminal, a command and `scp` through the SSH endpoint,
 `airlock shell` as the owner and as an agent, `run_command` with both switches
-and without either, a transcript for each), certificates (issue,
-log in, wrong connection, revoke),
+and without either, a transcript for each), certificates both ways (issue,
+log in, wrong connection, revoke; a server that trusts the CA and one that
+does not),
 and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up

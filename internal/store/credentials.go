@@ -2,10 +2,12 @@ package store
 
 import (
 	"fmt"
+	"net/netip"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/vault"
 )
 
@@ -15,18 +17,56 @@ var bCredentials = bucket("credentials")
 const (
 	CredentialSSHKey   = "ssh_key"
 	CredentialPassword = "password"
+	// CredentialSSHCA is a certificate authority's key. A login mints a
+	// throwaway key and a certificate for it that lasts minutes; the
+	// server trusts the authority (TrustedUserCAKeys or a cert-authority
+	// line), so no long-lived login key exists.
+	CredentialSSHCA = "ssh_ca"
+)
+
+// Certificate lifetimes for ssh_ca credentials. A certificate only has to
+// outlast the login, so the default is short.
+const (
+	DefaultCertTTL = 5 * time.Minute
+	MinCertTTL     = time.Minute
+	MaxCertTTL     = 24 * time.Hour
 )
 
 // Credential is a login secret sealed by the vault. Only the public parts
 // are ever shown.
 type Credential struct {
-	Name        string    `json:"name"`
-	Kind        string    `json:"kind"`
-	User        string    `json:"user,omitempty"`
-	PublicKey   string    `json:"public_key,omitempty"`
-	Fingerprint string    `json:"fingerprint,omitempty"`
-	Created     time.Time `json:"created"`
-	Updated     time.Time `json:"updated"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	User        string `json:"user,omitempty"`
+	PublicKey   string `json:"public_key,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// CertTTL is how long an ssh_ca credential's certificates last; zero
+	// means DefaultCertTTL.
+	CertTTL spec.Duration `json:"cert_ttl,omitempty"`
+	// SourceAddresses are CIDRs an ssh_ca credential's certificates may
+	// be used from (airlockd's own addresses); empty leaves them open.
+	SourceAddresses []string  `json:"source_addresses,omitempty"`
+	Created         time.Time `json:"created"`
+	Updated         time.Time `json:"updated"`
+}
+
+// TTL is how long the credential's certificates last.
+func (c Credential) TTL() time.Duration {
+	if c.CertTTL > 0 {
+		return time.Duration(c.CertTTL)
+	}
+	return DefaultCertTTL
+}
+
+// SourcePrefixes are SourceAddresses, parsed.
+func (c Credential) SourcePrefixes() []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(c.SourceAddresses))
+	for _, a := range c.SourceAddresses {
+		if p, err := netip.ParsePrefix(a); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // credentialRecord is a credential as stored: the public parts and the
@@ -179,8 +219,23 @@ func checkCredential(c Credential, secret []byte) error {
 		if c.User == "" {
 			return invalid("credential %s: password needs a user", c.Name)
 		}
+	case CredentialSSHCA:
+		if c.PublicKey == "" {
+			return invalid("credential %s: ssh_ca needs a public key", c.Name)
+		}
 	default:
-		return invalid("credential %s: kind must be ssh_key or password", c.Name)
+		return invalid("credential %s: kind must be ssh_key, password or ssh_ca", c.Name)
+	}
+	if c.Kind != CredentialSSHCA && (c.CertTTL != 0 || len(c.SourceAddresses) > 0) {
+		return invalid("credential %s: cert_ttl and source_addresses are only for kind ssh_ca", c.Name)
+	}
+	if d := time.Duration(c.CertTTL); d != 0 && (d < MinCertTTL || d > MaxCertTTL) {
+		return invalid("credential %s: cert_ttl must be between %s and %s", c.Name, MinCertTTL, MaxCertTTL)
+	}
+	for _, a := range c.SourceAddresses {
+		if p, err := netip.ParsePrefix(a); err != nil || p != p.Masked() {
+			return invalid("credential %s: source address %q is not a CIDR such as 203.0.113.7/32", c.Name, a)
+		}
 	}
 	if len(secret) == 0 {
 		return invalid("credential %s: secret is empty", c.Name)

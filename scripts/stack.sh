@@ -111,7 +111,7 @@ MSG
   down) compose --profile tools down ;;
   reset)
     compose --profile tools down -v
-    rm -f "$dir/owner.token" "$dir/agent.token" "$dir/owner.password"
+    rm -f "$dir/owner.token" "$dir/agent.token" "$dir/owner.password" "$dir/airlock_ca.pub"
     echo "stack removed with its data and the shells' Claude sign-ins; keys in .dev/ kept. Start again with: mise run stack"
     ;;
   logs) compose logs -f ;;
@@ -132,6 +132,13 @@ MSG
     # Only this run sees the fixtures and the seed script; the shells do
     # not mount the repo.
     compose run --rm -T -v "$PWD/dev/fixtures:/fixtures:ro" -v "$PWD/scripts/seed.sh:/seed.sh:ro" client sh /seed.sh
+    # The seed left the dev CA's public key in the state folder. Trusting
+    # it is the server owner's step, never airlock's: do it here as root
+    # on each target, as configuration management would.
+    for t in web-1 web-2; do
+      compose exec -T "$t" install -m 644 /seed/airlock_ca.pub /etc/ssh/airlock_ca.pub
+    done
+    echo "dev CA installed on web-1 and web-2 (TrustedUserCAKeys /etc/ssh/airlock_ca.pub)"
     ;;
   compose) shift; compose "$@" ;;
   *) echo "usage: $0 up|down|reset|logs|shell [admin|agent]|seed|compose ARGS..." >&2; exit 2 ;;

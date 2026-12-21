@@ -200,10 +200,12 @@ echo done
 	}
 }
 
-// testCertificates covers short-lived certificates. Toward the
+// testCertificates covers short-lived certificates both ways. Toward the
 // gateway: airlock sshcert issue gives a certificate that alone logs in to
 // the SSH endpoint, only for the connections it names, and not once it is
-// revoked.
+// revoked. Toward servers: web-2-ca logs in to web-2 with a certificate
+// from the seeded CA, which the target trusts through TrustedUserCAKeys;
+// its sshd log names the certificate, and authorized_keys is unchanged.
 func testCertificates(t *testing.T) {
 	script := `set -eu
 ssh-keygen -q -t ed25519 -N '' -C itest-cert -f /tmp/ck
@@ -250,5 +252,38 @@ echo done
 	}
 	if recs := recordings(t, "--who", "sshcert:owner:1"); len(recs) == 0 {
 		t.Error("no recording for the certificate's command")
+	}
+
+	// airlock to a server: a fresh key and certificate per login.
+	if got := cli(t, "tool", "run", "uptime", "--connection", "web-2-ca"); !strings.Contains(got, "load average") {
+		t.Fatalf("tool through the CA connection:\n%s", got)
+	}
+	if got := cli(t, "connection", "test", "web-2-ca"); !strings.Contains(got, "uploaded (ephemeral)") {
+		t.Errorf("connection test web-2-ca:\n%s", got)
+	}
+	logs := compose(t, "logs", "--no-color", "web-2")
+	if !strings.Contains(logs, "ID airlock:web-2-ca:") || !strings.Contains(logs, "ED25519-CERT") {
+		t.Errorf("web-2's sshd log does not show the certificate login:\n%.3000s", logs)
+	}
+	show := cli(t, "credential", "show", "dev-ca")
+	for _, w := range []string{"ssh_ca", "TrustedUserCAKeys", "cert-authority"} {
+		if !strings.Contains(show, w) {
+			t.Errorf("credential show dev-ca lacks %q:\n%s", w, show)
+		}
+	}
+	// A CA the server was never told about is refused, and blocks.
+	cli(t, "credential", "create", "itest-ca", "--type", "ssh_ca")
+	fp := strings.Fields(onTarget(t, "web-2", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))[1]
+	cli(t, "connection", "create", "itest-untrusted", "--host", "web-2", "--user", "deploy", "--credential", "itest-ca",
+		"--host-key-fingerprint", fp)
+	defer func() {
+		cli(t, "connection", "delete", "itest-untrusted")
+		cli(t, "credential", "delete", "itest-ca")
+	}()
+	if out, err := cliIn(nil, "tool", "run", "uptime", "--connection", "itest-untrusted"); err == nil {
+		t.Errorf("a login with an untrusted CA worked:\n%s", out)
+	}
+	if !strings.Contains(cli(t, "connection", "show", "itest-untrusted", "--json"), `"blocked"`) {
+		t.Error("the rejected certificate login did not block the connection")
 	}
 }

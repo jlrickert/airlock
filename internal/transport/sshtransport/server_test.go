@@ -29,6 +29,10 @@ type testServer struct {
 	commands []string
 	forwards []string
 	logins   int
+	// ca, if set, is a user certificate authority the server trusts;
+	// certs are the certificates that logged in.
+	ca    ssh.PublicKey
+	certs []*ssh.Certificate
 	// banner, if set, is printed on stdout and stderr before each command,
 	// as a login shell's startup files might.
 	banner string
@@ -65,6 +69,26 @@ func newTestServer(t *testing.T, userKey ssh.PublicKey, password string) *testSe
 		PublicKeyCallback: func(meta ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 			if userKey != nil && bytes.Equal(k.Marshal(), userKey.Marshal()) {
 				return nil, nil
+			}
+			// With a trusted authority, as sshd with TrustedUserCAKeys.
+			if cert, ok := k.(*ssh.Certificate); ok {
+				s.mu.Lock()
+				ca := s.ca
+				s.mu.Unlock()
+				if ca == nil {
+					return nil, errors.New("denied")
+				}
+				checker := &ssh.CertChecker{IsUserAuthority: func(a ssh.PublicKey) bool { return bytes.Equal(a.Marshal(), ca.Marshal()) }}
+				// The permissions carry source-address, which the server
+				// library enforces from what is returned here.
+				perms, err := checker.Authenticate(meta, cert)
+				if err != nil {
+					return nil, err
+				}
+				s.mu.Lock()
+				s.certs = append(s.certs, cert)
+				s.mu.Unlock()
+				return perms, nil
 			}
 			return nil, errors.New("denied")
 		},

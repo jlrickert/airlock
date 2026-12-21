@@ -2,9 +2,12 @@ package owner
 
 import (
 	"encoding/json"
+	"net/netip"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/bundle"
+	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
@@ -78,7 +81,8 @@ func (s *Service) ImportCredentials(who audit.Actor, req wire.CredentialImport) 
 			return nil, badRequest("bundle contents: %v", err)
 		}
 		for _, b := range bcs {
-			items = append(items, wire.CredentialCreate{Name: b.Name, Kind: b.Kind, User: b.User, PrivateKey: b.PrivateKey, Password: b.Password})
+			items = append(items, wire.CredentialCreate{Name: b.Name, Kind: b.Kind, User: b.User, PrivateKey: b.PrivateKey, Password: b.Password,
+				CertTTL: b.CertTTL, SourceAddresses: b.SourceAddresses})
 		}
 	}
 	if len(items) == 0 {
@@ -118,6 +122,9 @@ func CredentialFrom(req wire.CredentialCreate) (store.Credential, []byte, error)
 		if req.Password != "" {
 			return c, nil, badRequest("credential %s: password is only for kind password", req.Name)
 		}
+		if req.CertTTL != "" || len(req.SourceAddresses) > 0 {
+			return c, nil, badRequest("credential %s: cert_ttl and source_addresses are only for kind ssh_ca", req.Name)
+		}
 		var key sshkey.Key
 		var err error
 		switch {
@@ -137,11 +144,52 @@ func CredentialFrom(req wire.CredentialCreate) (store.Credential, []byte, error)
 		return c, key.Private, nil
 	case store.CredentialPassword:
 		if req.PrivateKey != "" || req.Passphrase != "" || req.Generate {
-			return c, nil, badRequest("credential %s: private_key, passphrase and generate are only for kind ssh_key", req.Name)
+			return c, nil, badRequest("credential %s: private_key, passphrase and generate are only for kinds ssh_key and ssh_ca", req.Name)
 		}
 		return c, []byte(req.Password), nil
+	case store.CredentialSSHCA:
+		// An authority logs in as the connection's own user, with a
+		// certificate for a key made per login.
+		if req.Password != "" || req.User != "" {
+			return c, nil, badRequest("credential %s: an ssh_ca has no user or password; the connection's user is the certificate's principal", req.Name)
+		}
+		var key sshkey.Key
+		var err error
+		switch {
+		case req.Generate && req.PrivateKey != "":
+			return c, nil, badRequest("credential %s: give private_key or generate, not both", req.Name)
+		case req.Generate:
+			key, err = sshkey.Generate("airlock-ca:" + req.Name)
+		case req.PrivateKey != "":
+			key, err = sshkey.Parse([]byte(req.PrivateKey), []byte(req.Passphrase))
+		default:
+			return c, nil, badRequest("credential %s: ssh_ca needs generate or private_key", req.Name)
+		}
+		if err != nil {
+			return c, nil, err
+		}
+		if req.CertTTL != "" {
+			d, err := time.ParseDuration(req.CertTTL)
+			if err != nil {
+				return c, nil, badRequest("credential %s: cert_ttl must be a duration such as 5m", req.Name)
+			}
+			c.CertTTL = spec.Duration(d)
+		}
+		for _, a := range req.SourceAddresses {
+			p, err := netip.ParsePrefix(a)
+			if err != nil {
+				addr, aerr := netip.ParseAddr(a)
+				if aerr != nil {
+					return c, nil, badRequest("credential %s: source address %q is not an address or CIDR", req.Name, a)
+				}
+				p = netip.PrefixFrom(addr, addr.BitLen())
+			}
+			c.SourceAddresses = append(c.SourceAddresses, p.Masked().String())
+		}
+		c.PublicKey, c.Fingerprint = key.Public, key.Fingerprint
+		return c, key.Private, nil
 	default:
-		return c, nil, badRequest("credential %s: kind must be ssh_key or password", req.Name)
+		return c, nil, badRequest("credential %s: kind must be ssh_key, password or ssh_ca", req.Name)
 	}
 }
 
@@ -166,6 +214,12 @@ func (s *Service) ExportCredentials(who audit.Actor, req wire.CredentialExport) 
 		switch c.Credential.Kind {
 		case store.CredentialSSHKey:
 			out[i].PrivateKey = string(c.Secret)
+		case store.CredentialSSHCA:
+			out[i].PrivateKey = string(c.Secret)
+			out[i].SourceAddresses = c.Credential.SourceAddresses
+			if c.Credential.CertTTL != 0 {
+				out[i].CertTTL = time.Duration(c.Credential.CertTTL).String()
+			}
 		default:
 			out[i].Password = string(c.Secret)
 		}

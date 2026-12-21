@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jlrickert/airlock/internal/bundle"
+	"github.com/jlrickert/airlock/internal/sshca"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/wire"
 )
@@ -19,6 +20,7 @@ const (
 	makeGenerate = "generate"
 	makeKey      = "key"
 	makePassword = "password"
+	makeCA       = "ca"
 )
 
 type credRow struct {
@@ -72,8 +74,10 @@ func (s *Server) credentialsPage(w http.ResponseWriter, r *http.Request) {
 
 type credForm struct {
 	Name, How, User string
-	Replace         bool
-	Problems        []string
+	// CertTTL and Sources are for a certificate authority.
+	CertTTL, Sources string
+	Replace          bool
+	Problems         []string
 }
 
 func (s *Server) renderNewCredential(w http.ResponseWriter, r *http.Request, f credForm, code int) {
@@ -92,7 +96,8 @@ func (s *Server) newCredentialPage(w http.ResponseWriter, r *http.Request) {
 // public half is, on the credential's page.
 func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 	f := credForm{Name: strings.TrimSpace(r.PostFormValue("name")), How: r.PostFormValue("how"),
-		User: strings.TrimSpace(r.PostFormValue("user")), Replace: r.PostFormValue("replace") != ""}
+		User: strings.TrimSpace(r.PostFormValue("user")), Replace: r.PostFormValue("replace") != "",
+		CertTTL: strings.TrimSpace(r.PostFormValue("cert_ttl")), Sources: r.PostFormValue("source_addresses")}
 	refuse := func(code int, problems ...string) {
 		f.Problems = problems
 		s.renderNewCredential(w, r, f, code)
@@ -118,6 +123,9 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusUnprocessableEntity, "Give the password.")
 			return
 		}
+	case makeCA:
+		req.Kind, req.Generate = store.CredentialSSHCA, true
+		req.CertTTL, req.SourceAddresses = f.CertTTL, strings.Fields(f.Sources)
 	default:
 		refuse(http.StatusUnprocessableEntity, "Choose how to make the credential.")
 		return
@@ -147,6 +155,11 @@ func (s *Server) createCredential(w http.ResponseWriter, r *http.Request) {
 type credData struct {
 	Cred  store.Credential
 	Users []string
+	// For a certificate authority: how long its certificates last, its
+	// public key with a comment naming it, and the two ways a server can
+	// trust it.
+	CertTTL, PublicKey         string
+	SSHDConfig, AuthorizedKeys string
 }
 
 // KindTitle is the kind of credential, as its page names it.
@@ -154,6 +167,8 @@ func (d credData) KindTitle() string {
 	switch d.Cred.Kind {
 	case store.CredentialSSHKey:
 		return "SSH key"
+	case store.CredentialSSHCA:
+		return "Certificate authority"
 	}
 	return "Password"
 }
@@ -171,6 +186,11 @@ func (s *Server) credentialPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.newView(r, c.Name, "/credentials")
 	d := credData{Cred: c, Users: users[c.Name]}
+	if c.Kind == store.CredentialSSHCA {
+		d.CertTTL = limitText(c.TTL())
+		d.PublicKey = c.PublicKey + " airlock-ca:" + c.Name
+		d.SSHDConfig, d.AuthorizedKeys = sshca.TrustLines(d.PublicKey)
+	}
 	v.Data = d
 	if r.URL.Query().Get("refused") == "in-use" {
 		v.Error = "Connections still use it. Give them another credential before deleting it."
