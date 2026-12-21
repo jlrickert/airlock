@@ -1,0 +1,4 @@
+#!/bin/sh
+# $1 = lines, $2 = log (app or errors; the schema enforces both)
+set -eu
+exec tail -n "$1" "/var/log/app/$2.log"

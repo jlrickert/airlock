@@ -1,0 +1,11 @@
+import json
+import os
+
+out = []
+for path in ("/", "/var/log"):
+    st = os.statvfs(path)
+    size = st.f_blocks * st.f_frsize
+    free = st.f_bavail * st.f_frsize
+    used = 0.0 if size == 0 else round(100.0 * (size - free) / size, 1)
+    out.append({"path": path, "size_mib": size // 2**20, "free_mib": free // 2**20, "used_percent": used})
+print(json.dumps({"filesystems": out}))

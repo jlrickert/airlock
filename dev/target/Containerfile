@@ -1,0 +1,14 @@
+# A test server for the dev stack: OpenSSH with a key user and a password
+# user.
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server python3 procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /etc/ssh/ssh_host_* \
+    && useradd --create-home --uid 1000 --shell /bin/bash deploy \
+    && useradd --create-home --uid 1001 --shell /bin/bash pwuser \
+    && echo 'pwuser:airlock-dev-password' | chpasswd \
+    && mkdir -p /run/sshd /var/log/app
+COPY sshd_config /etc/ssh/sshd_config.d/airlock-dev.conf
+COPY entrypoint.sh /usr/local/sbin/target-entrypoint
+EXPOSE 22
+ENTRYPOINT ["/bin/sh", "/usr/local/sbin/target-entrypoint"]

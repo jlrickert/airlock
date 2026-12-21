@@ -1,0 +1,113 @@
+#!/bin/sh
+# Dev stack helper: stack.sh up|down|reset|logs|shell [admin]|seed|compose ARGS...
+# Keys, the vault key and tokens live in .dev/ (gitignored).
+#
+# AIRLOCK_STACK_PROJECT (default airlock-dev), AIRLOCK_STACK_PORT (8443),
+# and AIRLOCK_STACK_DIR (.dev) select another stack.
+set -eu
+unset CDPATH
+cd "$(dirname "$0")/.."
+project="${AIRLOCK_STACK_PROJECT:-airlock-dev}"
+export AIRLOCK_STACK_PORT="${AIRLOCK_STACK_PORT:-8443}"
+export AIRLOCK_STACK_DIR="${AIRLOCK_STACK_DIR:-./.dev}"
+dir="$AIRLOCK_STACK_DIR"
+compose() { scripts/engine.sh compose -p "$project" "$@"; }
+url="http://127.0.0.1:$AIRLOCK_STACK_PORT"
+
+keys() {
+  umask 077
+  mkdir -p "$dir/keys" "$dir/hostkeys"
+  if [ ! -s "$dir/gateway.env" ]; then
+    printf 'AIRLOCK_VAULT_KEY=%s\n' "$(openssl rand -base64 32)" > "$dir/gateway.env"
+  fi
+  [ -s "$dir/keys/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C airlock-dev -f "$dir/keys/id_ed25519"
+  for t in web-1 web-2; do
+    mkdir -p "$dir/hostkeys/$t"
+    [ -s "$dir/hostkeys/$t/ssh_host_ed25519_key" ] ||
+      ssh-keygen -q -t ed25519 -N '' -C "$t" -f "$dir/hostkeys/$t/ssh_host_ed25519_key"
+  done
+  # The targets copy these as root; make the public halves readable.
+  chmod 644 "$dir/keys/id_ed25519.pub" "$dir"/hostkeys/*/*.pub
+}
+
+wait_healthy() {
+  i=0
+  until curl -fsS "$url/healthz" >/dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "$i" -ge 60 ]; then
+      echo "gateway did not become healthy; see: mise run stack:logs" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+
+# wait_targets waits until each target runs sshd; on first
+# start they generate test data before that.
+wait_targets() {
+  for t in web-1 web-2; do
+    i=0
+    until compose exec -T "$t" sh -c 'test -s /run/sshd.pid' >/dev/null 2>&1; do
+      i=$((i + 1))
+      if [ "$i" -ge 90 ]; then
+        echo "target $t did not start; see: mise run stack:logs" >&2
+        exit 1
+      fi
+      sleep 1
+    done
+  done
+}
+
+owner_token() {
+  if [ -s "$dir/owner.token" ] &&
+    curl -fsS -o /dev/null -H "Authorization: Bearer $(cat "$dir/owner.token")" "$url/api/v1/status"; then
+    return
+  fi
+  umask 077
+  compose exec -T gateway airlockd owner token --expires 30d > "$dir/owner.token.new"
+  mv "$dir/owner.token.new" "$dir/owner.token"
+}
+
+case "${1:-}" in
+  up)
+    keys
+    echo "building images (first run takes a few minutes)..."
+    compose --profile tools build --quiet
+    compose up -d gateway web-1 web-2
+    wait_healthy
+    wait_targets
+    owner_token
+    cat <<MSG
+
+airlock dev stack is up.
+  gateway   $url   (MCP: $url/mcp)
+  targets   web-1, web-2 (only reachable inside the stack)
+
+Next:
+  mise run shell:admin  a shell with the airlock CLI, logged in as the owner (also: mise run shell)
+                        Claude Code: run claude, then /login once per shell
+  mise run stack:seed   load dev/fixtures (credentials, scripts, connections, an agent token)
+  mise run stack:logs   follow logs     mise run stack:down / stack:reset
+MSG
+    ;;
+  down) compose --profile tools down ;;
+  reset)
+    compose --profile tools down -v
+    rm -f "$dir/owner.token" "$dir/agent.token"
+    echo "stack removed with its data and the shells' Claude sign-ins; keys in .dev/ kept. Start again with: mise run stack"
+    ;;
+  logs) compose logs -f ;;
+  shell)
+    case "${2:-admin}" in
+      admin) compose run --rm client ;;
+      *) echo "usage: $0 shell [admin]" >&2; exit 2 ;;
+    esac
+    ;;
+  seed)
+    # Only this run sees the fixtures and the seed script; the shells do
+    # not mount the repo.
+    compose run --rm -T -v "$PWD/dev/fixtures:/fixtures:ro" -v "$PWD/scripts/seed.sh:/seed.sh:ro" client sh /seed.sh
+    ;;
+  compose) shift; compose "$@" ;;
+  *) echo "usage: $0 up|down|reset|logs|shell [admin]|seed|compose ARGS..." >&2; exit 2 ;;
+esac
