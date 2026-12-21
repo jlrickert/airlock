@@ -34,7 +34,8 @@ type tunnelDialer struct {
 //
 // entry says where this command takes the bytes in ("stdio" or "listen
 // ADDR"). It goes to the gateway with a random ID for the command, so the
-// gateway can tell the command and group its connections.
+// gateway can tell the command and group its connections, for the owner's
+// Tunnels page.
 func (a *App) tunnelCredential(ctx context.Context, tokenName, name string, port int, service, entry string) (*tunnelDialer, error) {
 	id := make([]byte, 8)
 	_, _ = rand.Read(id)

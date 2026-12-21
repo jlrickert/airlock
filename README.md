@@ -974,7 +974,7 @@ pg_dump -h 127.0.0.1 -p 15432 -Fd -j 4 -f app.dump app
 - Lanes need a runner on the connection (`kept` or `ephemeral`) and
   `AllowStreamLocalForwarding` on the server (the OpenSSH default). Without
   them, a tunnel uses one channel; the
-  lane count is in the `tunnel_open` audit record. Script
+  lane count is in the `tunnel_open` audit record and on the Tunnels page. Script
   services always use one channel.
 - `pg_dump` and `pg_restore` make many small round trips of their own (catalog
   queries, one connection per `-j` job), so over a long link they gain less
@@ -990,7 +990,7 @@ Every tunnel writes `tunnel_open` and `tunnel_close` audit records with the
 token, connection, port or service, way in (`via`), bytes each way, duration
 and why it ended.
 
-**Three words** for where things happen, used below:
+**Three words** for where things happen, used on the Tunnels page and below:
 
 - **Way in:** how a client reaches airlock: `airlock tunnel open` over HTTPS, or
   the [SSH endpoint](#ssh-endpoint) (one address for every connection).
@@ -999,6 +999,27 @@ and why it ended.
   stream itself: `--stdio`, a database client's SSH tab, `ssh -W`).
 - **Exit:** where the bytes come out on the server: a listed loopback port or
   one of the connection's [services](#tunnel-services). Never anywhere else.
+
+**Watching and ending tunnels.** The GUI's Tunnels page has four tabs,
+refreshed every few seconds, with the counts on the tabs:
+
+- **Direct:** tunnels with no local listener, where a program holds the
+  stream itself (`ssh -W`, siphon, `airlock tunnel open --stdio`).
+- **Forwarded:** tunnels from a local port (`ssh -L`, a database client's SSH
+  tab, `airlock tunnel open` with a port), and any whose client did not say.
+- **SSH endpoint:** its address and host key, and every login, idle ones too
+  (Navicat between queries, an idle `ssh -L`): who, from where, the client
+  program (`OpenSSH_9.9`, `libssh2_1.11`), the connection, and how many
+  direct and forwarded tunnels it has open.
+- **About:** what the words mean.
+
+On Direct and Forwarded, tunnels are grouped by the login or command that
+opened them, each with its exit, age, bytes and idle time. One SSH login can
+hold both kinds, so it can show on both. **End session** closes an SSH login
+with everything on it. Your own `airlock tunnel open` is its grant, so it
+shows from the moment it starts, idle or not, and **Revoke** ends it. An agent
+token's command shows only while a connection is open through it, because the
+gateway hears nothing before.
 
 `airlock tunnel open` says where it takes the bytes in; it is only shown,
 never used for access. An SSH client does not say, so airlock goes by the

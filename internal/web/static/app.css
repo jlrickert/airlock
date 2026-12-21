@@ -2185,4 +2185,51 @@
       border-block-start: 1px solid var(--line);
     }
   }
+
+  /* One login or command on the Tunnels page, with its connections. */
+  .session {
+    align-self: stretch;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--s4);
+  }
+
+  .session-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s1) var(--s4);
+    align-items: start;
+  }
+
+  .session-head h3 {
+    margin: 0;
+    font-size: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .session-head h3 small {
+    color: var(--ink-dim);
+    font-weight: normal;
+  }
+
+  .stack.wide > .facts {
+    max-width: var(--prose);
+  }
+
+  .session-facts {
+    grid-column: 1;
+    margin: 0;
+    color: var(--ink-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .session-head > .button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .session > .data,
+  .session > .empty {
+    margin-block-start: var(--s3);
+  }
 }

@@ -402,6 +402,7 @@ func TestBackgroundPollsDoNotTouch(t *testing.T) {
 	h.login(testPassword)
 	for range 4 {
 		h.clock.add(IdleTimeout / 4)
+		h.do(req{method: "GET", path: "/tunnels/lists"})
 		h.do(req{method: "GET", path: "/audit/wait"})
 	}
 	h.clock.add(time.Second)

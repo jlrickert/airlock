@@ -5,6 +5,10 @@
 // csrf is the session's CSRF token, from the csrf-token meta element.
 export const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content ?? "";
 
+// dialogOpen says whether a dialog is open, so nothing is replaced under a
+// question being answered.
+export const dialogOpen = () => document.querySelector("dialog[open]") !== null;
+
 // within lists root itself, when it matches, and the elements in it that do.
 export function within(root, selector) {
   const found = [...root.querySelectorAll(selector)];

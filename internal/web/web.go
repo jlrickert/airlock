@@ -211,6 +211,14 @@ func (s *Server) routes() {
 	page("GET /tokens/{name}/tools", s.tokenPage)
 	page("GET /tokens/{name}/activity", s.tokenPage)
 	page("POST /tokens/{name}/revoke", s.revokeToken)
+	if s.cfg.Owner.Tunnels != nil {
+		page("GET /tunnels", s.tunnelsPage)
+		page("GET /tunnels/{tab}", s.tunnelsPage)
+		page("GET /tunnels/lists", s.tunnelLists)
+		page("POST /tunnels/end", s.endTunnel)
+		page("POST /tunnels/revoke", s.revokeGrant)
+		page("POST /tunnels/ssh/end", s.endSSHSession)
+	}
 	if s.cfg.Devices != nil {
 		page("GET /device", s.devicePage)
 		page("POST /device/approve", s.approveDevice)
