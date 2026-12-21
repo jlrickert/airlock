@@ -8,13 +8,17 @@ import (
 	"github.com/jlrickert/airlock/internal/audit"
 )
 
-// The GUI's own audit records: signing in and out. A refused sign-in is an audit.AuthFailed record with endpoint
+// The GUI's own audit records: signing in and out, and the sign-in
+// factors. A refused sign-in is an audit.AuthFailed record with endpoint
 // web, the factor tried, and why.
 //
 //nolint:gosec // G101: event type names, not credentials
 const (
-	SignIn  = "web_signin"
-	SignOut = "web_signout"
+	SignIn      = "web_signin"
+	SignOut     = "web_signout"
+	Reauth      = "web_reauth"
+	SessionsEnd = "web_sessions_end"
+	PasswordSet = "web_password_set"
 )
 
 // Why a sign-in was refused, for the record.

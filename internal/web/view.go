@@ -40,8 +40,8 @@ type view struct {
 	SignedIn bool
 	CSRF     string
 	Nav      []navItem
-	// Warning and Error are messages for the top of the page.
-	Warning, Error string
+	// Notice, Warning and Error are messages for the top of the page.
+	Notice, Warning, Error string
 	// Data is the page's own content.
 	Data any
 }
@@ -49,11 +49,14 @@ type view struct {
 // nav is the rail. Later pages add their entries here.
 var nav = []navItem{
 	{Title: "Overview", URL: "/"},
+	{Title: "Security", URL: "/security"},
 }
 
 // newView starts the view of a page at path for the request's session.
 func (s *Server) newView(r *http.Request, title, path string) view {
-	v := view{Title: title, Version: s.cfg.Version}
+	// A notice is named by its key, so no text from the address reaches
+	// the page.
+	v := view{Title: title, Version: s.cfg.Version, Notice: notices[r.URL.Query().Get("notice")]}
 	if ws, ok := sessionFrom(r.Context()); ok {
 		v.SignedIn, v.CSRF = true, ws.CSRF
 		v.Nav = make([]navItem, 0, len(nav)+1)

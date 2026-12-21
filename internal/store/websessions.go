@@ -11,10 +11,14 @@ var bWebSessions = bucket("web_sessions")
 
 // WebSession is a signed-in browser.
 type WebSession struct {
-	ID       string    `json:"id"` // sha256 of the cookie, hex
-	CSRF     string    `json:"csrf"`
-	Created  time.Time `json:"created"`
-	LastSeen time.Time `json:"last_seen"`
+	ID        string    `json:"id"` // sha256 of the cookie, hex
+	CSRF      string    `json:"csrf"`
+	Method    string    `json:"method"` // password
+	Created   time.Time `json:"created"`
+	LastSeen  time.Time `json:"last_seen"`
+	ReauthAt  time.Time `json:"reauth_at"`
+	Addr      string    `json:"addr"`
+	UserAgent string    `json:"user_agent"`
 }
 
 // PutWebSession stores a session, replacing one with the same ID, and

@@ -20,12 +20,20 @@ import (
 // with what was typed and what is wrong with it.
 
 // PageHead is the top of a page: the title with its "?",
-// and the view's flashes, in
+// its tabs, and the view's flashes, in
 // that order on every page.
 type PageHead struct {
 	View  view
 	Title string
 	Help  Help
+	Tabs  TabBar
+}
+
+// TabBar is the tabs of a page split over several addresses, or of a part
+// of one; Label names it for a screen reader.
+type TabBar struct {
+	Label string
+	Items []tabItem
 }
 
 // Help is a "?" button and what it explains. ID makes the popover's id;
@@ -41,8 +49,10 @@ type Section struct {
 	// state, such as live.
 	Count any
 	Badge *Badge
-	Body  string
-	Data  any
+	// Wide spans the whole row of a unit grid.
+	Wide bool
+	Body string
+	Data any
 }
 
 // HasCount reports whether the section shows a count, zero too.
@@ -77,16 +87,20 @@ type Badge struct{ Class, Text string }
 
 // Field is one form field: an input (Type text by default).
 type Field struct {
-	Name, Label, Type, Value   string
-	Hint                       string
-	Help                       Help
-	Autocomplete               string
-	Placeholder                string
-	Required, Autofocus, Prose bool
+	Name, Label, ID, Type, Value string
+	Hint                         string
+	Help                         Help
+	Autocomplete                 string
+	Placeholder                  string
+	MinLength, MaxLength         int
+	Required, Autofocus, Prose   bool
 }
 
 // FieldID is the id of the field's control.
 func (f Field) FieldID() string {
+	if f.ID != "" {
+		return f.ID
+	}
 	return "f-" + f.Name
 }
 
@@ -217,12 +231,33 @@ var uiFuncs = template.FuncMap{
 			return true
 		}}, nil
 	},
+	// Page head options.
+	"tabs": func(label string, items []tabItem) opt {
+		return opt{"tabs", func(b any) bool {
+			h, ok := b.(*PageHead)
+			if ok {
+				h.Tabs = TabBar{Label: label, Items: items}
+			}
+			return ok
+		}}
+	},
 	// Section options.
 	"count": func(n any) opt {
 		return opt{"count", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Count, n); return ok }}
 	},
 	"badge": func(class, text string) opt {
 		return opt{"badge", func(b any) bool { s, ok := b.(*Section); ok = ok && keep(&s.Badge, &Badge{class, text}); return ok }}
+	},
+	"wide": func() opt {
+		return opt{"wide", func(b any) bool {
+			switch b := b.(type) {
+			case *Section:
+				b.Wide = true
+			default:
+				return false
+			}
+			return true
+		}}
 	},
 	// Table options.
 	"cols": func(titles ...string) opt {
@@ -246,6 +281,7 @@ var uiFuncs = template.FuncMap{
 		}}
 	},
 	// Field options.
+	"id":    func(id string) opt { return fieldOpt("id", func(f *Field) { f.ID = id }) },
 	"type":  func(t string) opt { return fieldOpt("type", func(f *Field) { f.Type = t }) },
 	"value": func(v string) opt { return fieldOpt("value", func(f *Field) { f.Value = v }) },
 	"hint": func(h string) opt {
@@ -260,6 +296,8 @@ var uiFuncs = template.FuncMap{
 		}}
 	},
 	"autocomplete": func(a string) opt { return fieldOpt("autocomplete", func(f *Field) { f.Autocomplete = a }) },
+	"minlength":    func(n int) opt { return fieldOpt("minlength", func(f *Field) { f.MinLength = n }) },
+	"maxlength":    func(n int) opt { return fieldOpt("maxlength", func(f *Field) { f.MaxLength = n }) },
 	"required":     func() opt { return fieldOpt("required", func(f *Field) { f.Required = true }) },
 	"autofocus":    func() opt { return fieldOpt("autofocus", func(f *Field) { f.Autofocus = true }) },
 	"prose":        func() opt { return fieldOpt("prose", func(f *Field) { f.Prose = true }) },

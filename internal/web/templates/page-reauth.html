@@ -1,0 +1,17 @@
+{{define "content"}}
+{{- template "pagehead" (pagehead . "Confirm it's you")}}
+{{- template "section" (section "confirm" "" "reauth-confirm" .)}}
+{{end}}
+
+{{define "reauth-confirm"}}
+<p>This needs a full sign-in within the last five minutes.</p>
+{{- if .Data.Password}}
+<form method="post" action="/reauth" class="stack">
+  {{- template "csrf" .CSRF}}
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <input type="text" name="username" value="owner" autocomplete="username" hidden>
+  {{- template "field" (field "password" "Password" (type "password") (autocomplete "current-password") required (autofocus))}}
+  <button type="submit" class="button">Confirm with the password</button>
+</form>
+{{- end}}
+{{end}}

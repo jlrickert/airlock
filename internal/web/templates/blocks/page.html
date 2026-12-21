@@ -3,8 +3,8 @@
      block needs are arguments, the rest are options. */}}
 
 {{/* pagehead: a PageHead (pagehead . TITLE opts…). The top of every page,
-     in this order: the title and its "?", then the view's flashes. A `quoted` part of the
-     title shows as code. Options: help. */}}
+     in this order: the title and its "?", its tabs, then the view's flashes. A `quoted` part of the
+     title shows as code. Options: help, tabs LABEL ITEMS. */}}
 {{define "pagehead"}}
 <header class="page-head">
   <div>
@@ -15,14 +15,30 @@
     {{- end}}
   </div>
 </header>
+{{- if .Tabs.Items}}{{template "tabs" .Tabs}}{{end}}
 {{- template "flashes" .View}}
+{{- end}}
+
+{{/* tabs: a TabBar (tabbar LABEL ITEMS). Links to the pages of one thing;
+     the open one is marked. These are pages, so it is a nav and not a
+     tablist. */}}
+{{define "tabs"}}
+<nav class="tabs" aria-label="{{.Label}}">
+  <ul>
+    {{- range .Items}}
+    <li><a href="{{.URL}}"{{with .ID}} id="{{.}}"{{end}}{{if .Current}} aria-current="page"{{end}}>{{.Title}}{{if .Count}} <span class="count">{{.Count}}</span>{{end}}</a></li>
+    {{- end}}
+  </ul>
+</nav>
 {{- end}}
 
 {{/* section: a Section (section ID TITLE DEFINE DATA opts…). A titled
      card; DEFINE, rendered with DATA, is its body. With no TITLE it is a
-     card without a heading. Options: help, count N, badge CLASS TEXT. */}}
+     card without a heading. Options: help, count N, badge CLASS TEXT,
+     wide (a whole row of a
+     unit grid). */}}
 {{define "section"}}
-<section class="unit" id="{{.ID}}">
+<section class="unit{{if .Wide}} wide{{end}}" id="{{.ID}}">
   {{- if .Title}}
   <div class="unit-label">
     {{- if .Help.Text}}<div class="titled"><h2>{{.Title}}</h2>{{template "help" .Help}}</div>{{else}}<h2>{{.Title}}</h2>{{end}}
@@ -39,8 +55,13 @@
 <p class="empty">{{.}}</p>
 {{- end}}
 
-{{/* flashes: the view. Shows its Warning and Error. */}}
+{{/* flashes: the view. Shows its Notice, Warning and Error. */}}
 {{define "flashes"}}
+{{- if .Notice}}
+<div class="toasts">
+  <div class="toast ok" role="status"><p>{{.Notice}}</p><button type="button" class="link" data-toast-close>Close</button></div>
+</div>
+{{- end}}
 {{- if .Warning}}
 <p class="flash warn" role="status">{{.Warning}}</p>
 {{- end}}

@@ -64,7 +64,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 // signIn opens a session and goes to the overview.
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request, method string) {
-	if err := s.openSession(w, r); err != nil {
+	if err := s.openSession(w, r, method); err != nil {
 		s.fail(w, r, err)
 		return
 	}

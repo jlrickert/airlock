@@ -223,7 +223,7 @@ func TestSignInAndOut(t *testing.T) {
 		t.Fatalf("cookie %+v", c)
 	}
 	ws, err := h.st.GetWebSession(sessionID(c.Value))
-	if err != nil || ws.CSRF == "" {
+	if err != nil || ws.Method != "password" || ws.CSRF == "" {
 		t.Fatalf("stored session %+v, %v", ws, err)
 	}
 	expect(t, h.do(req{method: "GET", path: "/"}), 200, "Overview", "No connection is blocked", ws.CSRF, "sealed")
@@ -493,6 +493,8 @@ func TestNoInlineScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	pages["overview"] = h.do(req{method: "GET", path: "/"}).Body.String()
+	pages["security"] = h.do(req{method: "GET", path: "/security"}).Body.String()
+	pages["reauth"] = h.do(req{method: "GET", path: "/reauth"}).Body.String()
 	for name, body := range pages {
 		if !strings.Contains(body, "<!doctype html>") {
 			t.Fatalf("%s: not a page:\n%s", name, body)
