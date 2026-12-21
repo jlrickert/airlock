@@ -256,6 +256,8 @@ func TestAgentCredentialRule(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "tail_log") || strings.Contains(out, "restart_app") || strings.Contains(errs, "using saved token") {
 		t.Fatalf("logged out: exit %d\n%s\n%s", code, out, errs)
 	}
+	h.wantComplete([]string{"tail_log"}, "tool", "run", "")
+	h.wantComplete([]string{"web-1", "web-2"}, "tool", "run", "tail_log", "--target", "")
 	h.ok("tool run tail_log --target web-1 -- --log app", "")
 	h.wd = ""
 	h.fails("tool list", "", ExitError, "not logged in")

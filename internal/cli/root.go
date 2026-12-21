@@ -57,6 +57,7 @@ func NewCommand(a *App) *cobra.Command {
 	}
 	walk(root)
 	a.applyRole(root)
+	registerCompletions(a, root)
 	return root
 }
 

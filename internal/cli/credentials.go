@@ -146,6 +146,8 @@ func credentialCmd(a *App) *cobra.Command {
 	create.Flags().BoolVar(&keyPassStdin, "passphrase-stdin", false, "ssh_key: read the key file's passphrase from stdin")
 	create.Flags().StringVar(&user, "user", "", "password: the login user")
 	create.Flags().BoolVar(&pwStdin, "password-stdin", false, "password: read the password from stdin")
+	_ = create.RegisterFlagCompletionFunc("type", cobra.FixedCompletions(
+		[]string{store.CredentialSSHKey, store.CredentialPassword}, cobra.ShellCompDirectiveNoFileComp))
 	c.AddCommand(create)
 
 	c.AddCommand(&cobra.Command{

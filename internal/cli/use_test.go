@@ -244,4 +244,7 @@ func TestUseGlobalAndShow(t *testing.T) {
 	if v := show(); v.Default != "" {
 		t.Fatalf("after unset = %+v", v)
 	}
+
+	h.wantComplete([]string{"acme", "other"}, "use", "")
+	h.wantComplete([]string{"other"}, "use", "o")
 }

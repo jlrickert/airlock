@@ -390,6 +390,27 @@ Never log in on a machine where an AI agent runs unattended: anything running
 as your user can use the session. Give agents agent tokens instead (see
 [Per-project tokens](#per-project-tokens-with-a-headers-helper)).
 
+### Shell completion
+
+`airlock completion bash|zsh|fish|powershell` prints a completion script:
+
+```sh
+# bash (needs the bash-completion package); add to ~/.bashrc
+source <(airlock completion bash)
+# zsh: write to a directory on $fpath, then start a new shell
+airlock completion zsh > "${fpath[1]}/_airlock"
+# fish
+airlock completion fish > ~/.config/fish/completions/airlock.fish
+```
+
+Tab completes commands and flags. Once you're logged in, it also completes
+names from the gateway: connections, scripts, built-ins, credentials
+and tokens (for example `airlock connection show <TAB>`, or
+`airlock tool run uptime --connection <TAB>`). These lookups are reads, so
+they never wait for an approval. Not logged in, or the server is unreachable,
+and you get no names, without an error. `airlock use`, `airlock token forget`
+and `--token-name` complete the tokens saved on this machine.
+
 ### Approving CLI changes
 
 Once you have a passkey, changes from the CLI wait for you. This covers every
@@ -956,7 +977,7 @@ mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # connections web-1, web-2 (ephemeral runner),
                        # web-2-bare (no runner), web-1-pw,
                        # agent token dev-agent (all tools) and agent token dev-db (web-1, tools tagged db)
-mise run shell:admin   # shell with the airlock CLI, logged in as the owner;
+mise run shell:admin   # shell with the airlock CLI, logged in as the owner (tab completion on);
                        # `mise run shell` is the same
 mise run shell:agent   # shell with only the dev-agent token: what an agent gets
 mise run stack:logs
