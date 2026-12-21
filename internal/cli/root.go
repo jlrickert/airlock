@@ -56,6 +56,7 @@ func NewCommand(a *App) *cobra.Command {
 		}
 	}
 	walk(root)
+	a.applyRole(root)
 	return root
 }
 
@@ -208,6 +209,13 @@ func whoamiCmd(a *App) *cobra.Command {
 		Short: "Show the server and check the session",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if p, name, source, ok, err := a.chosenSaved(""); err != nil {
+				return err
+			} else if ok {
+				return a.show(map[string]any{"server": p.Server, "kind": "agent", "token": name, "from": source}, func() {
+					fmt.Fprintf(a.Out, "saved agent token %s at %s (from %s)\n", name, p.Server, source)
+				})
+			}
 			c, err := a.client()
 			if err != nil {
 				return err

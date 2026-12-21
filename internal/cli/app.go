@@ -163,6 +163,9 @@ func (a *App) serverURL(sess *Session) string {
 func (a *App) client() (*client.Client, error) {
 	var sess Session
 	if err := a.readJSON("session.json", &sess); err != nil || sess.Token == "" {
+		if a.role() == roleAgent {
+			return nil, errNoPermission
+		}
 		return nil, &ExitErr{Code: ExitError, Err: errors.New("not logged in; run airlock login --server URL")}
 	}
 	server := a.serverURL(&sess)

@@ -14,6 +14,8 @@ airlock agent shell: what an agent gets. The agent token dev-agent, saved here
   airlock tool run tail_log --tag web -- --log errors --lines 5
                                  the same tools and scope as over MCP
   airlock mcp headers            the header Claude Code sends
+Owner commands are hidden from airlock --help here, and refused if run
+("no permission").
 MSG
 else
   PS1='\[\e[36m\]airlock-admin\[\e[0m\]:\w\$ '
