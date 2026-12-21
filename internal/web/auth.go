@@ -2,14 +2,29 @@ package web
 
 import (
 	"net/http"
+	"sync/atomic"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 )
 
+// codeStepTimeout is how long a sign-in waits for its TOTP code.
+const codeStepTimeout = 5 * time.Minute
+
+// pendingLogin is a sign-in whose password was right, waiting for its TOTP
+// code. It holds the opened secret, never the password.
+type pendingLogin struct {
+	secret []byte
+	addr   string
+	tries  atomic.Int32
+}
+
 type loginData struct {
 	// NoPassword: no owner password is set yet.
 	NoPassword bool
+	// Code: the password was right; the page asks for the TOTP code.
+	Code bool
 }
 
 func (s *Server) loginView(r *http.Request) (view, error) {
@@ -35,8 +50,9 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "login", v, http.StatusOK)
 }
 
-// refuseLogin shows the sign-in page again with err's message.
-func (s *Server) refuseLogin(w http.ResponseWriter, r *http.Request, err error) {
+// refuseLogin shows the sign-in page again with err's message, at the
+// password step or, with code, the code step.
+func (s *Server) refuseLogin(w http.ResponseWriter, r *http.Request, err error, code bool) {
 	status, msg, ok := factorMessage(err)
 	if !ok {
 		s.fail(w, r, err)
@@ -47,7 +63,9 @@ func (s *Server) refuseLogin(w http.ResponseWriter, r *http.Request, err error) 
 		s.fail(w, r, verr)
 		return
 	}
-	v.Error = msg
+	d := v.Data.(loginData)
+	d.Code = code
+	v.Data, v.Error = d, msg
 	s.render(w, "login", v, status)
 }
 
@@ -55,11 +73,77 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	addr := addrFrom(r.Context())
 	password := r.PostFormValue("password")
 	if _, err := s.checkPassword(r.Context(), addr, password); err != nil {
-		s.refuseLogin(w, r, err)
+		s.refuseLogin(w, r, err, false)
+		return
+	}
+	if s.askCode(w, r, password) {
 		return
 	}
 	s.limiter.Reset(addr)
 	s.signIn(w, r, "password")
+}
+
+// askCode is the TOTP step of a sign-in whose password was right: with
+// TOTP on, it opens the secret, holds it for the code, and asks for the
+// code. It reports whether it answered the request.
+func (s *Server) askCode(w http.ResponseWriter, r *http.Request, password string) bool {
+	o, err := s.cfg.Owner.Store.GetOwner()
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if o.TOTP == nil {
+		return false
+	}
+	secret, err := s.openTOTP(r.Context(), o, password)
+	if err != nil {
+		s.refuseLogin(w, r, err, false)
+		return true
+	}
+	token := randomToken()
+	now := s.cfg.Now()
+	s.pending.put(sessionID(token), &pendingLogin{secret: secret, addr: addrFrom(r.Context())}, now.Add(codeStepTimeout), now)
+	http.SetCookie(w, s.newCookie(pendingCookie, token, codeStepTimeout))
+	v, err := s.loginView(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	d := v.Data.(loginData)
+	d.Code = true
+	v.Data = d
+	s.render(w, "login", v, http.StatusOK)
+	return true
+}
+
+var errCodeStepGone = &errFactor{http.StatusUnauthorized, "That sign-in has expired. Enter your password again."}
+
+func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
+	addr := addrFrom(r.Context())
+	c, err := r.Cookie(s.cookieName(pendingCookie))
+	if err != nil {
+		s.refuseLogin(w, r, errCodeStepGone, false)
+		return
+	}
+	key := sessionID(c.Value)
+	p, ok := s.pending.get(key, s.cfg.Now())
+	if !ok || p.addr != addr {
+		s.refuseLogin(w, r, errCodeStepGone, false)
+		return
+	}
+	if err := s.checkCode(addr, p.secret, r.PostFormValue("code")); err != nil {
+		if p.tries.Add(1) >= passwd.MaxFailures {
+			s.pending.del(key)
+			s.refuseLogin(w, r, errCodeStepGone, false)
+			return
+		}
+		s.refuseLogin(w, r, err, true)
+		return
+	}
+	s.pending.del(key)
+	http.SetCookie(w, s.newCookie(pendingCookie, "", -1))
+	s.limiter.Reset(addr)
+	s.signIn(w, r, "password+totp")
 }
 
 // signIn opens a session and goes to the overview.

@@ -13,6 +13,8 @@ import (
 
 const (
 	sessionCookie = "airlock-session"
+	// pendingCookie names a sign-in waiting for its TOTP code.
+	pendingCookie = "airlock-pending"
 )
 
 // cookieName is a cookie's name: with the __Host- prefix over https, so the

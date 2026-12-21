@@ -1231,3 +1231,25 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+
+/* ======================================================================
+ * Pages
+ *
+ * What only one page needs.
+ */
+
+@layer pages {
+  /* qr: a QR code to scan. It keeps its white ground in either scheme, as
+   * scanners expect dark modules on light. */
+  .qr {
+    margin: 0 0 var(--s4);
+  }
+
+  .qr svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius);
+  }
+}

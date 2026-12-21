@@ -271,7 +271,7 @@ func TestUnlockAdmin(t *testing.T) {
 	}
 }
 
-// Setting the password from the admin socket ends
+// Setting the password from the admin socket turns TOTP off and ends
 // every web session.
 func TestSetPassword(t *testing.T) {
 	e := setup(t)

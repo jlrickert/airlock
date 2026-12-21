@@ -7,6 +7,8 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/jlrickert/airlock/internal/passwd"
 )
 
 var keyOwner = []byte("owner")
@@ -14,7 +16,12 @@ var keyOwner = []byte("owner")
 // Owner is how the single owner signs in to the web GUI.
 type Owner struct {
 	// PasswordHash is an argon2id hash in PHC format; empty until set.
-	PasswordHash string    `json:"password_hash,omitempty"`
+	PasswordHash string `json:"password_hash,omitempty"`
+	// TOTP is the authenticator secret, sealed under a key derived from
+	// the password; nil when TOTP is off.
+	TOTP *passwd.Sealed `json:"totp,omitempty"`
+	// TOTPLastStep is the last accepted time step, so a code works once.
+	TOTPLastStep int64     `json:"totp_last_step,omitempty"`
 	Updated      time.Time `json:"updated,omitzero"`
 }
 
@@ -60,6 +67,27 @@ func (s *Store) UpdateOwner(fn func(*Owner) error) (Owner, error) {
 		return putJSON(tx.Bucket(bMeta), keyOwner, o)
 	})
 	return o, err
+}
+
+// ResetFactors removes TOTP and
+// ends every web session. The password is kept.
+func (s *Store) ResetFactors() error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		o, err := getOwner(tx)
+		if err != nil {
+			return err
+		}
+		o.TOTP, o.TOTPLastStep, o.Updated = nil, 0, s.now()
+		for _, b := range [][]byte{bWebSessions} {
+			if err := tx.DeleteBucket(b); err != nil {
+				return err
+			}
+			if _, err := tx.CreateBucket(b); err != nil {
+				return err
+			}
+		}
+		return putJSON(tx.Bucket(bMeta), keyOwner, o)
+	})
 }
 
 // sortBy sorts s by the time key, oldest first.

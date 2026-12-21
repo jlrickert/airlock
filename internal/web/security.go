@@ -2,13 +2,20 @@ package web
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/jlrickert/airlock/internal/passwd"
+	"github.com/jlrickert/airlock/internal/qr"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/totp"
 )
+
+// enrolTimeout is how long a new TOTP secret waits to be confirmed.
+const enrolTimeout = 10 * time.Minute
 
 // fresh reports whether the session's last full sign-in is recent enough
 // for a sensitive change.
@@ -90,6 +97,7 @@ type securityData struct {
 	// Tab is the open tab: signin or sessions.
 	Tab      string
 	Tabs     []tabItem
+	TOTP     bool
 	Sessions []sessionRow
 }
 
@@ -101,13 +109,19 @@ var securityTabs = tabSet{Base: "/security", Tabs: []tabDef{
 
 func (s *Server) securityView(r *http.Request) (view, error) {
 	v := s.newView(r, "Security", "/security")
+	o, err := s.cfg.Owner.Store.GetOwner()
+	if err != nil {
+		return v, err
+	}
 	all, err := s.cfg.Owner.Store.ListWebSessions()
 	if err != nil {
 		return v, err
 	}
 	ws, _ := sessionFrom(r.Context())
 	now := s.cfg.Now()
-	d := securityData{}
+	d := securityData{
+		TOTP: o.TOTP != nil,
+	}
 	for _, x := range all {
 		if now.Sub(x.LastSeen) > IdleTimeout || now.Sub(x.Created) > MaxAge {
 			continue
@@ -167,7 +181,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.refuseSecurity(w, r, http.StatusUnprocessableEntity, "The new password "+strings.TrimPrefix(err.Error(), "password ")+".")
 		return
 	}
-	o, err := s.checkFactors(r)
+	o, secret, err := s.checkFactors(r)
 	if err != nil {
 		s.refuseFactor(w, r, err)
 		return
@@ -180,11 +194,21 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.refuseFactor(w, r, errBusy)
 		return
 	}
+	var sealed *passwd.Sealed
+	if secret != nil {
+		if sealed, err = sealTOTP(r.Context(), newPassword, secret); err != nil {
+			s.refuseFactor(w, r, err)
+			return
+		}
+	}
 	if _, err := s.cfg.Owner.Store.UpdateOwner(func(x *store.Owner) error {
 		if x.PasswordHash != o.PasswordHash {
 			return errChanged
 		}
 		x.PasswordHash = hash
+		if secret != nil {
+			x.TOTP = sealed
+		}
 		return nil
 	}); err != nil {
 		s.fail(w, r, err)
@@ -198,6 +222,153 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	s.limiter.Reset(addrFrom(r.Context()))
 	s.record(r, PasswordSet, "", "", nil)
 	redirectNotice(w, r, securityTabs.url("", "signin"), "password")
+}
+
+type totpData struct {
+	Secret string
+	// URI opens an authenticator app on the same device. html/template
+	// refuses otpauth: links unless told the URL is safe; this one is built
+	// here from the secret and base_url.
+	URI template.URL
+	QR  template.HTML
+}
+
+// totpView shows a pending secret for enrolment.
+func (s *Server) totpView(r *http.Request, secret []byte) (view, error) {
+	v := s.newView(r, "Set up TOTP", "/security")
+	// The account is owner@host: apps show it under the issuer, and a port
+	// would put a second colon in the label.
+	host := s.origin
+	if u, err := url.Parse(s.origin); err == nil {
+		host = u.Hostname()
+	}
+	uri := totp.URI(secret, "airlock", "owner@"+host)
+	code, err := qr.Encode([]byte(uri))
+	if err != nil {
+		return v, err
+	}
+	enc := totp.Encode(secret)
+	var groups []string
+	for len(enc) > 4 {
+		groups, enc = append(groups, enc[:4]), enc[4:]
+	}
+	groups = append(groups, enc)
+	// The SVG is built here from the module matrix, with no input in it
+	// but its fixed label.
+	v.Data = totpData{Secret: strings.Join(groups, " "), URI: template.URL(uri), // #nosec G203 -- built here, not input
+		QR: template.HTML(code.SVG(5, "QR code of the TOTP secret")), // #nosec G203 -- generated markup, no input
+	}
+	return v, nil
+}
+
+func (s *Server) totpPage(w http.ResponseWriter, r *http.Request) {
+	o, err := s.cfg.Owner.Store.GetOwner()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if o.TOTP != nil {
+		http.Redirect(w, r, "/security", http.StatusSeeOther)
+		return
+	}
+	ws, _ := sessionFrom(r.Context())
+	secret := totp.NewSecret()
+	now := s.cfg.Now()
+	s.enrol.put(ws.ID, secret, now.Add(enrolTimeout), now)
+	v, err := s.totpView(r, secret)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, "totp", v, http.StatusOK)
+}
+
+func (s *Server) enableTOTP(w http.ResponseWriter, r *http.Request) {
+	ws, _ := sessionFrom(r.Context())
+	addr := addrFrom(r.Context())
+	secret, ok := s.enrol.get(ws.ID, s.cfg.Now())
+	if !ok {
+		s.refuseSecurity(w, r, http.StatusConflict, "That setup expired. Start again and scan the new code.")
+		return
+	}
+	refuse := func(err error) {
+		status, msg, ok := factorMessage(err)
+		if !ok {
+			s.fail(w, r, err)
+			return
+		}
+		v, verr := s.totpView(r, secret)
+		if verr != nil {
+			s.fail(w, r, verr)
+			return
+		}
+		v.Error = msg
+		s.render(w, "totp", v, status)
+	}
+	password := r.PostFormValue("password")
+	o, err := s.checkPassword(r.Context(), addr, password)
+	if err != nil {
+		refuse(err)
+		return
+	}
+	if o.TOTP != nil {
+		s.enrol.del(ws.ID)
+		http.Redirect(w, r, "/security", http.StatusSeeOther)
+		return
+	}
+	if !s.limiter.Allow(addr) {
+		refuse(errThrottled)
+		return
+	}
+	step, ok := totp.Verify(secret, r.PostFormValue("code"), s.cfg.Now(), 0)
+	if !ok {
+		s.limiter.Fail(addr)
+		refuse(errBadCode)
+		return
+	}
+	sealed, err := sealTOTP(r.Context(), password, secret)
+	if err != nil {
+		refuse(err)
+		return
+	}
+	if _, err := s.cfg.Owner.Store.UpdateOwner(func(x *store.Owner) error {
+		if x.PasswordHash != o.PasswordHash || x.TOTP != nil {
+			return errChanged
+		}
+		x.TOTP, x.TOTPLastStep = sealed, step
+		return nil
+	}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.enrol.del(ws.ID)
+	s.markFresh(r)
+	s.limiter.Reset(addr)
+	s.record(r, TOTPOn, "", "", nil)
+	redirectNotice(w, r, securityTabs.url("", "signin"), "totp-on")
+}
+
+func (s *Server) disableTOTP(w http.ResponseWriter, r *http.Request) {
+	o, _, err := s.checkFactors(r)
+	if err != nil {
+		s.refuseFactor(w, r, err)
+		return
+	}
+	if o.TOTP == nil {
+		http.Redirect(w, r, "/security", http.StatusSeeOther)
+		return
+	}
+	if _, err := s.cfg.Owner.Store.UpdateOwner(func(x *store.Owner) error {
+		x.TOTP = nil
+		return nil
+	}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.markFresh(r)
+	s.limiter.Reset(addrFrom(r.Context()))
+	s.record(r, TOTPOff, "", "", nil)
+	redirectNotice(w, r, securityTabs.url("", "signin"), "totp-off")
 }
 
 // endSessions ends one session by its ID, or every other one.
@@ -229,6 +400,7 @@ func (s *Server) endSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 type reauthData struct {
+	TOTP     bool
 	Password bool
 	Next     string
 }
@@ -240,8 +412,8 @@ func (s *Server) reauthView(r *http.Request, next string) (view, error) {
 		return v, err
 	}
 	v.Data = reauthData{
-		Password: o.HasPassword(),
-		Next:     safeNext(next),
+		TOTP: o.TOTP != nil, Password: o.HasPassword(),
+		Next: safeNext(next),
 	}
 	return v, err
 }
@@ -257,7 +429,7 @@ func (s *Server) reauthPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) reauth(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
-	if _, err := s.checkFactors(r); err != nil {
+	if _, _, err := s.checkFactors(r); err != nil {
 		status, msg, ok := factorMessage(err)
 		if !ok {
 			s.fail(w, r, err)

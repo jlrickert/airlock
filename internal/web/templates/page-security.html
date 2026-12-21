@@ -4,6 +4,9 @@
 <div class="unit-grid">
 {{- if eq $d.Tab "signin"}}
 {{- template "section" (section "password" "Password" "security-password" .)}}
+{{- template "section" (section "totp" "TOTP" "security-totp" .
+  (help "If you lose the authenticator app" "Lost the app? `airlockd owner reset-factors` on the gateway turns TOTP off.")
+  (optIf $d.TOTP (badge "ok" "on")) (optIf (not $d.TOTP) (badge "" "off")))}}
 {{- else}}
 {{- template "section" (section "sessions" "Sessions" "security-sessions" . wide (count (len $d.Sessions)))}}
 {{- end}}
@@ -17,8 +20,25 @@
   {{- template "field" (field "password" "Current password" (id "pw-current") (type "password") (autocomplete "current-password") required)}}
   {{- template "field" (field "new_password" "New password" (type "password") (autocomplete "new-password") (minlength 12) (maxlength 256) required (hint "At least 12 characters. Your other sessions end when it changes."))}}
   {{- template "field" (field "confirm_password" "New password again" (type "password") (autocomplete "new-password") (minlength 12) (maxlength 256) required)}}
+  {{- if .Data.TOTP}}{{template "code"}}{{end}}
   <p class="actions"><button type="submit" class="button">Change password</button></p>
 </form>
+{{end}}
+
+{{define "security-totp"}}
+{{- if .Data.TOTP}}
+<p>Sign-in asks for a code from your authenticator app after the password.</p>
+<form method="post" action="/security/totp/disable" class="stack">
+  {{- template "csrf" .CSRF}}
+  <input type="text" name="username" value="owner" autocomplete="username" hidden>
+  {{- template "field" (field "password" "Password" (id "totp-off-password") (type "password") (autocomplete "current-password") required)}}
+  {{- template "field" (field "code" "Code from your authenticator app" (id "totp-off-code") (inputmode "numeric") (autocomplete "one-time-code") (pattern "[0-9]{6}") (minlength 6) (maxlength 6) required)}}
+  <p class="actions"><button type="submit" class="button quiet danger">Turn TOTP off</button></p>
+</form>
+{{- else}}
+<p>Add a code from an authenticator app to sign-in, after the password.</p>
+<p class="actions"><a class="button" href="/security/totp">Set up TOTP</a></p>
+{{- end}}
 {{end}}
 
 {{define "security-sessions"}}

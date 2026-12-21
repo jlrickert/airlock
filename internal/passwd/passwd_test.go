@@ -37,6 +37,23 @@ func TestHashVerify(t *testing.T) {
 	}
 }
 
+func TestSealOpen(t *testing.T) {
+	s, err := Seal("owner password 1", "totp", []byte("JBSWY3DPEHPK3PXP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Open("owner password 1", "totp", s)
+	if err != nil || string(got) != "JBSWY3DPEHPK3PXP" {
+		t.Fatalf("open %q %v", got, err)
+	}
+	if _, err := Open("owner password 2", "totp", s); err == nil {
+		t.Fatal("opened with the wrong password")
+	}
+	if _, err := Open("owner password 1", "other", s); err == nil {
+		t.Fatal("opened for another purpose")
+	}
+}
+
 func TestLimiter(t *testing.T) {
 	now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
 	l := NewLimiter(func() time.Time { return now })
@@ -70,6 +87,7 @@ func TestLimiterKeys(t *testing.T) {
 		"2001:db8:1:2:aaaa::1":      "2001:db8:1:2::/64",
 		"vault:2001:db8:1:2:bbbb::": "vault:2001:db8:1:2::/64",
 		"key:192.0.2.7":             "key:192.0.2.7",
+		"totp":                      "totp",
 		"fe80::1%eth0":              "fe80::/64",
 	} {
 		if got := Key(in); got != want {

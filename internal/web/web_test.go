@@ -494,6 +494,7 @@ func TestNoInlineScript(t *testing.T) {
 	}
 	pages["overview"] = h.do(req{method: "GET", path: "/"}).Body.String()
 	pages["security"] = h.do(req{method: "GET", path: "/security"}).Body.String()
+	pages["totp setup"] = h.do(req{method: "GET", path: "/security/totp"}).Body.String()
 	pages["reauth"] = h.do(req{method: "GET", path: "/reauth"}).Body.String()
 	for name, body := range pages {
 		if !strings.Contains(body, "<!doctype html>") {

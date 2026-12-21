@@ -1,8 +1,11 @@
 package store
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/jlrickert/airlock/internal/passwd"
 )
 
 func TestOwner(t *testing.T) {
@@ -13,6 +16,22 @@ func TestOwner(t *testing.T) {
 	}
 	if _, err := s.UpdateOwner(func(o *Owner) error { o.PasswordHash = "$argon2id$x"; return nil }); err != nil {
 		t.Fatal(err)
+	}
+	if err := s.PutWebSession(WebSession{ID: "s1", LastSeen: time.Now()}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateOwner(func(o *Owner) error { o.TOTP = &passwd.Sealed{Salt: []byte("x")}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetFactors(); err != nil {
+		t.Fatal(err)
+	}
+	o, _ = s.GetOwner()
+	if o.TOTP != nil || o.PasswordHash != "$argon2id$x" {
+		t.Fatalf("after reset %+v", o)
+	}
+	if _, err := s.GetWebSession("s1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("session survived reset: %v", err)
 	}
 }
 

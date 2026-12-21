@@ -10,6 +10,8 @@ import (
 // ?notice= parameter, so no text from the address reaches the page.
 var notices = map[string]string{ // #nosec G101 -- messages shown after a change, not credentials
 	"password":      "Password changed. Your other sessions have ended.",
+	"totp-on":       "TOTP is on. Sign-in now asks for a code.",
+	"totp-off":      "TOTP is off.",
 	"session-ended": "Session ended.",
 	"others-ended":  "All other sessions have ended.",
 }

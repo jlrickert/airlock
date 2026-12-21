@@ -13,9 +13,10 @@ import (
 
 // Vault and owner records.
 const (
-	VaultUnlock = "vault_unlock"
-	VaultRekey  = "vault_rekey"
-	PasswordSet = "password_set"
+	VaultUnlock  = "vault_unlock"
+	VaultRekey   = "vault_rekey"
+	PasswordSet  = "password_set"
+	FactorsReset = "factors_reset"
 )
 
 // VaultStatus reports whether the vault exists and is unlocked.
@@ -157,7 +158,9 @@ func (s *Service) Rekey(who audit.Actor, newSecret []byte) (string, error) {
 	return h.KDF, nil
 }
 
-// SetPassword sets the owner's web password from the admin socket.
+// SetPassword sets the owner's web password from the admin socket. TOTP
+// is sealed under the old password, which this break-glass path does not
+// know, so it is turned off, and every web session ends.
 func (s *Service) SetPassword(who audit.Actor, pw string) error {
 	if err := passwd.Check(pw); err != nil {
 		return badRequest("%v", err)
@@ -167,7 +170,7 @@ func (s *Service) SetPassword(who audit.Actor, pw string) error {
 		return err
 	}
 	if _, err := s.Store.UpdateOwner(func(o *store.Owner) error {
-		o.PasswordHash = h
+		o.PasswordHash, o.TOTP, o.TOTPLastStep = h, nil, 0
 		return nil
 	}); err != nil {
 		return err
@@ -175,6 +178,16 @@ func (s *Service) SetPassword(who audit.Actor, pw string) error {
 	if err := s.Store.DeleteWebSessions(""); err != nil {
 		return err
 	}
-	s.record(PasswordSet, who, "", "", nil, "web_sessions", "ended")
+	s.record(PasswordSet, who, "", "", nil, "totp", "off", "web_sessions", "ended")
+	return nil
+}
+
+// ResetFactors removes TOTP and
+// ends every web session.
+func (s *Service) ResetFactors(who audit.Actor) error {
+	if err := s.Store.ResetFactors(); err != nil {
+		return err
+	}
+	s.record(FactorsReset, who, "", "", nil)
 	return nil
 }

@@ -7,7 +7,7 @@
      a handler built with the form's values and errors.
      Options: id, type, value, hint (a rule needed while typing, under the
      field), help (what the field is, behind a "?"), autocomplete,
-     minlength, maxlength, placeholder,
+     inputmode, minlength, maxlength, pattern, placeholder,
      required, autofocus, prose (ordinary words, so spelling is checked). A hint's
      `quoted` parts show as code. */}}
 {{define "field"}}
@@ -21,8 +21,10 @@
   <input type="{{or .Type "text"}}" id="{{$id}}" name="{{.Name}}"
     {{- if .Value}} value="{{.Value}}"{{end}}
     {{- if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}
+    {{- if .InputMode}} inputmode="{{.InputMode}}"{{end}}
     {{- if .MinLength}} minlength="{{.MinLength}}"{{end}}
     {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
+    {{- if .Pattern}} pattern="{{.Pattern}}"{{end}}
     {{- if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}
     {{- if not (or .Prose (eq .Type "file" "number"))}} spellcheck="false"{{end}}
     {{- with .Described}} aria-describedby="{{.}}"{{end}}
@@ -42,4 +44,9 @@
 {{- if .Hint}}
 <p class="hint" id="{{.FieldID}}-hint">{{codeText .Hint}}</p>
 {{- end}}
+{{- end}}
+
+{{/* code: the TOTP code field. Optional hint, as the argument. */}}
+{{define "code"}}
+{{- template "field" (field "code" "Code from your authenticator app" (inputmode "numeric") (autocomplete "one-time-code") (pattern "[0-9]{6}") (minlength 6) (maxlength 6) required (hint (or . "")))}}
 {{- end}}

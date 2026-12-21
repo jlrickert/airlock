@@ -19,12 +19,16 @@ const (
 	Reauth      = "web_reauth"
 	SessionsEnd = "web_sessions_end"
 	PasswordSet = "web_password_set"
+	TOTPOn      = "web_totp_on"
+	TOTPOff     = "web_totp_off"
 )
 
 // Why a sign-in was refused, for the record.
 var (
 	errWrongPassword = errors.New("wrong password")
+	errWrongCode     = errors.New("wrong code")
 	errTooMany       = errors.New("too many failures from this address")
+	errTooManyCodes  = errors.New("too many wrong codes from every address")
 )
 
 // who is the signed-in owner, for the audit record.

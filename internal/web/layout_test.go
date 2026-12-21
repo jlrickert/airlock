@@ -9,7 +9,7 @@ func TestSecurityTabs(t *testing.T) {
 	h := setup(t, nil)
 	h.login(testPassword)
 	for path, want := range map[string][]string{
-		"/security":          {`href="/security" id="tab-signin" aria-current="page">Sign-in`, `id="password"`},
+		"/security":          {`href="/security" id="tab-signin" aria-current="page">Sign-in`, `id="password"`, `id="totp"`},
 		"/security/sessions": {`href="/security/sessions" id="tab-sessions" aria-current="page">Sessions`, `id="sessions"`, "this session"},
 	} {
 		w := h.do(req{method: "GET", path: path})
