@@ -84,6 +84,7 @@
   (help "Scripts get each one as `AIRLOCK_VAR_NAME`. Values can be seen here and in the export: put passwords and tokens in Secrets."))}}
 {{- template "conn-secrets" $d}}
 {{- template "section" (section "roots" "Roots and interpreters" "conn-roots" $d stack)}}
+{{- template "section" (section "tunnels" "Tunnels" "conn-tunnels" $d stack)}}
 {{- template "section" (section "host-key" "Host key" "conn-host-key" .)}}
 {{- if or $d.Report $d.TestError}}
 {{- template "section" (section "test" "Test" "conn-test" $d wide status (optIf $d.Report (badge "ok" "passed")) (optIf (not $d.Report) (badge "err" "failed")))}}
@@ -155,6 +156,7 @@
 {{- template "kvfield" (.KV "roots")}}
 {{- template "kvfield" (.KV "vars")}}
 {{- template "kvfield" (.KV "interpreters")}}
+{{- template "conn-tunnel-fields" .}}
 {{end}}
 
 {{define "conn-tools"}}
@@ -228,6 +230,13 @@
 <h3>Interpreters</h3>
 {{- template "facts" (facts .Conn.Interpreters "The server's own, found on its PATH.")}}
 {{- template "edit-open" (.EditPart "roots")}}
+{{end}}
+
+{{define "conn-tunnels"}}
+<dl class="facts">
+  <dt>Ports</dt><dd>{{range $i, $p := .Conn.TunnelPorts}}{{if $i}}, {{end}}<code>{{$p}}</code>{{else}}none{{end}}</dd>
+</dl>
+{{- template "edit-open" (.EditPart "tunnels")}}
 {{end}}
 
 {{define "conn-host-key"}}
@@ -377,6 +386,11 @@
 
 {{define "conn-runner-fields"}}
 {{- template "field" (radios "runner_mode" "Runner mode" (.RunnerChoices false) (id "mode") (selected .RunnerMode))}}
+{{end}}
+
+{{define "conn-tunnel-fields"}}
+{{- $f := .}}
+{{- template "field" (field "tunnel_ports" "Tunnel ports (optional)" (value $f.TunnelPorts) (inputmode "numeric") (help "Ports on the server's loopback that `airlock tunnel open` may reach by number.") (hint "Separated by spaces."))}}
 {{end}}
 
 {{define "conn-activity"}}

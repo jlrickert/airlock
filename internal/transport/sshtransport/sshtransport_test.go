@@ -1,11 +1,14 @@
 package sshtransport
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -355,6 +358,112 @@ func TestNonceGuard(t *testing.T) {
 		}
 	}()
 	withNonce(tmplEphExec, "../../etc; rm -rf /")
+}
+
+func TestDialPort(t *testing.T) {
+	f := setup(t, store.RunnerKept)
+	// A service on the "server's" loopback that echoes until EOF, then
+	// writes a trailer, proving the half-close reached it.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				n, _ := io.Copy(c, c)
+				fmt.Fprintf(c, "|%d", n)
+			}()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	ctx := context.Background()
+
+	open := func() net.Conn {
+		t.Helper()
+		c, err := f.tr.Dial(ctx, f.conn, transport.Dest{Port: port})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c1, c2 := open(), open()
+	payload := bytes.Repeat([]byte("abcdefgh"), 512<<10) // 4 MiB
+	go func() {
+		_, _ = c1.Write(payload)
+		_ = c1.(wire.CloseWriter).CloseWrite()
+	}()
+	got, err := io.ReadAll(c1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(append([]byte{}, payload...), fmt.Sprintf("|%d", len(payload))...)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("tunnel returned %d bytes, want %d", len(got), len(want))
+	}
+	c1.Close()
+
+	// Tunnels share one login, apart from the tool-run client.
+	if _, err := f.tr.Run(ctx, f.conn, protocol.Request{Op: protocol.OpRun, RequestID: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.srv.Logins(); n != 2 {
+		t.Fatalf("logins = %d, want 2 (one for tunnels, one for runs)", n)
+	}
+	for _, fw := range f.srv.Forwards() {
+		if !strings.HasPrefix(fw, "127.0.0.1:") {
+			t.Fatalf("forwarded to %s, want loopback", fw)
+		}
+	}
+
+	// The tunnel client is kept while a tunnel is open; the run client is
+	// idle once its call returns, so the reaper may close it.
+	f.tr.mu.Lock()
+	cl := f.tr.clients[f.conn.Name+tunnelPool]
+	runCl := f.tr.clients[f.conn.Name]
+	f.tr.mu.Unlock()
+	runCl.mu.Lock()
+	runInUse := runCl.inUse
+	runCl.mu.Unlock()
+	if runInUse != 0 {
+		t.Fatalf("run client in use = %d after the call, want 0", runInUse)
+	}
+	cl.mu.Lock()
+	inUse := cl.inUse
+	cl.mu.Unlock()
+	if inUse != 1 {
+		t.Fatalf("tunnel client in use = %d, want 1", inUse)
+	}
+	c2.Close()
+	c2.Close() // a second Close must not release twice
+	cl.mu.Lock()
+	inUse = cl.inUse
+	cl.mu.Unlock()
+	if inUse != 0 {
+		t.Fatalf("tunnel client in use = %d after close, want 0", inUse)
+	}
+
+	// Nothing listening.
+	ln2, _ := net.Listen("tcp", "127.0.0.1:0")
+	closed := ln2.Addr().(*net.TCPAddr).Port
+	ln2.Close()
+	if _, err := f.tr.Dial(ctx, f.conn, transport.Dest{Port: closed}); !errors.Is(err, transport.ErrTunnel) {
+		t.Fatalf("closed port: err = %v, want ErrTunnel", err)
+	}
+
+	// A blocked connection gets no tunnel.
+	if _, _, err := f.st.TripBreaker(f.conn.Name, "test", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.tr.Dial(ctx, f.conn, transport.Dest{Port: port}); !errors.Is(err, transport.ErrBreaker) {
+		t.Fatalf("blocked: err = %v, want ErrBreaker", err)
+	}
 }
 
 // TestStartupNoise runs every mode against an account whose shell startup

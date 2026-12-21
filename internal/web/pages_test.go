@@ -273,7 +273,7 @@ func TestConnectionPages(t *testing.T) {
 
 	form := url.Values{"name": {"web-1"}, "description": {"first"}, "host": {"web-1.example.com"}, "port": {"22"},
 		"user": {"deploy"}, "credential": {"key"}, "runner_mode": {"kept"},
-		"tags": {"dev"}, "new_tags": {"ops"}, "roots": {"logs=/var/log"}}
+		"tags": {"dev"}, "new_tags": {"ops"}, "roots": {"logs=/var/log"}, "tunnel_ports": {"8080, 5432"}}
 	// Step one reads the key and asks.
 	w := rm.post("/connections", form)
 	expect(t, w, 200, esc(fp), "Pin the key and create", `name="host_key_for" value="web-1.example.com:22"`)
@@ -285,9 +285,11 @@ func TestConnectionPages(t *testing.T) {
 	form.Set("host_key_for", "web-1.example.com:22")
 	seeOther(t, rm.post("/connections", form), "/connections/web-1?notice=connection-saved")
 	c, err := rm.st.GetConnection("web-1")
-	if err != nil || owner.Fingerprint(c.HostKey) != fp || fmt.Sprint(c.Tags) != "[dev ops]" || c.Roots["logs"] != "/var/log" || c.Description != "first" {
+	if err != nil || owner.Fingerprint(c.HostKey) != fp || fmt.Sprint(c.Tags) != "[dev ops]" || c.Roots["logs"] != "/var/log" || c.Description != "first" ||
+		fmt.Sprint(c.TunnelPorts) != "[5432 8080]" {
 		t.Fatalf("saved %+v %v", c, err)
 	}
+	expect(t, rm.do(req{method: "GET", path: "/connections/web-1/settings"}), 200, `value="5432 8080"`)
 	expect(t, rm.post("/connections", form), http.StatusConflict, "already a connection named web-1")
 
 	// A key read for another address is read again.
@@ -553,8 +555,9 @@ func TestTokenPages(t *testing.T) {
 	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "expires": {"30d"}}), 422, "Choose the connections", "Choose the tools")
 	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "tool:uptime": {"allow"}, "expires": {"forever"}}), 422, "Choose when")
 	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "tool:uptime": {"allow"}, "expires": {"30d"}, "cidrs": {"not-an-ip"}}), 422, "cidr")
+	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "tool:uptime": {"allow"}, "expires": {"30d"}, "tunnel_ports": {"99999"}}), 422, "tunnel port")
 	w := rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "conn-tag:dev": {"allow"}, "tool:uptime": {"allow"}, "tool:read_file": {"allow"},
-		"expires": {"30d"}, "cidrs": {"10.0.0.5\n10.1.0.0/16"}, "rate": {"30"}})
+		"expires": {"30d"}, "cidrs": {"10.0.0.5\n10.1.0.0/16"}, "rate": {"30"}, "tunnel_ports": {"5432 80"}})
 	expect(t, w, http.StatusCreated, "Copy it now", store.AgentPrefix)
 	body := w.Body.String()
 	i := strings.Index(body, `<p class="secret">`)
@@ -564,7 +567,8 @@ func TestTokenPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tok.Expires.Equal(rm.clock.now().Add(30*24*time.Hour)) || tok.RatePerMinute != 30 || len(tok.CIDRs) != 2 || fmt.Sprint(tok.Connections.Tags) != "[dev]" || len(tok.Tools.Names) != 2 {
+	if !tok.Expires.Equal(rm.clock.now().Add(30*24*time.Hour)) || tok.RatePerMinute != 30 || len(tok.CIDRs) != 2 || fmt.Sprint(tok.Connections.Tags) != "[dev]" || len(tok.Tools.Names) != 2 ||
+		fmt.Sprint(tok.TunnelPorts) != "[80 5432]" {
 		t.Fatalf("token %+v", tok)
 	}
 	expect(t, rm.post("/tokens", url.Values{"name": {"agent"}, "conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}), http.StatusConflict, "already a token")
@@ -586,6 +590,7 @@ func TestTokenPages(t *testing.T) {
 	one := rm.do(req{method: "GET", path: "/tokens/agent"})
 	expect(t, one, 200, "from <code>10.0.0.5</code> (mcp)", "airlock token save agent --server https://GATEWAY")
 	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/activity"}), 200, `href="/audit?actor=agent"`)
+	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/settings"}), 200, "airlock tunnel open --token-name")
 	rm.srv.cfg.PublicURL = "https://airlock.example.com:8443"
 	one = rm.do(req{method: "GET", path: "/tokens/agent"})
 	expect(t, one, 200, "airlock token save agent --server https://airlock.example.com:8443 --token-stdin")
@@ -612,10 +617,11 @@ func TestTokenPages(t *testing.T) {
 	}
 
 	// Update keeps the expiry unless asked, and the secret always.
-	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/settings"}), 200, `value="keep" selected`, "10.0.0.5/32", `value="30"`)
+	expect(t, rm.do(req{method: "GET", path: "/tokens/agent/settings"}), 200, `value="keep" selected`, "10.0.0.5/32", `value="30"`, `value="80 5432"`)
 	seeOther(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "tool:uptime": {"allow"}, "expires": {"keep"}}), "/tokens/agent/settings?notice=token-saved")
 	upd, _ := rm.st.GetToken("agent")
-	if !upd.Tools.All || len(upd.Tools.Names) != 0 || !upd.Expires.Equal(tok.Expires) || upd.Generation() != tok.Generation() || len(upd.CIDRs) != 0 || upd.RatePerMinute != 0 {
+	if !upd.Tools.All || len(upd.Tools.Names) != 0 || !upd.Expires.Equal(tok.Expires) || upd.Generation() != tok.Generation() || len(upd.CIDRs) != 0 || upd.RatePerMinute != 0 ||
+		len(upd.TunnelPorts) != 0 {
 		t.Fatalf("updated %+v", upd)
 	}
 	seeOther(t, rm.post("/tokens/agent", url.Values{"conn:web-1": {"allow"}, "all_tools": {"1"}, "expires": {"never"}}), "/tokens/agent/settings?notice=token-saved")

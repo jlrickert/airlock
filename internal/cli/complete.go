@@ -12,6 +12,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // completeTimeout bounds each lookup, so a slow or unreachable server
@@ -124,6 +125,21 @@ func targetNames(ctx context.Context, a *App) []string {
 	return names
 }
 
+// tunnelConnectionNames lists connections with tunnel ports.
+func tunnelConnectionNames(ctx context.Context, a *App) []string {
+	var cs []store.Connection
+	if !a.completeGet(ctx, "/connections", &cs) {
+		return nil
+	}
+	var names []string
+	for _, c := range cs {
+		if c.HasTunnels() {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
 // tagNames lists the tags in use; with tools, only tags tools have.
 func tagNames(tools bool) namer {
 	return func(ctx context.Context, a *App) []string {
@@ -139,6 +155,30 @@ func tagNames(tools bool) namer {
 		}
 		return names
 	}
+}
+
+func openTunnelIDs(ctx context.Context, a *App) []string {
+	var st wire.TunnelStatus
+	if !a.completeGet(ctx, "/tunnels", &st) {
+		return nil
+	}
+	var ids []string
+	for _, t := range st.Tunnels {
+		ids = append(ids, t.ID)
+	}
+	return ids
+}
+
+func grantIDs(ctx context.Context, a *App) []string {
+	var st wire.TunnelStatus
+	if !a.completeGet(ctx, "/tunnels", &st) {
+		return nil
+	}
+	var ids []string
+	for _, g := range st.Grants {
+		ids = append(ids, g.ID)
+	}
+	return ids
 }
 
 // savedNames lists the tokens saved on this machine; no server needed.
@@ -184,10 +224,13 @@ var nounNames = map[string]namer{
 
 // verbNames covers commands whose NAME is not the noun's own resource.
 var verbNames = map[string]namer{
-	"tool run":     runnableNames,
-	"tool show":    runnableNames,
-	"airlock use":  savedNames,
-	"token forget": savedNames,
+	"tool run":      runnableNames,
+	"tool show":     runnableNames,
+	"tunnel open":   tunnelConnectionNames,
+	"tunnel end":    openTunnelIDs,
+	"tunnel revoke": grantIDs,
+	"airlock use":   savedNames,
+	"token forget":  savedNames,
 }
 
 // newNameVerbs take a name that does not exist yet.

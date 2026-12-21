@@ -57,13 +57,16 @@ func TestAgentMachineHidesOwnerCommands(t *testing.T) {
 			t.Errorf("agent help lists %s:\n%s", hidden, help)
 		}
 	}
-	for _, want := range []string{"target", "tool", "mcp", "use", "whoami", "token"} {
+	for _, want := range []string{"target", "tool", "tunnel", "mcp", "use", "whoami", "token"} {
 		if !strings.Contains(got, " "+want+" ") {
 			t.Errorf("agent help lacks %s:\n%s", want, help)
 		}
 	}
 	if verbs := helpCommands(h.ok("token --help", "")); strings.Join(verbs, " ") != "forget save saved" {
 		t.Errorf("token verbs on an agent machine: %v", verbs)
+	}
+	if verbs := helpCommands(h.ok("tunnel --help", "")); strings.Join(verbs, " ") != "open" {
+		t.Errorf("tunnel verbs on an agent machine: %v", verbs)
 	}
 
 	_, out, _ := h.runArgs([]string{"__complete", ""}, "")
@@ -81,7 +84,7 @@ func TestAgentMachineRefusesOwnerCommands(t *testing.T) {
 	h, _, _, _ := agentHarness(t)
 	toAgentMachine(t, h)
 	for _, args := range []string{"connection list", "script show tail_log", "token list", "token create x --all-tools",
-		"status", "login --server http://example.com", "vault status"} {
+		"tunnel list", "status", "login --server http://example.com", "vault status"} {
 		code, out, errs := h.run(args, "")
 		if code != ExitDenied || !strings.Contains(errs, "no permission: this needs the owner") ||
 			strings.Contains(errs, "login") || out != "" {

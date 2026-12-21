@@ -76,7 +76,7 @@ func auditCmd(a *App) *cobra.Command {
 	f.StringVar(&conn, "connection", "", "only what happened on this connection")
 	f.StringVar(&tool, "tool", "", "only calls of this tool")
 	f.StringVar(&actor, "actor", "", "only what this token or the owner did")
-	f.StringVar(&typ, "type", "", "only records of this type, or of the types that start with this word")
+	f.StringVar(&typ, "type", "", "only records of this type, or of the types that start with this word (tunnel)")
 	f.IntVar(&limit, "limit", 50, "how many recent records to show first")
 	f.BoolVar(&follow, "follow", false, "keep printing new records until interrupted")
 	c.AddCommand(tail)

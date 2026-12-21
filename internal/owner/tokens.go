@@ -69,6 +69,7 @@ func (s *Service) UpdateToken(who audit.Actor, name string, in store.Token) (sto
 		}
 		t.Connections, t.Tools = in.Connections, in.Tools
 		t.CIDRs, t.RatePerMinute, t.Expires = in.CIDRs, in.RatePerMinute, in.Expires
+		t.TunnelPorts = in.TunnelPorts
 		return nil
 	})
 	if err != nil {

@@ -74,7 +74,7 @@ func statusOf(code string) int {
 		return http.StatusNotFound
 	case wire.CodeConflict, wire.CodeInUse, wire.CodeStale:
 		return http.StatusConflict
-	case wire.CodeRateLimited:
+	case wire.CodeBusy, wire.CodeRateLimited:
 		return http.StatusTooManyRequests
 	case wire.CodeSealed:
 		return http.StatusServiceUnavailable

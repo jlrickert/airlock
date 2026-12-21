@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -177,6 +178,7 @@ func TestConnections(t *testing.T) {
 		"root":   {Name: "a", Host: "h", User: "u", Credential: "web-key", Roots: map[string]string{"r": "rel/path"}},
 		"interp": {Name: "a", Host: "h", User: "u", Credential: "web-key", Interpreters: map[string]string{"python": "python3"}},
 		"type":   {Name: "a", Host: "h", User: "u", Credential: "web-key", Interpreters: map[string]string{"cobol": "/bin/x"}},
+		"port":   {Name: "a", Host: "h", User: "u", Credential: "web-key", TunnelPorts: []int{70000}},
 		"name":   {Name: "A", Host: "h", User: "u", Credential: "web-key"},
 	} {
 		if _, err := s.CreateConnection(bad); !errors.Is(err, ErrInvalid) {
@@ -192,9 +194,10 @@ func TestConnections(t *testing.T) {
 	}
 	c = must[Connection](t)(s.UpdateConnection("web-1", func(c *Connection) error {
 		c.RunnerMode = RunnerEphemeral
+		c.TunnelPorts = []int{5432, 5432, 3306}
 		return nil
 	}))
-	if c.RunnerMode != RunnerEphemeral {
+	if c.RunnerMode != RunnerEphemeral || len(c.TunnelPorts) != 2 || c.TunnelPorts[0] != 3306 {
 		t.Fatalf("update: %+v", c)
 	}
 	if _, err := s.UpdateConnection("web-1", func(c *Connection) error { c.Name = "web-2"; return nil }); !errors.Is(err, ErrInvalid) {
@@ -496,6 +499,40 @@ func TestCLITokens(t *testing.T) {
 	}
 	if _, err := s.LookupToken(secret); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("swept secret: %v", err)
+	}
+}
+
+func TestTokenTunnelPorts(t *testing.T) {
+	s := open(t)
+	tok, _, err := s.CreateToken(Token{Name: "db", Kind: TokenAgent, Connections: Scope{Names: []string{"web-1"}}, TunnelPorts: []int{5432, 80, 5432}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(tok.TunnelPorts) != "[80 5432]" {
+		t.Fatalf("ports = %v, want sorted and unique", tok.TunnelPorts)
+	}
+	conn := &Connection{Name: "web-1", TunnelPorts: []int{5432}}
+	if !tok.AllowsTunnel(conn, 5432) {
+		t.Fatal("5432 refused")
+	}
+	if tok.AllowsTunnel(conn, 80) {
+		t.Fatal("80 allowed though the connection does not list it")
+	}
+	if tok.AllowsTunnel(&Connection{Name: "web-2", TunnelPorts: []int{5432}}, 5432) {
+		t.Fatal("connection outside the token's scope allowed")
+	}
+	owner := Token{Kind: TokenOwner}
+	if owner.AllowsTunnel(conn, 5432) {
+		t.Fatal("owner token allowed directly")
+	}
+	for _, bad := range []Token{
+		{Name: "x", Kind: TokenAgent, TunnelPorts: []int{0}},
+		{Name: "y", Kind: TokenAgent, TunnelPorts: []int{65536}},
+		{Name: "z", Kind: TokenOwner, TunnelPorts: []int{5432}},
+	} {
+		if _, _, err := s.CreateToken(bad); err == nil {
+			t.Fatalf("%s accepted", bad.Name)
+		}
 	}
 }
 

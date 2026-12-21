@@ -35,3 +35,9 @@ func TestScriptRequest(t *testing.T) {
 		t.Fatal("a type without an interpreter was accepted")
 	}
 }
+
+func TestDest(t *testing.T) {
+	if got := (Dest{Port: 5432}).String(); got != "port 5432" {
+		t.Errorf("port: %q", got)
+	}
+}

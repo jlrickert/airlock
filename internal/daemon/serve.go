@@ -21,10 +21,12 @@ import (
 	"github.com/jlrickert/airlock/internal/approval"
 	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/gateway"
+	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/owner"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport"
 	"github.com/jlrickert/airlock/internal/transport/sshtransport"
+	"github.com/jlrickert/airlock/internal/tunnel"
 	"github.com/jlrickert/airlock/internal/vault"
 	"github.com/jlrickert/airlock/internal/web"
 	"github.com/jlrickert/airlock/internal/wire"
@@ -78,9 +80,11 @@ type airlockd struct {
 	devices   *approval.Devices
 	changes   *approval.Queue
 	authority *access.Authority
+	sessions  *live.Registry
+	tunnels   *tunnel.Service
 	gw        *gateway.Gateway
 	own       *owner.Service
-	// api serves /api/v1 and /mcp; gui is nil
+	// api serves /api/v1 and /mcp, and tunnels; gui is nil
 	// when the web GUI is off.
 	api http.Handler
 	gui *web.Server
@@ -194,7 +198,22 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	// Pending CLI logins, approved in the GUI (without a GUI there is none),
 	// and CLI changes held for the owner's passkey.
 	d.devices, d.changes = &approval.Devices{}, &approval.Queue{}
+	// Who may open what, and what is open. Hijacked connections and SSH
+	// channels outlive http.Server.Shutdown, so closing the registry ends
+	// them and waits for their close records.
 	d.authority = access.New(st, events)
+	d.sessions = live.New(live.Config{Store: st, Grants: d.authority.Grants})
+	d.onClose(func() {
+		cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = d.sessions.Close(cctx)
+	})
+	d.tunnels = tunnel.New(tunnel.Config{Store: st, Transport: tr, Access: d.authority, Live: d.sessions, Audit: events, Log: log,
+		Limits: live.Limits{
+			PerConnection: cfg.Tunnels.PerConnection,
+			IdleTimeout:   time.Duration(cfg.Tunnels.IdleTimeout),
+			MaxDuration:   time.Duration(cfg.Tunnels.MaxDuration),
+		}})
 	d.gw = gateway.New(gateway.Config{
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
 		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
@@ -203,7 +222,8 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			MaxMemory: int(cfg.Outputs.MaxMemory)},
 	})
 	d.onClose(d.gw.Close)
-	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Audit: events}
+	d.own = &owner.Service{Store: st, Vault: vs, Transport: tr, FetchHostKey: fetchHostKey, Access: d.authority, Live: d.sessions,
+		Tunnels: d.tunnels, Audit: events}
 
 	apiSrv := &api.Server{Owner: d.own, Tools: d.gw, Records: d.ring, Log: log, Devices: d.devices, Approvals: d.changes}
 	if cfg.Web != nil {
@@ -212,6 +232,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	mux := http.NewServeMux()
 	mux.Handle(wire.Prefix+"/", apiSrv.Handler())
 	mux.Handle("/mcp", d.gw.Handler())
+	mux.Handle(wire.TunnelPath, d.tunnels.Handler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = io.WriteString(w, "ok\n")
@@ -362,6 +383,7 @@ func (d *airlockd) run(ctx context.Context) error {
 	notifySystemd("STOPPING=1")
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	_ = d.sessions.Close(sctx)
 	_ = d.changes.Close(sctx)
 	for _, s := range []*http.Server{srv, admSrv, webSrv} {
 		if s != nil {

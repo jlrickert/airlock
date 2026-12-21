@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 	"testing"
@@ -25,6 +26,7 @@ type testServer struct {
 	ln       net.Listener
 	mu       sync.Mutex
 	commands []string
+	forwards []string
 	logins   int
 	// banner, if set, is printed on stdout and stderr before each command,
 	// as a login shell's startup files might.
@@ -83,6 +85,10 @@ func (s *testServer) serve(nc net.Conn, cfg *ssh.ServerConfig) {
 	s.mu.Unlock()
 	go ssh.DiscardRequests(reqs)
 	for nch := range chans {
+		if nch.ChannelType() == "direct-tcpip" {
+			go s.forward(nch)
+			continue
+		}
 		if nch.ChannelType() != "session" {
 			_ = nch.Reject(ssh.UnknownChannelType, "no")
 			continue
@@ -160,6 +166,60 @@ func (s *testServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	if cmd != nil {
 		<-done
 	}
+}
+
+// forward serves a direct-tcpip channel like sshd: it dials the requested
+// address and copies both ways, passing half-closes through.
+func (s *testServer) forward(nch ssh.NewChannel) {
+	var req struct {
+		Host     string
+		Port     uint32
+		OrigHost string
+		OrigPort uint32
+	}
+	network, addr := "tcp", ""
+	if nch.ChannelType() == "direct-tcpip" {
+		if err := ssh.Unmarshal(nch.ExtraData(), &req); err != nil {
+			_ = nch.Reject(ssh.ConnectionFailed, "bad request")
+			return
+		}
+		addr = net.JoinHostPort(req.Host, strconv.Itoa(int(req.Port)))
+	}
+	s.mu.Lock()
+	s.forwards = append(s.forwards, addr)
+	s.mu.Unlock()
+	nc, err := net.Dial(network, addr)
+	if err != nil {
+		_ = nch.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	ch, reqs, err := nch.Accept()
+	if err != nil {
+		nc.Close()
+		return
+	}
+	go ssh.DiscardRequests(reqs)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(nc, ch)
+		_ = nc.(interface{ CloseWrite() error }).CloseWrite()
+	}()
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(ch, nc)
+		_ = ch.CloseWrite()
+	}()
+	wg.Wait()
+	ch.Close()
+	nc.Close()
+}
+
+func (s *testServer) Forwards() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.forwards...)
 }
 
 func (s *testServer) Commands() []string {

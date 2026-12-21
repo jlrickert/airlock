@@ -26,7 +26,7 @@ func TestConnectionEditParts(t *testing.T) {
 
 	w := rm.do(req{method: "GET", path: "/connections/web-1"})
 	body := expectBody(t, w, 200, `id="edit-account"`, `id="edit-runner"`, `id="edit-tags"`, `id="edit-vars"`,
-		`id="edit-roots"`, `action="/connections/web-1/edit/vars"`,
+		`id="edit-roots"`, `id="edit-tunnels"`, `action="/connections/web-1/edit/vars"`,
 		`href="/connections/web-1?edit=vars#edit-vars"`, `commandfor="edit-vars" command="show-modal"`)
 	checkNoInline(t, "/connections/web-1", body)
 	if strings.Contains(body, `<dialog class="confirm wide" id="edit-vars" aria-labelledby="edit-vars-title" open`) {
@@ -61,9 +61,10 @@ func TestConnectionEditParts(t *testing.T) {
 	}
 	save("runner", url.Values{"runner_mode": {"ephemeral"}})
 	save("tags", url.Values{"new_tags": {"web prod"}})
+	save("tunnels", url.Values{"tunnel_ports": {"5432"}})
 	save("roots", url.Values{"roots": {"logs=/var/log\napp=/srv/app"}, "interpreters": {""}})
 	c = must(rm.st.GetConnection("web-1"))
-	if c.RunnerMode != "ephemeral" || len(c.Tags) != 2 ||
+	if c.RunnerMode != "ephemeral" || len(c.Tags) != 2 || c.TunnelPorts[0] != 5432 ||
 		c.Roots["app"] != "/srv/app" || c.Vars["APP"] != "/srv/app" || c.Description != before.Description {
 		t.Fatalf("parts: %+v", c)
 	}
@@ -86,6 +87,11 @@ func TestConnectionEditParts(t *testing.T) {
 	}
 	if must(rm.st.GetConnection("web-1")).Credential != "other" {
 		t.Fatal("a refused account was saved")
+	}
+	w = rm.post("/connections/web-1/edit/tunnels", url.Values{"tunnel_ports": {"99999"}})
+	expect(t, w, 422, `id="edit-tunnels" aria-labelledby="edit-tunnels-title" open`, "99999")
+	if must(rm.st.GetConnection("web-1")).TunnelPorts[0] != 5432 {
+		t.Fatal("refused ports were saved")
 	}
 	expect(t, rm.post("/connections/web-1/edit/nope", url.Values{}), 404)
 }

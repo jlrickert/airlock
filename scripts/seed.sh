@@ -23,10 +23,10 @@ airlock connection import --file "$tmp/connections.json" --replace
 echo "== secret PGPASSWORD on web-1 (scripts get AIRLOCK_SECRET_PGPASSWORD)"
 printf 'airlock-dev-db\n' | airlock secret set PGPASSWORD --connection web-1 --stdin
 
-echo "== agent token dev-agent (tag dev, all tools)"
+echo "== agent token dev-agent (tag dev, all tools, ports 8080 and 5432)"
 airlock token revoke dev-agent >/dev/null 2>&1 || true
 umask 077
-airlock token create dev-agent --tag dev --all-tools > /dev-state/agent.token 2>/dev/null
+airlock token create dev-agent --tag dev --all-tools --tunnel-port 8080 --tunnel-port 5432 > /dev-state/agent.token 2>/dev/null
 # With rootful Docker this script runs as real root; give the file to
 # whoever owns the state folder so it is readable on the host.
 chown "$(stat -c %u:%g /dev-state)" /dev-state/agent.token 2>/dev/null || true
@@ -44,6 +44,9 @@ Seeded. Try, in mise run shell:admin (and see the agent's side in mise run shell
   airlock connection test web-1
   airlock tool run uptime --connection web-1
   airlock tool run tail_log --connection web-2 --param log=errors --param lines=5
+  printf 'GET /hello.txt HTTP/1.0\r\n\r\n' | airlock tunnel open web-1 --port 8080 --stdio
+  airlock tunnel open web-1 --port 5432 --listen 127.0.0.1:15432 &   # then:
+  PGPASSWORD=airlock-dev-db psql -h 127.0.0.1 -p 15432 -U app app
 
 Every script is a tool on every connection; a token picks which it may call.
 dev-agent has all tools; dev-db only the ones tagged db (db_size), on

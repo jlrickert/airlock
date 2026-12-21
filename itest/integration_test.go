@@ -35,6 +35,8 @@ func TestIntegration(t *testing.T) {
 	t.Run("web GUI sign-in", testWebSignIn)
 	t.Run("mcp headers from a saved token", testMCPHeaders)
 	t.Run("device login approved in the GUI", testDeviceLogin)
+	t.Run("tunnels over HTTPS", testTunnels)
+	t.Run("postgres dump and restore through tunnels", testPostgres)
 	t.Run("GUI: connection filters", testConnectionFilters)
 	t.Run("dev agent shell holds only its token", testAgentShell)
 	t.Run("a token is saved, used, seen in the GUI and revoked", testTokenUse)

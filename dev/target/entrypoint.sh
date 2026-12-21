@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the fixed host key and the deploy user's authorized_keys
-# from /seed (the stack's .dev folder), writes sample logs, starts
-# PostgreSQL on the loopback only, then runs sshd.
+# from /seed (the stack's .dev folder), writes sample logs, starts a file server
+# and PostgreSQL on the loopback only (for tunnels), then runs sshd.
 #
 # authorized_keys is owned and writable by deploy, as on a real server.
 # airlock must never change it; its sha256 is kept in /root for checks.
@@ -22,6 +22,17 @@ if [ ! -s /var/log/app/app.log ]; then
   done
   chmod 644 /var/log/app/*.log
 fi
+# A service only reachable on the server itself: tunnels reach it at
+# 127.0.0.1:8080. big.bin (64 MiB) tests bulk transfers; its sha256 is
+# beside it.
+if [ ! -s /srv/files/big.bin ]; then
+  install -d -m 755 /srv/files
+  head -c 67108864 /dev/urandom > /srv/files/big.bin
+  (cd /srv/files && sha256sum big.bin > big.bin.sha256)
+  echo "hello from $name" > /srv/files/hello.txt
+  chmod 644 /srv/files/*
+fi
+runuser -u nobody -- python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/files >/dev/null 2>&1 &
 # PostgreSQL at 127.0.0.1:5432 only (Debian's default listen_addresses and
 # pg_hba): role and
 # database app, password airlock-dev-db. It starts in

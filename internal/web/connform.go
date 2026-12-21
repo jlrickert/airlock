@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/jlrickert/airlock/internal/owner"
 	"github.com/jlrickert/airlock/internal/spec"
@@ -26,6 +27,7 @@ type connForm struct {
 	Name, Description, Host, Port, User, Credential string
 	RunnerMode                                      string
 	Vars, Roots, Interpreters                       string
+	TunnelPorts                                     string
 	// Tags are the ticked tags; NewTags is the new-tags field as sent.
 	Tags    []string
 	NewTags string
@@ -83,7 +85,7 @@ func (f connForm) KV(name string) kvView {
 func formOf(c store.Connection) connForm {
 	return connForm{Name: c.Name, Description: c.Description, Host: c.Host, Port: strconv.Itoa(c.Port), User: c.User,
 		Credential: c.Credential, RunnerMode: c.RunnerMode, Tags: c.Tags, Vars: formatPairs(c.Vars),
-		Roots: formatPairs(c.Roots), Interpreters: formatPairs(c.Interpreters)}
+		Roots: formatPairs(c.Roots), Interpreters: formatPairs(c.Interpreters), TunnelPorts: formatPorts(c.TunnelPorts)}
 }
 
 // parsePairs reads one name=value pair per line. Blank lines are skipped;
@@ -120,6 +122,27 @@ func formatPairs(m map[string]string) string {
 	return b.String()
 }
 
+func formatPorts(ports []int) string {
+	out := make([]string, len(ports))
+	for i, p := range ports {
+		out[i] = strconv.Itoa(p)
+	}
+	return strings.Join(out, " ")
+}
+
+// parsePorts reads ports separated by spaces or commas.
+func parsePorts(text string) ([]int, error) {
+	var out []int
+	for _, f := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("tunnel port %q is not a number from 1 to 65535", f)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
 // fillChoices lists the credentials and script types.
 func (s *Server) fillChoices(f *connForm) error {
 	cs, err := s.cfg.Owner.Store.ListCredentials()
@@ -146,7 +169,7 @@ func connFromForm(r *http.Request) (store.Connection, connForm, []string) {
 	get := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	f := connForm{Name: get("name"), Description: get("description"), Host: get("host"), Port: get("port"),
 		User: get("user"), Credential: get("credential"), RunnerMode: get("runner_mode"),
-		Modes:   map[string]string{},
+		TunnelPorts: r.PostFormValue("tunnel_ports"), Modes: map[string]string{},
 		HostKey: get("host_key"), HostKeyFor: get("host_key_for"), Expected: get("expected")}
 	f.Vars, f.Modes["vars"] = readKV(r.PostForm, "vars")
 	f.Roots, f.Modes["roots"] = readKV(r.PostForm, "roots")
@@ -176,6 +199,11 @@ func connFromForm(r *http.Request) (store.Connection, connForm, []string) {
 		}
 		*p.to = m
 	}
+	ports, err := parsePorts(f.TunnelPorts)
+	if err != nil {
+		problems = append(problems, "The "+err.Error()+".")
+	}
+	c.TunnelPorts = ports
 	return c, f, problems
 }
 

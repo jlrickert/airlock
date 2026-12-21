@@ -24,10 +24,13 @@ var editParts = map[string]editPart{
 	"roots": {"roots", "Roots and interpreters of", "roots and interpreters", "conn-roots-fields", func(c *store.Connection, in store.Connection) {
 		c.Roots, c.Interpreters = in.Roots, in.Interpreters
 	}},
+	"tunnels": {"tunnels", "Tunnels to", "tunnels", "conn-tunnel-fields", func(c *store.Connection, in store.Connection) {
+		c.TunnelPorts = in.TunnelPorts
+	}},
 }
 
 // editOrder is the parts in the order of the Overview.
-var editOrder = []string{"account", "runner", "tags", "vars", "roots"}
+var editOrder = []string{"account", "runner", "tags", "vars", "roots", "tunnels"}
 
 // editDialog is one of the Overview's Edit dialogs, for connection Conn.
 type editDialog struct {
@@ -109,6 +112,8 @@ func mergeForm(saved, sent connForm, part string) connForm {
 		f.Vars = sent.Vars
 	case "roots":
 		f.Roots, f.Interpreters = sent.Roots, sent.Interpreters
+	case "tunnels":
+		f.TunnelPorts = sent.TunnelPorts
 	}
 	return f
 }

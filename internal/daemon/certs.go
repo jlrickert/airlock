@@ -9,7 +9,7 @@ import (
 
 // certFiles serves one certificate and key pair, loaded before airlockd
 // listens and again on reload. A renewed certificate takes effect with
-// systemctl reload; open sessions stay up.
+// systemctl reload; open tunnels and sessions stay up.
 type certFiles struct {
 	cert, key string
 

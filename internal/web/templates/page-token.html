@@ -106,6 +106,7 @@
   <dt>Connections</dt><dd>{{template "scope" $t.Connections}}</dd>
   <dt>Reaches now</dt><dd>{{with $d.Targets}}{{range $i, $c := .}}{{if $i}}, {{end}}<a href="/connections/{{$c}}"><code>{{$c}}</code></a>{{end}}{{else}}no connection{{end}}</dd>
   <dt>Tools</dt><dd>{{template "scope" $t.Tools}}{{if not $d.ResolveErr}}<a href="/tokens/{{$t.Name}}/tools">{{len $d.Resolved}} now</a>{{end}}</dd>
+  {{- with $d.TunnelPorts}}<dt>Tunnel ports</dt><dd>{{.}}</dd>{{end}}
   {{- with $t.CIDRs}}<dt>Addresses</dt><dd>{{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</dd>{{end}}
 </dl>
 <p class="actions"><a class="button quiet" href="/tokens/{{$t.Name}}/settings">Change</a></p>
@@ -156,6 +157,7 @@ airlock use {{$t.Name}}   # in the project folder</pre>
 
 {{define "token-limits"}}
 {{- template "field" (field "cidrs" "Addresses (optional)" (value .CIDRs) (rows 2) (hint "One address or CIDR per line, such as 10.0.0.5 or 10.0.0.0/24. The token is refused from anywhere else."))}}
+{{- template "field" (field "tunnel_ports" "Tunnel ports (optional)" (value .TunnelPorts) (inputmode "numeric") (help "Ports the token may open tunnels to with `airlock tunnel open --token-name`, only on its connections that list the port too.") (hint "Ports, separated by spaces. Empty: no tunnels."))}}
 {{- template "field" (field "rate" "Calls per minute (optional)" (type "number") (value .Rate) (inputmode "numeric") (hint "Empty uses the gateway's default."))}}
 {{- template "field" (selectbox "expires" "Expires" .Lifetimes)}}
 {{end}}

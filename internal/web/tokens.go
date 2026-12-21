@@ -93,6 +93,7 @@ type tokenForm struct {
 	Conns, Tools pick
 	Reach        reach
 	CIDRs, Rate  string
+	TunnelPorts  string
 	Lifetimes    []option
 	Problems     []string
 	Used         *store.TokenUse
@@ -223,7 +224,8 @@ func (s *Server) tokenPage(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, r, err)
 		return
 	}
-	f := tokenForm{Token: t, CIDRs: strings.Join(t.CIDRs, "\n")}
+	f := tokenForm{Token: t, CIDRs: strings.Join(t.CIDRs, "\n"),
+		TunnelPorts: formatPorts(t.TunnelPorts)}
 	if t.RatePerMinute > 0 {
 		f.Rate = strconv.Itoa(t.RatePerMinute)
 	}
@@ -235,10 +237,15 @@ func (s *Server) tokenPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tokenFromForm(r *http.Request) (t store.Token, f tokenForm, expires string, problems []string) {
 	_ = r.ParseForm()
 	f = tokenForm{CIDRs: r.PostFormValue("cidrs"),
-		Rate: strings.TrimSpace(r.PostFormValue("rate"))}
+		Rate:        strings.TrimSpace(r.PostFormValue("rate")),
+		TunnelPorts: r.PostFormValue("tunnel_ports")}
 	t = scopeFromForm(r.PostForm)
 	t.Name, t.Kind = strings.TrimSpace(r.PostFormValue("name")), store.TokenAgent
 	t.CIDRs = strings.Fields(f.CIDRs)
+	var err error
+	if t.TunnelPorts, err = parsePorts(f.TunnelPorts); err != nil {
+		problems = append(problems, "The "+err.Error()+".")
+	}
 	if f.Rate != "" {
 		n, err := strconv.Atoi(f.Rate)
 		if err != nil || n < 0 {

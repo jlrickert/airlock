@@ -36,6 +36,7 @@ var ownerOnly = []string{
 	"script", "builtin", "tag", "connection", "secret", "credential", "vault", "audit",
 	"settings",
 	"token create", "token list", "token show", "token update", "token revoke",
+	"tunnel list", "tunnel end", "tunnel revoke",
 }
 
 const ownerOnlyKey = "airlock/owner-only"

@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jlrickert/cli-toolkit/toolkit"
@@ -41,6 +43,26 @@ func (a *App) pinHostKey(ctx context.Context, name, host string, port int, want 
 		return "", &ExitErr{Code: ExitError, Err: errors.New("host key not confirmed; nothing changed")}
 	}
 	return hk.HostKey, nil
+}
+
+func parsePorts(list []string) ([]int, error) {
+	var out []int
+	for _, s := range list {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, usagef("port %q must be 1-65535", s)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func joinPorts(ports []int) string {
+	out := make([]string, len(ports))
+	for i, n := range ports {
+		out[i] = strconv.Itoa(n)
+	}
+	return strings.Join(out, ", ")
 }
 
 func connectionCmd(a *App) *cobra.Command {
@@ -137,7 +159,7 @@ here, after fixing the credential.`,
 
 	var host, user, cred, mode, fp, desc string
 	var port int
-	var tags, vars, roots, interps []string
+	var tags, vars, roots, tports, interps []string
 	create := &cobra.Command{
 		Use:   "create NAME",
 		Short: "Add a server (its host key is fetched and pinned)",
@@ -177,6 +199,9 @@ here, after fixing the credential.`,
 			if cn.Interpreters, err = kv(interps, "--interpreter"); err != nil {
 				return err
 			}
+			if cn.TunnelPorts, err = parsePorts(tports); err != nil {
+				return err
+			}
 			if cn.HostKey, err = a.pinHostKey(cmd.Context(), cn.Name, cn.Host, cn.Port, fp); err != nil {
 				return err
 			}
@@ -199,6 +224,7 @@ here, after fixing the credential.`,
 	f.StringArrayVar(&vars, "var", nil, "variable K=V passed as AIRLOCK_VAR_K (repeatable)")
 	f.StringArrayVar(&roots, "root", nil, "built-in file root NAME=/abs/path (repeatable)")
 	f.StringArrayVar(&interps, "interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
+	f.StringArrayVar(&tports, "tunnel-port", nil, "loopback port humans may tunnel to (repeatable)")
 	f.StringVar(&fp, "host-key-fingerprint", "", "expected SHA256:… host key fingerprint (skips the prompt)")
 	c.AddCommand(create)
 
@@ -445,7 +471,7 @@ you confirm it on a terminal.`,
 func connectionUpdateCmd(a *App) *cobra.Command {
 	var host, user, cred, mode, desc string
 	var port int
-	var addTag, rmTag, setV, unsetV, setR, unsetR, setI, unsetI []string
+	var addTag, rmTag, setV, unsetV, setR, unsetR, setI, unsetI, addTP, rmTP []string
 	cmd := &cobra.Command{
 		Use:   "update NAME",
 		Short: "Change a connection",
@@ -491,6 +517,18 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 			if cn.Interpreters, err = editMap(cn.Interpreters, setI, unsetI, "interpreter"); err != nil {
 				return err
 			}
+			add, err := parsePorts(addTP)
+			if err != nil {
+				return err
+			}
+			rm, err := parsePorts(rmTP)
+			if err != nil {
+				return err
+			}
+			if cn.TunnelPorts, err = editList(cn.TunnelPorts, add, rm, "tunnel port"); err != nil {
+				return err
+			}
+			slices.Sort(cn.TunnelPorts)
 			if cn.Host != oldHost || cn.Port != oldPort {
 				if cn.HostKey, err = a.pinHostKey(cmd.Context(), cn.Name, cn.Host, cn.Port, ""); err != nil {
 					return err
@@ -517,6 +555,8 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 	f.StringArrayVar(&unsetR, "unset-root", nil, "root to remove (repeatable)")
 	f.StringArrayVar(&setI, "set-interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
 	f.StringArrayVar(&unsetI, "unset-interpreter", nil, "interpreter override to remove (repeatable)")
+	f.StringArrayVar(&addTP, "add-tunnel-port", nil, "tunnel port to allow (repeatable)")
+	f.StringArrayVar(&rmTP, "remove-tunnel-port", nil, "tunnel port to remove (repeatable)")
 	return cmd
 }
 
@@ -582,6 +622,7 @@ func (a *App) showConnection(c store.Connection, b *store.Breaker) {
 	p("secrets", orDash(strings.Join(names, " ")))
 	p("roots", orDash(joinKV(c.Roots)))
 	p("interpreters", orDash(joinKV(c.Interpreters)))
+	p("tunnel ports", orDash(joinPorts(c.TunnelPorts)))
 	p("host key", orDash(c.HostKey))
 	if b != nil {
 		p("blocked", blockedText(*b))

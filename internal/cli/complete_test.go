@@ -1,9 +1,17 @@
 package cli
 
 import (
+	"context"
+	"net"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jlrickert/airlock/internal/access"
+	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/tunnel"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // complete runs the shell's hidden __complete command and returns the
@@ -64,6 +72,33 @@ func TestCompleteSavedTokens(t *testing.T) {
 	h.ok("token save acme --token-stdin --server https://airlock.example.com", "alk_agent_secret\n")
 	h.wantComplete([]string{"acme"}, "token", "forget", "")
 	h.wantComplete([]string{"acme"}, "mcp", "headers", "--token-name", "a")
+}
+
+func TestCompleteTunnels(t *testing.T) {
+	h := newHarness(t)
+	svc, port := tunnelServer(t, h, nil)
+	conn, err := h.st.GetConnection("web-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tun, err := svc.Open(context.Background(), access.Principal{Actor: audit.Actor{Name: "laptop"}}, conn, tunnel.Request{Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, server := net.Pipe()
+	defer client.Close()
+	go tun.Serve(server)
+	owner, _ := h.st.GetToken("owner")
+	_, g, err := svc.Grants.Issue(owner, wire.Grant{Connection: "web-1", Port: port, Expires: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// cobra also offers the required --port flag here
+	if got, _ := h.complete("tunnel", "open", ""); !slices.Contains(got, "web-1") {
+		t.Fatalf("tunnel open: %q", got)
+	}
+	h.wantComplete([]string{tun.ID()}, "tunnel", "end", "")
+	h.wantComplete([]string{g.ID}, "tunnel", "revoke", "")
 }
 
 // Completion must stay quiet when the CLI can't reach a server.

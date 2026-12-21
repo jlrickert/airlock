@@ -39,7 +39,8 @@ type Filter struct {
 	Connection string // the record's target
 	Actor      string
 	Tool       string
-	// Type is an event type, or the word its types start with.
+	// Type is an event type, or the word its types start with: "tunnel"
+	// selects tunnel_open and tunnel_close.
 	Type string
 }
 

@@ -7,9 +7,12 @@ import (
 )
 
 // Event types: what a record is about. More are declared beside what
-// emits them; these are the ones other packages read.
+// emits them; these are the ones other packages read (the metrics, the
+// lists that link to a tunnel).
 const (
-	ToolCall = "tool_call"
+	ToolCall    = "tool_call"
+	TunnelOpen  = "tunnel_open"
+	TunnelClose = "tunnel_close"
 	// AuthFailed is an unknown credential presented at an endpoint.
 	AuthFailed = "auth_failed"
 )
@@ -17,7 +20,7 @@ const (
 // The ways into airlockd.
 const (
 	ViaMCP   = "mcp"   // an agent on /mcp
-	ViaAPI   = "api"   // the owner API
+	ViaAPI   = "api"   // the owner API, and the tunnels opened beside it
 	ViaWeb   = "web"   // the web GUI
 	ViaAdmin = "admin" // the admin socket on the gateway's own machine
 )

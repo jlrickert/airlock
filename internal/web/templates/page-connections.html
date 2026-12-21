@@ -32,6 +32,6 @@
   <td data-label="Account"><code>{{.User}}@{{.Host}}{{if ne .Port 22}}:{{.Port}}{{end}}</code></td>
   <td data-label="Runner">{{.RunnerMode}}</td>
   <td data-label="Tags">{{template "chiplinks" .Chips}}</td>
-  <td data-label="State">{{if .Blocked}}<span class="state err">blocked</span>{{else}}<span class="state ok">ready</span>{{end}}</td>
+  <td data-label="State">{{if .Blocked}}<span class="state err">blocked</span>{{else}}<span class="state ok">ready</span>{{end}}{{if .HasTunnels}} <small>tunnels</small>{{end}}</td>
 </tr>
 {{- end}}

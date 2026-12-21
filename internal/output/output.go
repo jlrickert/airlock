@@ -20,7 +20,8 @@ type redaction struct {
 // they are a safety net, not a guarantee.
 var redactions = []redaction{
 	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`), "[redacted private key]"},
-	// Every airlock secret: tokens of each kind (store.TokenPrefixes).
+	// Every airlock secret: tokens of each kind (store.TokenPrefixes) and
+	// single-use grants.
 	{regexp.MustCompile(`\bal[a-z]_[A-Za-z0-9_-]{43}\b`), "[redacted airlock token]"},
 	{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), "[redacted aws key id]"},
 	{regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,255}\b`), "[redacted github token]"},

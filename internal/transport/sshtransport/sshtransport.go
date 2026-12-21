@@ -147,6 +147,11 @@ func stamp(conn store.Connection, cred store.Credential) string {
 	return strings.Join(parts, "\x00")
 }
 
+// tunnelPool is appended to a connection's name for the pool key of its
+// tunnel client, kept apart from the client that runs tools so a large
+// transfer never slows tool calls.
+const tunnelPool = "\x00tunnel"
+
 // acquire returns a logged-in client for the connection, dialing if needed.
 // Call release when done.
 func (t *Transport) acquire(ctx context.Context, conn store.Connection) (*client, error) {
@@ -502,6 +507,49 @@ func (t *Transport) Uninstall(ctx context.Context, conn store.Connection) error 
 	r, err := run(ctx, cl.c, cmdUninstall, nil, 4096)
 	if err != nil || r.exit != 0 {
 		return fmt.Errorf("%w: uninstall: %w", transport.ErrRunner, errOrExit(err, r))
+	}
+	return nil
+}
+
+// Dial implements transport.Dialer. Tunnels share one client per
+// connection, separate from tool runs; each tunnel is its own SSH channel.
+// The client stays in the pool while any tunnel is open.
+func (t *Transport) Dial(ctx context.Context, conn store.Connection, to transport.Dest) (net.Conn, error) {
+	network, addr, what := "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(to.Port)), to.String()
+	cl, err := t.acquireKey(ctx, conn, conn.Name+tunnelPool)
+	if err != nil {
+		return nil, err
+	}
+	c, err := cl.c.DialContext(ctx, network, addr)
+	if err != nil {
+		t.release(cl)
+		var oe *ssh.OpenChannelError
+		if errors.As(err, &oe) {
+			return nil, fmt.Errorf("%w: %s %s: %w", transport.ErrTunnel, conn.Name, what, err)
+		}
+		return nil, fmt.Errorf("%w: %w", transport.ErrUnreachable, err)
+	}
+	return &tunnelConn{Conn: c, done: func() { t.release(cl) }}, nil
+}
+
+// tunnelConn releases its pooled clients once closed.
+type tunnelConn struct {
+	net.Conn
+	once sync.Once
+	done func()
+}
+
+func (c *tunnelConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.done)
+	return err
+}
+
+// CloseWrite sends EOF on the channel; the server's sshd then half-closes
+// its socket to the service.
+func (c *tunnelConn) CloseWrite() error {
+	if cw, ok := c.Conn.(wire.CloseWriter); ok {
+		return cw.CloseWrite()
 	}
 	return nil
 }
