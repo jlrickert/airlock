@@ -13,7 +13,7 @@ import (
 // Kinds of principal.
 const (
 	KindAgent = "agent" // an agent token
-	KindOwner = "owner" // the owner: the API
+	KindOwner = "owner" // the owner: the API or the GUI
 )
 
 // Why a credential is refused. A Refusal wraps one of them.

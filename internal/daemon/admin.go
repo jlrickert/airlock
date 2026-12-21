@@ -102,6 +102,14 @@ func (a admin) rekey(newSecret string) (RekeyResponse, error) {
 	return RekeyResponse{KDF: kdf}, err
 }
 
+// PasswordRequest sets the owner's web password.
+type PasswordRequest struct {
+	Password string `json:"password"`
+}
+
+// setPassword sets the owner's password. Existing web sessions end.
+func (a admin) setPassword(pw string) error { return a.own.SetPassword(adminActor, pw) }
+
 func adminHandler(a admin) http.Handler {
 	mux := http.NewServeMux()
 	reply := func(w http.ResponseWriter, v any, err error) {
@@ -126,6 +134,14 @@ func adminHandler(a admin) http.Handler {
 		}
 		res, err := a.ownerToken(req)
 		reply(w, res, err)
+	})
+	mux.HandleFunc("POST /owner/password", func(w http.ResponseWriter, r *http.Request) {
+		var req PasswordRequest
+		if err := decode(r, &req); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, struct{}{}, a.setPassword(req.Password))
 	})
 	mux.HandleFunc("POST /vault/rekey", func(w http.ResponseWriter, r *http.Request) {
 		var req SecretRequest

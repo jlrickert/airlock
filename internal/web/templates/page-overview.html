@@ -1,0 +1,29 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Overview")}}
+{{- template "section" (section "vault" "Vault" "overview-vault" $d.Vault)}}
+{{- template "section" (section "blocked" "Blocked connections" "overview-blocked" $d.Breakers (count (len $d.Breakers)))}}
+{{end}}
+
+{{define "overview-vault"}}
+<dl class="facts">
+  <dt>State</dt>
+  <dd>{{if not .Initialized}}<span class="state err">not initialized</span>{{else if .Sealed}}<span class="state warn">sealed</span>{{else}}<span class="state ok">unlocked</span>{{end}}</dd>
+  {{- with .KDF}}
+  <dt>Key derivation</dt><dd><code>{{.}}</code></dd>
+  {{- end}}
+</dl>
+{{end}}
+
+{{define "overview-blocked"}}
+{{- template "table" (table "breaker-row" . (cols "Connection" "Reason" "Since" "Until") (empty "No connection is blocked."))}}
+{{end}}
+
+{{define "breaker-row"}}
+<tr>
+  <th scope="row" data-label="Connection"><code>{{.Connection}}</code></th>
+  <td data-label="Reason">{{.Reason}}</td>
+  <td data-label="Since">{{when .Tripped}}</td>
+  <td data-label="Until">{{with when .Until}}{{.}}{{else}}cleared by hand{{end}}</td>
+</tr>
+{{- end}}

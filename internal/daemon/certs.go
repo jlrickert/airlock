@@ -68,5 +68,10 @@ func (c *Config) checkCerts() ([]string, error) {
 			return nil, err
 		}
 	}
+	if c.Web != nil && c.Web.TLS != nil {
+		if err := add("web.tls", c.Web.TLS); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }

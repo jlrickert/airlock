@@ -5,15 +5,17 @@ import (
 	"errors"
 
 	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/vault"
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
-// Vault records.
+// Vault and owner records.
 const (
 	VaultUnlock = "vault_unlock"
 	VaultRekey  = "vault_rekey"
+	PasswordSet = "password_set"
 )
 
 // VaultStatus reports whether the vault exists and is unlocked.
@@ -153,4 +155,26 @@ func (s *Service) Rekey(who audit.Actor, newSecret []byte) (string, error) {
 	}
 	s.record(VaultRekey, who, "", "", nil, "kdf", h.KDF)
 	return h.KDF, nil
+}
+
+// SetPassword sets the owner's web password from the admin socket.
+func (s *Service) SetPassword(who audit.Actor, pw string) error {
+	if err := passwd.Check(pw); err != nil {
+		return badRequest("%v", err)
+	}
+	h, err := passwd.Hash(pw, passwd.Default)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Store.UpdateOwner(func(o *store.Owner) error {
+		o.PasswordHash = h
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := s.Store.DeleteWebSessions(""); err != nil {
+		return err
+	}
+	s.record(PasswordSet, who, "", "", nil, "web_sessions", "ended")
+	return nil
 }

@@ -1,0 +1,17 @@
+{{define "content"}}
+<main class="solo" id="main" tabindex="-1">
+  {{- template "pagehead" (pagehead . "Sign in")}}
+  {{- if .Data.NoPassword}}
+  <p>No owner password is set. On the gateway, run <code>airlockd owner set-password</code>, then load this page again.</p>
+  {{- else}}
+  <form method="post" action="/login" class="stack">
+    {{- /* A username the browser's password manager files the password
+         under, so a saved password is matched to this gateway's owner. */}}
+    <input type="text" name="username" value="owner" autocomplete="username" hidden>
+    {{- $autocomplete := "current-password"}}
+    {{- template "field" (field "password" "Password" (type "password") (autocomplete $autocomplete) required autofocus)}}
+    <button type="submit" class="button">Sign in</button>
+  </form>
+  {{- end}}
+</main>
+{{end}}

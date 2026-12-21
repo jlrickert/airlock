@@ -18,10 +18,12 @@ const (
 const (
 	ViaMCP   = "mcp"   // an agent on /mcp
 	ViaAPI   = "api"   // the owner API
+	ViaWeb   = "web"   // the web GUI
 	ViaAdmin = "admin" // the admin socket on the gateway's own machine
 )
 
-// Owner names the actor when the owner acts without a token: on the admin socket.
+// Owner names the actor when the owner acts without a token: signed in to
+// the web GUI, or on the admin socket.
 const Owner = "owner"
 
 // The keys every record shares. Each means one thing wherever it appears.

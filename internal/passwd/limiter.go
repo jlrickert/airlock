@@ -1,5 +1,6 @@
-// Package passwd limits
-// guessing.
+// Package passwd hashes and checks the owner's password (argon2id in PHC
+// format) and limits
+// guessing. The hashing follows toolrack's internal/auth.
 package passwd
 
 import (

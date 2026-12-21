@@ -1,0 +1,24 @@
+{{/* Blocks that show data. */}}
+
+{{/* table: a Table (table ROW ROWS (cols …) opts…). A data table that
+     folds into cards on a narrow screen; the define ROW draws one <tr> per
+     item of ROWS and labels each cell with data-label. Options: cols
+     (required), empty TEXT, ctx X (what
+     each row needs besides its item, such as the CSRF token: ROW then gets
+     a TableRow, .It and .Ctx). */}}
+{{define "table"}}
+{{- if .Rows}}
+<table class="data collapse">
+  <thead>
+    <tr>{{range .Cols}}<th scope="col"{{if .Num}} class="num"{{end}}>{{if .Title}}{{.Title}}{{else}}<span class="visually-hidden">Actions</span>{{end}}</th>{{end}}</tr>
+  </thead>
+  <tbody>
+    {{- range .Rows}}
+    {{if $.HasCtx}}{{part $.Row (row . $.Ctx)}}{{else}}{{part $.Row .}}{{end}}
+    {{- end}}
+  </tbody>
+</table>
+{{- else if .Empty}}
+{{- template "empty" .Empty}}
+{{- end}}
+{{- end}}

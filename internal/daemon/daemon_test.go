@@ -34,6 +34,11 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:8443"}, "unknown": 1}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:99999"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "tls": {"cert": "x"}}}`,
+		webCfg(`"listen": "0.0.0.0:8444", "base_url": "https://a.example.com"`),
+		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://a.example.com"`),
+		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com/gui"`),
+		webCfg(`"listen": "127.0.0.1:8444", "base_url": "a.example.com"`),
+		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://a.example.com", "allowed_cidrs": ["nope"]`),
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "25h"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"max_size": "64MiB"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"max_size": "32MiB", "max_memory": "16MiB"}}`,
@@ -47,6 +52,15 @@ func TestParseConfig(t *testing.T) {
 	}
 	if _, err := ParseConfig([]byte(`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "2h", "max_size": "48MiB", "max_memory": "1GiB"}}`)); err != nil {
 		t.Errorf("outputs: %v", err)
+	}
+	for _, good := range []string{
+		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://localhost:8444"`),
+		webCfg(`"listen": "0.0.0.0:8444", "base_url": "https://a.example.com:8444/", "tls": {"cert": "c", "key": "k"}, "allowed_cidrs": ["10.0.0.0/8"]`),
+		webCfg(`"listen": "0.0.0.0:8444", "base_url": "https://a.example.com", "allow_plain_http": true, "trusted_proxies": ["127.0.0.1/32"]`),
+	} {
+		if _, err := ParseConfig([]byte(good)); err != nil {
+			t.Errorf("%s: %v", good, err)
+		}
 	}
 }
 
@@ -74,7 +88,8 @@ func TestEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	cfgPath := filepath.Join(dir, "c.json")
-	cfg := fmt.Sprintf(`{"state_dir": %q, "api": {"listen": "127.0.0.1:0"}, "audit_log": %q}`, filepath.Join(dir, "s"), filepath.Join(dir, "audit.jsonl"))
+	cfg := fmt.Sprintf(`{"state_dir": %q, "api": {"listen": "127.0.0.1:0"}, "audit_log": %q,
+		"web": {"listen": "127.0.0.1:0", "base_url": "http://localhost:8444"}}`, filepath.Join(dir, "s"), filepath.Join(dir, "audit.jsonl"))
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +147,12 @@ func TestEndToEnd(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan string, 1)
+	webc := make(chan string, 1)
 	done := make(chan error, 1)
 	var logs bytes.Buffer
 	go func() {
 		done <- Serve(ctx, c, Options{Version: "test", Stderr: &lockedWriter{w: &logs},
-			Ready: func(a string) { addrc <- a }})
+			Ready: func(a string) { addrc <- a }, WebReady: func(a string) { webc <- a }})
 	}()
 	var addr string
 	select {
@@ -185,6 +201,7 @@ func TestEndToEnd(t *testing.T) {
 	if code, _ := get("/mcp", owner); code != 401 {
 		t.Fatalf("owner token on /mcp %d", code)
 	}
+	testWebOwner(t, &r, cfgPath, "http://"+<-webc)
 	testReopen(t, c)
 
 	// Rekey over the socket, then serve again with the new key.
@@ -239,6 +256,64 @@ func testReopen(t *testing.T, c *Config) {
 	}
 }
 
+// testWebOwner sets the owner password over the admin socket, signs in to
+// the GUI with it, and checks that the session ends with a new password.
+func testWebOwner(t *testing.T, r *run, cfgPath, base string) {
+	t.Helper()
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	type reply struct {
+		StatusCode int
+		Header     http.Header
+		cookies    []*http.Cookie
+	}
+	send := func(method, path, form string, cookie *http.Cookie) reply {
+		req, _ := http.NewRequest(method, base+path, strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "http://localhost:8444")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return reply{resp.StatusCode, resp.Header, resp.Cookies()}
+	}
+	login := func(pw string) *http.Cookie {
+		resp := send("POST", "/login", "password="+pw, nil)
+		if resp.StatusCode != http.StatusSeeOther || len(resp.cookies) == 0 {
+			t.Fatalf("web sign-in: %d", resp.StatusCode)
+		}
+		return resp.cookies[0]
+	}
+	signedIn := func(c *http.Cookie) bool { return send("GET", "/", "", c).StatusCode == 200 }
+
+	if resp := send("GET", "/login", "", nil); resp.StatusCode != 200 || resp.Header.Get("Content-Security-Policy") == "" {
+		t.Fatalf("web login page: %d", resp.StatusCode)
+	}
+	if err := r.cmd(t, cfgPath, "short\n", "owner", "set-password", "--password-stdin"); err == nil {
+		t.Fatal("short password accepted")
+	}
+	if err := r.cmd(t, cfgPath, "first owner password\n", "owner", "set-password", "--password-stdin"); err != nil {
+		t.Fatalf("set-password: %v %s", err, r.err.String())
+	}
+	c := login("first+owner+password")
+	if !signedIn(c) {
+		t.Fatal("web session not accepted")
+	}
+	if err := r.cmd(t, cfgPath, "second owner password\n", "owner", "set-password", "--password-stdin"); err != nil {
+		t.Fatalf("set-password again: %v %s", err, r.err.String())
+	}
+	if signedIn(c) {
+		t.Fatal("a new password left the session open")
+	}
+	if resp := send("POST", "/login", "password=first+owner+password", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password: %d", resp.StatusCode)
+	}
+	login("second+owner+password")
+}
+
 type lockedWriter struct {
 	mu sync.Mutex
 	w  *bytes.Buffer
@@ -248,4 +323,8 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+func webCfg(fields string) string {
+	return `{"state_dir": "/s", "api": {"listen": "127.0.0.1:8443"}, "web": {` + fields + `}}`
 }

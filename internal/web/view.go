@@ -1,0 +1,164 @@
+package web
+
+import (
+	"bytes"
+	"embed"
+	"errors"
+	"html"
+	"html/template"
+	"io/fs"
+	"maps"
+	"net/http"
+	"strings"
+	"time"
+)
+
+//go:embed templates
+var templateFS embed.FS
+
+// maxFormBytes bounds a posted form.
+const maxFormBytes = 1 << 20
+
+// timeLayout is how a page prints a moment.
+const timeLayout = "2006-01-02 15:04:05 UTC"
+
+// navItem is one link in the rail.
+type navItem struct {
+	Title, URL string
+	// Count is shown next to the title when not zero.
+	Count int
+	// Current marks the entry of the page shown.
+	Current bool
+}
+
+// view is what every page has, whatever it shows.
+type view struct {
+	Title   string
+	Version string
+	// SignedIn adds the rail and the sign-out button. CSRF is the session's
+	// token.
+	SignedIn bool
+	CSRF     string
+	Nav      []navItem
+	// Warning and Error are messages for the top of the page.
+	Warning, Error string
+	// Data is the page's own content.
+	Data any
+}
+
+// nav is the rail. Later pages add their entries here.
+var nav = []navItem{
+	{Title: "Overview", URL: "/"},
+}
+
+// newView starts the view of a page at path for the request's session.
+func (s *Server) newView(r *http.Request, title, path string) view {
+	v := view{Title: title, Version: s.cfg.Version}
+	if ws, ok := sessionFrom(r.Context()); ok {
+		v.SignedIn, v.CSRF = true, ws.CSRF
+		v.Nav = make([]navItem, 0, len(nav)+1)
+		for _, n := range nav {
+			n.Current = n.URL == path
+			v.Nav = append(v.Nav, n)
+		}
+	}
+	return v
+}
+
+var funcs = template.FuncMap{
+	"join":     strings.Join,
+	"codeText": codeText,
+	"when": func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(timeLayout)
+	},
+}
+
+// parsePages parses each page with the layout and the blocks it shares.
+// Each page's set has its own part func, which renders a define of that
+// set into a block's body.
+func parsePages() (map[string]*template.Template, error) {
+	all := template.FuncMap{"part": func(string, any) (template.HTML, error) {
+		return "", errors.New("part: not bound to a page")
+	}}
+	maps.Copy(all, funcs)
+	maps.Copy(all, uiFuncs)
+	base, err := template.New("").Funcs(all).ParseFS(templateFS, "templates/layout.html", "templates/blocks/*.html")
+	if err != nil {
+		return nil, err
+	}
+	names, err := fs.Glob(templateFS, "templates/page-*.html")
+	if err != nil {
+		return nil, err
+	}
+	pages := map[string]*template.Template{}
+	for _, n := range names {
+		t, err := template.Must(base.Clone()).ParseFS(templateFS, n)
+		if err != nil {
+			return nil, err
+		}
+		t.Funcs(template.FuncMap{"part": partFunc(t)})
+		name := n[len("templates/page-") : len(n)-len(".html")]
+		pages[name] = t
+	}
+	return pages, nil
+}
+
+// render writes a whole page. It executes into a buffer first, so a failure
+// is a clean 500 and never half a page.
+func (s *Server) render(w http.ResponseWriter, page string, v view, code int) {
+	t, ok := s.pages[page]
+	if !ok {
+		s.cfg.Log.Error("web: no such page", "page", page)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, "layout", v); err != nil {
+		s.cfg.Log.Error("web: render failed", "page", page, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Pages show live state and may show secrets.
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+// fail answers with an error page after logging err.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	s.cfg.Log.Error("web: request failed", "path", r.URL.Path, "err", err)
+	v := s.newView(r, "Something went wrong", "")
+	v.Error = "Something went wrong. The gateway's log has the details."
+	s.render(w, "error", v, http.StatusInternalServerError)
+}
+
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	v := s.newView(r, "Not found", "")
+	v.Error = "There is no page at this address."
+	s.render(w, "error", v, http.StatusNotFound)
+}
+
+// codeText is plain text as markup: everything is escaped, and each
+// `quoted` part becomes code. An explanation can then name a command
+// without the template that holds it writing markup.
+func codeText(s string) template.HTML {
+	var b strings.Builder
+	for i, part := range strings.Split(s, "`") {
+		if i%2 == 1 && i < strings.Count(s, "`") {
+			b.WriteString("<code>")
+			b.WriteString(html.EscapeString(part))
+			b.WriteString("</code>")
+			continue
+		}
+		if i%2 == 1 {
+			// An unpaired backquote stays a backquote.
+			b.WriteString("`")
+		}
+		b.WriteString(html.EscapeString(part))
+	}
+	return template.HTML(b.String()) // #nosec G203 -- every part is escaped above
+}
