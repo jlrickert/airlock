@@ -10,3 +10,4 @@ graphify-out/
 *.iml
 go.work
 go.work.sum
+/.itest/
