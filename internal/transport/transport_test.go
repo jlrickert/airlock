@@ -13,6 +13,7 @@ func TestScriptRequest(t *testing.T) {
 	conn := store.Connection{
 		Name:         "web-1",
 		Interpreters: map[string]string{"shell": "/usr/local/bin/sh"},
+		Vars:         map[string]string{"SITE": "example"},
 	}
 	params := map[string]json.RawMessage{"v": json.RawMessage(`"a"`)}
 	def := spec.Definition{Name: "echo", Type: "shell"}
@@ -21,7 +22,7 @@ func TestScriptRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if req.Op != protocol.OpRun || req.Interpreter[0] != "/usr/local/bin/sh" || string(req.Script) != "echo hi\n" ||
-		string(req.Params["v"]) != `"a"` {
+		req.Vars["SITE"] != "example" || string(req.Params["v"]) != `"a"` {
 		t.Fatalf("request = %+v", req)
 	}
 	// The script's definition goes as saved, without defaults filled in.

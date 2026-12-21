@@ -137,7 +137,7 @@ here, after fixing the credential.`,
 
 	var host, user, cred, mode, fp, desc string
 	var port int
-	var tags, interps []string
+	var tags, vars, interps []string
 	create := &cobra.Command{
 		Use:   "create NAME",
 		Short: "Add a server (its host key is fetched and pinned)",
@@ -148,6 +148,9 @@ here, after fixing the credential.`,
 			}
 			cn := store.Connection{Name: args[0], Description: desc, Tags: tags, Host: host, Port: port, User: user, Credential: cred, RunnerMode: mode}
 			var err error
+			if cn.Vars, err = kv(vars, "--var"); err != nil {
+				return err
+			}
 			if cn.Interpreters, err = kv(interps, "--interpreter"); err != nil {
 				return err
 			}
@@ -170,6 +173,7 @@ here, after fixing the credential.`,
 	f.StringVar(&mode, "runner-mode", "", "kept, ephemeral or none (none installs nothing)")
 	f.StringVar(&desc, "description", "", "description")
 	f.StringArrayVar(&tags, "tag", nil, "tag, such as web or prod (repeatable)")
+	f.StringArrayVar(&vars, "var", nil, "variable K=V passed as AIRLOCK_VAR_K (repeatable)")
 	f.StringArrayVar(&interps, "interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
 	f.StringVar(&fp, "host-key-fingerprint", "", "expected SHA256:… host key fingerprint (skips the prompt)")
 	c.AddCommand(create)
@@ -417,7 +421,7 @@ you confirm it on a terminal.`,
 func connectionUpdateCmd(a *App) *cobra.Command {
 	var host, user, cred, mode, desc string
 	var port int
-	var addTag, rmTag, setI, unsetI []string
+	var addTag, rmTag, setV, unsetV, setI, unsetI []string
 	cmd := &cobra.Command{
 		Use:   "update NAME",
 		Short: "Change a connection",
@@ -454,6 +458,9 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 			if cn.Tags, err = editList(cn.Tags, addTag, rmTag, "tag"); err != nil {
 				return err
 			}
+			if cn.Vars, err = editMap(cn.Vars, setV, unsetV, "var"); err != nil {
+				return err
+			}
 			if cn.Interpreters, err = editMap(cn.Interpreters, setI, unsetI, "interpreter"); err != nil {
 				return err
 			}
@@ -477,6 +484,8 @@ func connectionUpdateCmd(a *App) *cobra.Command {
 	f.StringVar(&desc, "description", "", "new description")
 	f.StringArrayVar(&addTag, "add-tag", nil, "tag to add (repeatable)")
 	f.StringArrayVar(&rmTag, "remove-tag", nil, "tag to remove (repeatable)")
+	f.StringArrayVar(&setV, "set-var", nil, "variable K=V (repeatable)")
+	f.StringArrayVar(&unsetV, "unset-var", nil, "variable to remove (repeatable)")
 	f.StringArrayVar(&setI, "set-interpreter", nil, "interpreter override TYPE=/abs/path (repeatable)")
 	f.StringArrayVar(&unsetI, "unset-interpreter", nil, "interpreter override to remove (repeatable)")
 	return cmd
@@ -491,6 +500,7 @@ func editableConnection(c store.Connection) map[string]any {
 	delete(m, "arch")
 	delete(m, "created")
 	delete(m, "updated")
+	delete(m, "secrets")
 	return m
 }
 
@@ -535,6 +545,12 @@ func (a *App) showConnection(c store.Connection, b *store.Breaker) {
 	p("tags", orDash(strings.Join(c.Tags, " ")))
 	p("runner mode", c.RunnerMode)
 	p("arch", orDash(c.Arch))
+	p("vars", orDash(joinKV(c.Vars)))
+	var names []string
+	for _, s := range secretList(c) {
+		names = append(names, s.Name+" (set "+s.Set.Local().Format("2006-01-02")+")")
+	}
+	p("secrets", orDash(strings.Join(names, " ")))
 	p("interpreters", orDash(joinKV(c.Interpreters)))
 	p("host key", orDash(c.HostKey))
 	if b != nil {

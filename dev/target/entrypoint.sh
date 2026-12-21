@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the fixed host key and the deploy user's authorized_keys
-# from /seed (the stack's .dev folder), writes sample logs, then runs sshd.
+# from /seed (the stack's .dev folder), writes sample logs, starts
+# PostgreSQL on the loopback only, then runs sshd.
 #
 # authorized_keys is owned and writable by deploy, as on a real server.
 # airlock must never change it; its sha256 is kept in /root for checks.
@@ -21,4 +22,15 @@ if [ ! -s /var/log/app/app.log ]; then
   done
   chmod 644 /var/log/app/*.log
 fi
+# PostgreSQL at 127.0.0.1:5432 only (Debian's default listen_addresses and
+# pg_hba): role and
+# database app, password airlock-dev-db. It starts in
+# the background so sshd is not kept waiting; stack.sh waits for both.
+(
+  pg_ctlcluster "$(ls /etc/postgresql)" main start
+  if [ "$(runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname = 'app'")" != 1 ]; then
+    runuser -u postgres -- psql -q -c "create role app login password 'airlock-dev-db'" -c "create database app owner app"
+  fi
+  touch /run/postgres-ready
+) &
 exec /usr/sbin/sshd -D -e

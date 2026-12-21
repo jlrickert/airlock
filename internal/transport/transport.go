@@ -69,7 +69,8 @@ type Admin interface {
 }
 
 // ScriptRequest is the request that runs a script on a connection: the
-// interpreter is the connection's choice for the script's type. The caller adds what belongs to the
+// interpreter is the connection's choice for the script's type, and the
+// connection's variables go along. The caller adds what belongs to the
 // one call.
 func ScriptRequest(conn store.Connection, def spec.Definition, body []byte, params map[string]json.RawMessage) (protocol.Request, error) {
 	interp, err := spec.ResolveInterpreter(def.WithDefaults(), conn.Interpreters)
@@ -77,5 +78,5 @@ func ScriptRequest(conn store.Connection, def spec.Definition, body []byte, para
 		return protocol.Request{}, err
 	}
 	op := protocol.OpRun
-	return protocol.Request{Op: op, Tool: &def, Interpreter: interp, Script: body, Params: params}, nil
+	return protocol.Request{Op: op, Tool: &def, Interpreter: interp, Script: body, Params: params, Vars: conn.Vars}, nil
 }

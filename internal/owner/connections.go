@@ -13,7 +13,8 @@ import (
 	"github.com/jlrickert/airlock/internal/wire"
 )
 
-// Connection records: Target is the connection.
+// Connection records: Target is the connection; secret records have the
+// secret as Subject.
 const (
 	ConnectionCreate = "connection_create"
 	ConnectionUpdate = "connection_update"
@@ -23,6 +24,8 @@ const (
 	HostKeyPin       = "host_key_pin"
 	RunnerUninstall  = "runner_uninstall"
 	BreakerReset     = "breaker_reset"
+	SecretSet        = "secret_set"
+	SecretDelete     = "secret_delete"
 )
 
 // How long remote work may take: a test or an uninstall, reading a host
@@ -215,4 +218,28 @@ func (s *Service) ResetBreaker(who audit.Actor, name string) (cleared bool, err 
 	}
 	s.record(BreakerReset, who, name, "", nil)
 	return true, nil
+}
+
+// SetSecret seals a connection secret in the vault.
+func (s *Service) SetSecret(who audit.Actor, conn, name string, value []byte) (store.Connection, error) {
+	k, err := s.Vault.Keyring()
+	if err != nil {
+		return store.Connection{}, err
+	}
+	c, err := s.Store.SetConnectionSecret(conn, name, value, k)
+	if err != nil {
+		return c, err
+	}
+	s.record(SecretSet, who, conn, name, nil)
+	return c, nil
+}
+
+// DeleteSecret removes a connection secret.
+func (s *Service) DeleteSecret(who audit.Actor, conn, name string) (store.Connection, error) {
+	c, err := s.Store.DeleteConnectionSecret(conn, name)
+	if err != nil {
+		return c, err
+	}
+	s.record(SecretDelete, who, conn, name, nil)
+	return c, nil
 }

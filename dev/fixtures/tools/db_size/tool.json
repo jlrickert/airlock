@@ -1,0 +1,10 @@
+{
+  "name": "db_size",
+  "type": "shell",
+  "tags": ["db"],
+  "description": "Size of each app database. Read-only: one SELECT.",
+  "params": {"type": "object", "additionalProperties": false, "properties": {}},
+  "output": {"format": "table", "description": "One line per database: name|size."},
+  "writes": false,
+  "timeout": "10s"
+}

@@ -24,6 +24,12 @@ type ImportSummary struct {
 	Results []store.ImportResult `json:"results"`
 }
 
+// SecretSet sets a connection secret. The value is never returned: no
+// endpoint reads it back.
+type SecretSet struct {
+	Value string `json:"value"`
+}
+
 // HostKeyRequest names a server whose host key to read.
 type HostKeyRequest struct {
 	Host string `json:"host"`

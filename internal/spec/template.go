@@ -127,10 +127,10 @@ func Expand(args []string, vals Values) ([]string, error) {
 var BaseEnv = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8"}
 
 // BuildEnv returns the script's whole environment, sorted: the base
-// variables and HOME, the tool's constant env,
-// scalar parameters as AIRLOCK_PARAM_*, every parameter as
+// variables and HOME, the tool's constant env, target variables as
+// AIRLOCK_VAR_*, scalar parameters as AIRLOCK_PARAM_*, every parameter as
 // JSON in AIRLOCK_PARAMS, and AIRLOCK_DRY_RUN=1 on a dry run.
-func BuildEnv(home string, toolEnv, dryEnv map[string]string, vals Values, dryRun bool) ([]string, error) {
+func BuildEnv(home string, toolEnv, dryEnv, vars, secrets map[string]string, vals Values, dryRun bool) ([]string, error) {
 	m := map[string]string{}
 	for _, kv := range BaseEnv {
 		k, v, _ := strings.Cut(kv, "=")
@@ -141,6 +141,18 @@ func BuildEnv(home string, toolEnv, dryEnv map[string]string, vals Values, dryRu
 	if dryRun {
 		maps.Copy(m, dryEnv)
 		m["AIRLOCK_DRY_RUN"] = "1"
+	}
+	for k, v := range vars {
+		if !VarNameRe.MatchString(k) {
+			return nil, fmt.Errorf("invalid variable name %q", k)
+		}
+		m["AIRLOCK_VAR_"+k] = v
+	}
+	for k, v := range secrets {
+		if !VarNameRe.MatchString(k) {
+			return nil, fmt.Errorf("invalid secret name %q", k)
+		}
+		m["AIRLOCK_SECRET_"+k] = v
 	}
 	for k, v := range vals {
 		if v.Scalar() {

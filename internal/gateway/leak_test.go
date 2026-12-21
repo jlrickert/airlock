@@ -33,14 +33,15 @@ import (
 // is not policed, except that rewrites must apply.
 
 const (
-	canaryHost   = "canaryhost-7f3a.internal"
-	canaryHost2  = "10.77.31.99"
-	canaryUser   = "canaryuser9"
-	canaryUser2  = "canaryuser7"
-	canaryPort   = 47913
-	canaryCred   = "canarycred"
-	canaryInterp = "/opt/canaryinterp/bin/python3"
-	canaryToken  = "canarytoken"
+	canaryHost     = "canaryhost-7f3a.internal"
+	canaryHost2    = "10.77.31.99"
+	canaryUser     = "canaryuser9"
+	canaryUser2    = "canaryuser7"
+	canaryPort     = 47913
+	canaryCred     = "canarycred"
+	canaryInterp   = "/opt/canaryinterp/bin/python3"
+	canaryVarValue = "canaryvarvalue"
+	canaryToken    = "canarytoken"
 )
 
 // capture records every response an agent's HTTP client receives.
@@ -145,6 +146,7 @@ func setupLeak(t *testing.T) *leakEnv {
 		c.HostKey = hostKey.Public
 		c.Tags = []string{"prod", "web"}
 		c.Interpreters = map[string]string{"python": canaryInterp}
+		c.Vars = map[string]string{"APP": canaryVarValue}
 		c.RunnerMode = store.RunnerKept
 		must(t, func() error { _, err := st.CreateConnection(c); return err })
 	}
@@ -157,6 +159,11 @@ func setupLeak(t *testing.T) *leakEnv {
 		c.Credential, c.HostKey = canaryCred, hostKey.Public
 		must(t, func() error { _, err := st.CreateConnection(c); return err })
 	}
+	// A secret: neither its name nor its value reaches an agent.
+	must(t, func() error {
+		_, err := st.SetConnectionSecret("web-1", "CANARYSECRETNAME", []byte("canarysecretvalue"), k)
+		return err
+	})
 	tr := &fake.Transport{}
 	gw := New(Config{Store: st, Transport: tr})
 	t.Cleanup(gw.Close)
@@ -170,9 +177,10 @@ func setupLeak(t *testing.T) *leakEnv {
 		canary: []string{
 			canaryHost, canaryHost2, canaryUser, canaryUser2, fmt.Sprintf(":%d", canaryPort), fmt.Sprintf("port %d", canaryPort),
 			canaryCred, "canarykeycomment", "canaryhostkey", field(key.Public), key.Fingerprint,
-			field(hostKey.Public), hostKey.Fingerprint, "canaryinterp",
+			field(hostKey.Public), hostKey.Fingerprint, "canaryinterp", canaryVarValue,
 			canaryToken, "kept", "ephemeral", "airlock-runner", ".airlock",
 			"canarydenied", "canarydenytag", "canaryoutside", "canaryouttag",
+			"canarysecretname", "canarysecretvalue",
 		},
 		hostKey: hostKey.Public,
 	}
@@ -201,8 +209,8 @@ func (c *capture) check() {
 // failingErrors returns every kind of transport failure, each carrying all
 // the canaries in its message.
 func (le *leakEnv) failingErrors() []error {
-	detail := fmt.Sprintf("dial tcp %s:%d user %s@%s key %s cred %s interp %s host key %s ~/.airlock/airlock-runner",
-		canaryHost2, canaryPort, canaryUser, canaryHost, le.canary[9], canaryCred, canaryInterp, le.hostKey)
+	detail := fmt.Sprintf("dial tcp %s:%d user %s@%s key %s cred %s interp %s var %s host key %s ~/.airlock/airlock-runner",
+		canaryHost2, canaryPort, canaryUser, canaryHost, le.canary[9], canaryCred, canaryInterp, canaryVarValue, le.hostKey)
 	return []error{
 		fmt.Errorf("%w: %s", transport.ErrUnreachable, detail),
 		fmt.Errorf("%w: %s", transport.ErrAuth, detail),
@@ -326,8 +334,8 @@ func TestLeak(t *testing.T) {
 
 	// A runner can only know its own connection's details.
 	runnerMsg := func(c store.Connection) string {
-		return fmt.Sprintf("/home/%s/.airlock/airlock-runner; %s on %s:%d as %s",
-			c.User, c.Interpreters["python"], strings.ToUpper(c.Host), c.Port, c.User)
+		return fmt.Sprintf("/home/%s/.airlock/airlock-runner; %s on %s:%d as %s; var %s",
+			c.User, c.Interpreters["python"], strings.ToUpper(c.Host), c.Port, c.User, c.Vars["APP"])
 	}
 	for _, code := range []string{
 		protocol.CodeBadRequest, protocol.CodeUnknownTool, protocol.CodeInvalidDefinition, protocol.CodeInterpreter,
@@ -422,13 +430,16 @@ func TestResultFields(t *testing.T) {
 
 func TestScrub(t *testing.T) {
 	conn := store.Connection{Host: "Db.Example.com", User: "pg", Port: 2201,
-		Interpreters: map[string]string{"python": "/opt/py/bin/python3"}}
+		Interpreters: map[string]string{"python": "/opt/py/bin/python3"},
+		Vars:         map[string]string{"A": "x", "B": "s3cretvalue"}}
 	for in, want := range map[string]string{
 		"no such file or directory":               "no such file or directory",
 		"lines: must be at most 100":              "lines: must be at most 100",
+		"x: unknown value":                        "x: unknown value",
 		"db.example.com:2201 refused":             "[redacted][redacted] refused",
 		"/home/pg/.airlock/airlock-runner failed": "[redacted] failed",
 		"read logs/app.log (/etc/shadow)":         "read logs/app.log ([redacted])",
+		"token s3cretvalue":                       "token [redacted]",
 		"user pg here":                            "user [redacted] here",
 	} {
 		if got := scrub(in, conn); got != want {

@@ -458,13 +458,19 @@ func (t *Transport) call(ctx context.Context, conn store.Connection, req protoco
 }
 
 // Run implements transport.Runner.
+// The connection's secrets go to the script, and their values are
+// redacted from everything that comes back.
 func (t *Transport) Run(ctx context.Context, conn store.Connection, req protocol.Request) (resp protocol.Response, err error) {
+	req, red, err := t.withSecrets(conn, req)
+	if err != nil {
+		return protocol.Response{}, err
+	}
 	if conn.RunnerMode == store.RunnerNone {
 		resp, err = t.runShell(ctx, conn, req)
 	} else {
 		resp, _, _, _, err = t.call(ctx, conn, req)
 	}
-	return resp, err
+	return red.response(resp), red.err(err)
 }
 
 // Test implements transport.Admin.

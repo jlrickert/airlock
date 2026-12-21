@@ -88,7 +88,7 @@ func plan(req *Request, home string, interpreter func(path string) error) (*Plan
 		args = append(args, extra...)
 		dryEnv = def.DryRun.Env
 	}
-	env, err := spec.BuildEnv(home, def.Env, dryEnv, vals, req.DryRun)
+	env, err := spec.BuildEnv(home, def.Env, dryEnv, req.Vars, req.Secrets, vals, req.DryRun)
 	if err != nil {
 		return nil, bad(err.Error())
 	}

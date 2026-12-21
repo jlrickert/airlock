@@ -89,6 +89,8 @@ func (s *Server) Handler() http.Handler {
 	route("DELETE /connections/{name}", s.deleteConnection)
 	route("POST /connections/{name}/test", s.testConnection)
 	route("POST /connections/{name}/uninstall", s.uninstallConnection)
+	route("PUT /connections/{name}/secrets/{secret}", s.setSecret)
+	route("DELETE /connections/{name}/secrets/{secret}", s.deleteSecret)
 	route("POST /hostkeys", s.fetchHostKey)
 	route("POST /connections/import", s.importConnections)
 

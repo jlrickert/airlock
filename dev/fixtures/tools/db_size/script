@@ -1,0 +1,5 @@
+#!/bin/sh
+# The password is a connection secret (web-1 has it).
+set -eu
+PGPASSWORD="$AIRLOCK_SECRET_PGPASSWORD" exec /usr/bin/psql -h 127.0.0.1 -U app -At \
+  -c "select datname, pg_size_pretty(pg_database_size(datname)) from pg_database where datname like 'app%' order by 1" app

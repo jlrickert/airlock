@@ -298,7 +298,7 @@ func TestBuildEnv(t *testing.T) {
 		"on":    {Kind: KindBoolean, Bool: true},
 		"files": {Kind: KindArray, List: []string{"a"}},
 	}
-	env, err := BuildEnv("/home/u", map[string]string{"TOOL": "1"}, map[string]string{"DRY": "1"}, vals, true)
+	env, err := BuildEnv("/home/u", map[string]string{"TOOL": "1"}, map[string]string{"DRY": "1"}, map[string]string{"APP_ROOT": "/srv"}, map[string]string{"PGPASSWORD": "s3cret"}, vals, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,15 +306,21 @@ func TestBuildEnv(t *testing.T) {
 		"AIRLOCK_DRY_RUN=1",
 		`AIRLOCK_PARAMS={"files":["a"],"lines":5,"log":"app","on":true}`,
 		"AIRLOCK_PARAM_LINES=5", "AIRLOCK_PARAM_LOG=app", "AIRLOCK_PARAM_ON=true",
-		"DRY=1", "HOME=/home/u", "LANG=C.UTF-8",
+		"AIRLOCK_SECRET_PGPASSWORD=s3cret", "AIRLOCK_VAR_APP_ROOT=/srv", "DRY=1", "HOME=/home/u", "LANG=C.UTF-8",
 		"PATH=/usr/local/bin:/usr/bin:/bin", "TOOL=1",
 	}
 	if !reflect.DeepEqual(env, want) {
 		t.Fatalf("env:\n got %q\nwant %q", env, want)
 	}
-	env, _ = BuildEnv("/home/u", nil, map[string]string{"DRY": "1"}, Values{}, false)
+	env, _ = BuildEnv("/home/u", nil, map[string]string{"DRY": "1"}, nil, nil, Values{}, false)
 	if slices.Contains(env, "DRY=1") || slices.Contains(env, "AIRLOCK_DRY_RUN=1") {
 		t.Fatalf("dry-run env leaked into a normal run: %q", env)
+	}
+	if _, err := BuildEnv("/h", nil, nil, map[string]string{"BAD-NAME": "x"}, nil, Values{}, false); err == nil {
+		t.Fatal("bad var name accepted")
+	}
+	if _, err := BuildEnv("/h", nil, nil, nil, map[string]string{"BAD-NAME": "x"}, Values{}, false); err == nil {
+		t.Fatal("bad secret name accepted")
 	}
 }
 

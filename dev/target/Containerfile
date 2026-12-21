@@ -1,8 +1,10 @@
 # A test server for the dev stack: OpenSSH with a key user and a password
-# user.
+# user, and PostgreSQL on the loopback.
 FROM docker.io/library/debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-server python3 procps \
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server python3 procps postgresql \
     && rm -rf /var/lib/apt/lists/* \
+    && sed -i "s/^ssl = on/ssl = off/" /etc/postgresql/*/main/postgresql.conf \
+    && grep -q "^host *all *all *127.0.0.1/32 *scram-sha-256" /etc/postgresql/*/main/pg_hba.conf \
     && rm -f /etc/ssh/ssh_host_* \
     && useradd --create-home --uid 1000 --shell /bin/bash deploy \
     && useradd --create-home --uid 1001 --shell /bin/bash pwuser \

@@ -20,6 +20,9 @@ jq --arg w1 "$(fp web-1)" --arg w2 "$(fp web-2)" \
   "$fx/connections.json" > "$tmp/connections.json"
 airlock connection import --file "$tmp/connections.json" --replace
 
+echo "== secret PGPASSWORD on web-1 (scripts get AIRLOCK_SECRET_PGPASSWORD)"
+printf 'airlock-dev-db\n' | airlock secret set PGPASSWORD --connection web-1 --stdin
+
 echo "== agent token dev-agent (tag dev, all tools)"
 airlock token revoke dev-agent >/dev/null 2>&1 || true
 umask 077
@@ -29,6 +32,12 @@ airlock token create dev-agent --tag dev --all-tools > /dev-state/agent.token 2>
 chown "$(stat -c %u:%g /dev-state)" /dev-state/agent.token 2>/dev/null || true
 echo "secret written to .dev/agent.token"
 
+echo "== agent token dev-db (web-1 only, the tools tagged db)"
+airlock token revoke dev-db >/dev/null 2>&1 || true
+airlock token create dev-db --connection web-1 --tool-tag db > /dev-state/db-agent.token 2>/dev/null
+chown "$(stat -c %u:%g /dev-state)" /dev-state/db-agent.token 2>/dev/null || true
+echo "secret written to .dev/db-agent.token"
+
 cat <<MSG
 
 Seeded. Try, in mise run shell:admin:
@@ -37,8 +46,11 @@ Seeded. Try, in mise run shell:admin:
   airlock tool run tail_log --connection web-2 --param log=errors --param lines=5
 
 Every script is a tool on every connection; a token picks which it may call.
-dev-agent has all tools. Compare:
+dev-agent has all tools; dev-db only the ones tagged db (db_size), on
+web-1. Compare:
+  airlock token show dev-db                    # resolves to: its tools now
   airlock tag list                             # every tag, and what has it
+  airlock tool list --tag db
   airlock script update uptime --add-tag low-risk   # tags are versioned
   airlock token update dev-agent --add-deny-tag password   # deny always wins
 
