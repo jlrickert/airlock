@@ -213,6 +213,20 @@ func expect(t *testing.T, w *httptest.ResponseRecorder, code int, contains ...st
 	}
 }
 
+// expectBody is expect, returning the body.
+func expectBody(t *testing.T, w *httptest.ResponseRecorder, code int, contains ...string) string {
+	t.Helper()
+	expect(t, w, code, contains...)
+	return w.Body.String()
+}
+
+func seeOther(t *testing.T, w *httptest.ResponseRecorder, to string) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != to {
+		t.Fatalf("got %d to %q, want 303 to %q; body:\n%s", w.Code, w.Header().Get("Location"), to, w.Body)
+	}
+}
+
 func TestSignInAndOut(t *testing.T) {
 	h := setup(t, nil)
 

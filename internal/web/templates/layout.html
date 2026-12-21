@@ -1,9 +1,9 @@
 {{define "layout"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{.Theme}}" data-scheme="{{.Scheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="{{if eq .Scheme "light"}}light{{else if eq .Scheme "dark"}}dark{{else}}light dark{{end}}">
 <meta name="htmx-config" content='{"includeIndicatorCSS":false,"mode":"same-origin","transitions":false}'>
 {{- if .CSRF}}
 <meta name="csrf-token" content="{{.CSRF}}">

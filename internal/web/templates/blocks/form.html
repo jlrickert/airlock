@@ -3,15 +3,39 @@
 {{/* csrf: the session's CSRF token, as every form that posts sends it. */}}
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 
-{{/* field: a Field. An input (field NAME LABEL opts…), or one
+{{/* field: a Field. An input (field NAME LABEL opts…) or a set of radios (radios NAME LEGEND CHOICES opts…), or one
      a handler built with the form's values and errors.
      Options: id, type, value, hint (a rule needed while typing, under the
      field), help (what the field is, behind a "?"), autocomplete,
      inputmode, minlength, maxlength, pattern, placeholder,
      required, autofocus, prose (ordinary words, so spelling is checked). A hint's
-     `quoted` parts show as code. */}}
+     `quoted` parts show as code.
+     Radios have selected VALUE and id PREFIX
+     (of each radio's id). */}}
 {{define "field"}}
 {{- $id := .FieldID}}
+{{- if eq .Kind "radios"}}
+<fieldset class="choose"{{with .Described}} aria-describedby="{{.}}"{{end}}>
+  <legend>{{.Label}}</legend>
+  {{- range .Options}}
+  {{- $rid := $.RadioID .Value}}
+  <div>
+    <input type="radio" id="{{$rid}}" name="{{$.Name}}" value="{{.Value}}"{{if eq .Value $.Value}} checked{{end}}>
+    {{- if .Help.Text}}
+    <span class="field-head"><label for="{{$rid}}">{{.Label}}{{with .Small}} <small>{{.}}</small>{{end}}</label>{{template "help" (helpOf $rid .Help.Label .Help.Text)}}</span>
+    {{- else}}
+    <label for="{{$rid}}">{{.Label}}{{with .Small}} <small>{{.}}</small>{{end}}</label>
+    {{- end}}
+    {{- if .Hint}}
+    <div>
+      {{- with .Hint}}<p class="hint">{{.}}</p>{{end}}
+    </div>
+    {{- end}}
+  </div>
+  {{- end}}
+  {{- template "field-notes" .}}
+</fieldset>
+{{- else}}
 <div class="field">
   {{- if .Help.Text}}
   <div class="field-head"><label for="{{$id}}">{{template "field-label" .}}</label>{{template "help" .Help}}</div>
@@ -32,6 +56,7 @@
     {{- if .Autofocus}} autofocus{{end}}>
   {{- template "field-notes" .}}
 </div>
+{{- end}}
 {{- end}}
 
 {{/* field-label: a Field's label: its words. */}}

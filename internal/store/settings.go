@@ -2,13 +2,37 @@ package store
 
 import (
 	"cmp"
+	"slices"
 
 	bolt "go.etcd.io/bbolt"
 )
 
-// Settings are the owner's preferences: what a new
+// Themes the web GUI offers. Kanagawa is Lotus in light mode and Wave in
+// dark; kanagawa-dragon is Lotus and Dragon.
+const (
+	ThemeAirlock        = "airlock"
+	ThemeKanagawa       = "kanagawa"
+	ThemeKanagawaDragon = "kanagawa-dragon"
+)
+
+// Schemes: follow the system, or always light or dark.
+const (
+	SchemeSystem = "system"
+	SchemeLight  = "light"
+	SchemeDark   = "dark"
+)
+
+// Themes lists the themes, the default first.
+func Themes() []string { return []string{ThemeAirlock, ThemeKanagawa, ThemeKanagawaDragon} }
+
+// Schemes lists the schemes, the default first.
+func Schemes() []string { return []string{SchemeSystem, SchemeLight, SchemeDark} }
+
+// Settings are the owner's preferences: how the GUI looks, and what a new
 // connection starts with.
 type Settings struct {
+	Theme  string `json:"theme,omitempty"`
+	Scheme string `json:"scheme,omitempty"`
 	// A create
 	// through the API takes its runner mode, user, port and credential
 	// when it leaves them out.
@@ -24,9 +48,20 @@ type ConnectionDefaults struct {
 	Credential string `json:"credential,omitempty"`
 }
 
+// withDefaults fills the theme and scheme.
+func (s Settings) withDefaults() Settings {
+	if s.Theme == "" {
+		s.Theme = ThemeAirlock
+	}
+	if s.Scheme == "" {
+		s.Scheme = SchemeSystem
+	}
+	return s
+}
+
 var keySettings = []byte("settings")
 
-// Settings returns the owner's settings. If
+// Settings returns the owner's settings, with the defaults filled in. If
 // they cannot be read, it returns the defaults.
 func (s *Store) Settings() Settings {
 	var st Settings
@@ -36,13 +71,14 @@ func (s *Store) Settings() Settings {
 		return err
 	})
 	if err != nil {
-		return Settings{}
+		return Settings{}.withDefaults()
 	}
-	return st
+	return st.withDefaults()
 }
 
 // SaveSettings checks and saves the owner's settings.
 func (s *Store) SaveSettings(in Settings) (Settings, error) {
+	in = in.withDefaults()
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		if err := checkSettings(tx, &in); err != nil {
 			return err
@@ -53,6 +89,12 @@ func (s *Store) SaveSettings(in Settings) (Settings, error) {
 }
 
 func checkSettings(tx *bolt.Tx, in *Settings) error {
+	if !slices.Contains(Themes(), in.Theme) {
+		return invalid("theme must be airlock, kanagawa or kanagawa-dragon")
+	}
+	if !slices.Contains(Schemes(), in.Scheme) {
+		return invalid("scheme must be system, light or dark")
+	}
 	// A default left empty is checked as the value a connection would get
 	// without it.
 	d := &in.NewConnection

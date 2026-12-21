@@ -1,0 +1,29 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Settings" (help "Saved on the gateway, so every browser you sign in with looks the same.") (tabs "Settings" $d.Tabs))}}
+{{- template "section" (section "appearance" "Appearance" "settings-appearance" .)}}
+{{end}}
+
+{{define "settings-appearance"}}
+{{- $d := .Data}}
+{{- $a := $d.Appearance}}
+<form method="post" action="/settings/appearance" class="stack">
+  {{- template "csrf" .CSRF}}
+  {{- with $d.Problem}}
+  <p class="error" role="alert">{{.}}</p>
+  {{- end}}
+  <fieldset class="choose">
+    <legend>Theme</legend>
+    {{- range $d.Themes}}
+    <div>
+      <input type="radio" id="theme-{{.Name}}" name="theme" value="{{.Name}}"{{if eq .Name $a.Theme}} checked{{end}}>
+      <label for="theme-{{.Name}}" class="theme-choice"><span>{{.Title}} <small>{{.About}}</small></span>{{template "swatches" .Name}}</label>
+    </div>
+    {{- end}}
+  </fieldset>
+  {{- template "field" (radios "scheme" "Scheme" $d.Schemes (selected $a.Scheme))}}
+  <p class="actions">
+    <button type="submit" class="button">Save</button>
+  </p>
+</form>
+{{end}}

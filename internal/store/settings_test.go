@@ -8,10 +8,13 @@ import (
 func TestSettings(t *testing.T) {
 	s := open(t)
 	fixture(t, s)
-	in := Settings{NewConnection: ConnectionDefaults{
+	if got := s.Settings(); got.Theme != ThemeAirlock || got.Scheme != SchemeSystem {
+		t.Fatalf("defaults %+v", got)
+	}
+	in := Settings{Theme: ThemeKanagawa, Scheme: SchemeDark, NewConnection: ConnectionDefaults{
 		RunnerMode: RunnerEphemeral, User: "deploy", Port: 2222, Credential: "web-key"}}
 	must[Settings](t)(s.SaveSettings(in))
-	if again := s.Settings(); again.NewConnection.Port != 2222 {
+	if again := s.Settings(); again.Theme != ThemeKanagawa || again.NewConnection.Port != 2222 {
 		t.Fatalf("saved %+v", again)
 	}
 	// Saving settings keeps the sign-in settings.
@@ -21,6 +24,8 @@ func TestSettings(t *testing.T) {
 	}
 
 	for name, bad := range map[string]Settings{
+		"theme":  {Theme: "solarized"},
+		"scheme": {Scheme: "dim"},
 		"runner": {NewConnection: ConnectionDefaults{RunnerMode: "sometimes"}},
 		"user":   {NewConnection: ConnectionDefaults{User: "bad user"}},
 		"port":   {NewConnection: ConnectionDefaults{Port: 70000}},

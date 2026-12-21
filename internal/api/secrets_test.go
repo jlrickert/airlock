@@ -61,14 +61,18 @@ func TestSettingsAPI(t *testing.T) {
 	e := setup(t)
 	var got store.Settings
 	e.do("GET", "/settings", nil, http.StatusOK, &got)
+	if got.Theme != store.ThemeAirlock || got.Scheme != store.SchemeSystem {
+		t.Fatalf("defaults %+v", got)
+	}
 	e.do("POST", "/credentials", wire.CredentialCreate{Name: "k", Kind: store.CredentialSSHKey, Generate: true}, http.StatusCreated, nil)
-	in := store.Settings{
+	in := store.Settings{Theme: store.ThemeKanagawaDragon, Scheme: store.SchemeDark,
 		NewConnection: store.ConnectionDefaults{RunnerMode: store.RunnerEphemeral, User: "deploy", Credential: "k"}}
 	e.do("PUT", "/settings", in, http.StatusOK, &got)
-	if got.NewConnection.RunnerMode != store.RunnerEphemeral {
+	if got.Theme != store.ThemeKanagawaDragon || got.NewConnection.RunnerMode != store.RunnerEphemeral {
 		t.Fatalf("saved %+v", got)
 	}
-	e.do("PUT", "/settings", `{"color":"red"}`, http.StatusBadRequest, nil)
+	e.do("PUT", "/settings", store.Settings{Theme: "neon"}, http.StatusBadRequest, nil)
+	e.do("PUT", "/settings", `{"theme":"airlock","color":"red"}`, http.StatusBadRequest, nil)
 	e.doAs(e.agent, "GET", "/settings", nil, http.StatusUnauthorized, nil)
 
 	// A create takes the defaults it left out, and not the tags.

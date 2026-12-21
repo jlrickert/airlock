@@ -524,7 +524,7 @@ func TestWatchScope(t *testing.T) {
 
 	must[Credential](t)(s.PutCredential(Credential{Name: "other", Kind: CredentialPassword, User: "u"}, []byte("pw"), k, false))
 	must[Connection](t)(s.SetConnectionSecret("web-1", "PGPASSWORD", []byte("x"), k))
-	must[Settings](t)(s.SaveSettings(Settings{}))
+	must[Settings](t)(s.SaveSettings(Settings{Theme: ThemeKanagawa}))
 	must[Owner](t)(s.UpdateOwner(func(o *Owner) error { o.PasswordHash = "$argon2id$x"; return nil }))
 	if signalled() {
 		t.Fatal("a change outside what decides access signalled")

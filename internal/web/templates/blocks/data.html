@@ -22,3 +22,11 @@
 {{- template "empty" .Empty}}
 {{- end}}
 {{- end}}
+
+{{/* swatches: a theme's colors, light then dark, for the Settings page.
+     Decoration only: the theme is named beside it. */}}
+{{define "swatches"}}
+<span class="swatches" aria-hidden="true">
+  {{- range $scheme := (list "light" "dark")}}<span class="swatch" data-theme="{{$}}" data-scheme="{{$scheme}}">Aa<i class="sw-link"></i><i class="sw-accent"></i><i class="sw-ok"></i><i class="sw-warn"></i><i class="sw-err"></i></span>{{end -}}
+</span>
+{{- end}}
