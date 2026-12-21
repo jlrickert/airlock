@@ -159,13 +159,13 @@ sudo install -m 644 cert.pem /etc/airlock/tls/            # your certificate cha
 sudo install -m 640 -g airlock key.pem /etc/airlock/tls/  # its key, readable by airlock
 sudo -u airlock airlockd config check --config /etc/airlock/airlockd.json
 sudo sh -c 'umask 077; airlockd vault genkey > /etc/airlock/vault.key'
-sudo install -m 644 deploy/airlockd.service /etc/systemd/system/
+sudo install -m 644 deploy/airlockd.service deploy/airlockd-backup.service deploy/airlockd-backup.timer /etc/systemd/system/
 sudo install -m 644 deploy/airlockd.logrotate /etc/logrotate.d/airlockd
 sudo systemctl daemon-reload
 sudo systemd-run --wait --pipe -p User=airlock -p StateDirectory=airlock \
   -p LoadCredential=airlock-vault-key:/etc/airlock/vault.key \
   airlockd init --config /etc/airlock/airlockd.json
-sudo systemctl enable --now airlockd
+sudo systemctl enable --now airlockd airlockd-backup.timer
 sudo -u airlock airlockd owner token --config /etc/airlock/airlockd.json --expires 30d
 ```
 
@@ -195,6 +195,7 @@ a new secret.
 | `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `web` | The optional web GUI; see below. Without it the GUI is off. |
 | `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels, and shells where allowed; see [SSH endpoint](#ssh-endpoint). Off without it. Also `max_cert_ttl` (24h; 1m to 30 days), the longest [certificate](#certificates-for-the-ssh-endpoint) it issues, and `accept_keys` (true); set that to false to accept certificates only. |
+| `metrics` | `{"listen", "allowed_cidrs"}`: Prometheus metrics; see [Operations](#operations). Off without it. |
 | `tools` | `per_connection` (4) and `total` (32) concurrent tool calls. |
 | `servers` | airlockd's SSH connections to servers: `dial_timeout` (10s), `idle_timeout` (5m) for pooled connections, and `breaker_for`, how long a rejected login blocks a connection (1h; `0s` = until unblocked by hand). |
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
@@ -400,10 +401,88 @@ CSRF token on every change.
 
 ### Operations
 
+`airlockd status` shows a running daemon's health: version, uptime, vault
+state, listeners (with the SSH endpoint's host key), blocked connections, open
+tunnels and shells, and pending approvals. It exits 1 when no daemon runs, so it also works
+as a check. `--json` prints the same as JSON.
+
+```sh
+sudo -u airlock airlockd status --config /etc/airlock/airlockd.json
+```
+
+**Metrics.** With a `metrics` section airlockd serves Prometheus metrics at
+`/metrics` (and `/healthz`) on their own listener:
+
+```json
+"metrics": {"listen": "127.0.0.1:9464", "allowed_cidrs": ["10.0.5.0/24"]}
+```
+
+There is no token: limit who can scrape with `allowed_cidrs`, which allows
+loopback only when empty. The metrics name connections and tools, never tokens:
+
+| Metric | Meaning |
+|---|---|
+| `airlock_tool_calls_total{tool,connection,result}` | Tool calls; `result` is `ok` or `error`. |
+| `airlock_tool_call_duration_seconds{tool}` | Histogram of call durations. |
+| `airlock_tunnels_opened_total{connection,kind,result}` | Tunnel opens by `agent`, `owner` or `sshkey`. |
+| `airlock_tunnels_closed_total{connection,reason}` | Why tunnels ended (`closed`, `idle`, `max_duration`, `revoked`, `ended_by_owner`, …). |
+| `airlock_tunnel_bytes_total{connection,direction}` | Bytes through closed tunnels, `up` (to the server) and `down`. |
+| `airlock_tunnels_open{connection}` | Tunnels open now. |
+| `airlock_shells_total{connection,kind,result}` | Shell sessions by `shell`, `exec`, `subsystem` (sftp, scp) or `run_command`; `result` is `ok` or `error` (refused). |
+| `airlock_shells_open{connection}` | Shell sessions open now. |
+| `airlock_ssh_logins_total{result}` | Logins on the SSH endpoint. |
+| `airlock_auth_failures_total{endpoint}` | Refused credentials: `web` for GUI sign-ins and re-authentications, `mcp`, `tunnel` and `shell` for unknown bearer tokens. |
+| `airlock_vault_sealed`, `airlock_connections`, `airlock_connection_blocked{connection}` | Vault and connection state. |
+| `airlock_approvals_pending`, `airlock_web_sessions`, `airlock_build_info{version}` | Waiting CLI changes, GUI sessions, version. |
+
+Worth alerting on: `airlock_vault_sealed == 1` (after a restart without a key
+source, nothing runs), `airlock_connection_blocked`, and a rising
+`airlock_tool_calls_total{result="error"}`.
+
+**Backups.** `airlockd backup create --out FILE` writes a consistent copy of the
+state file as of one moment, over the admin socket while airlockd runs (or from
+the file when it does not), checks it, and prints its sha256.
+`airlockd backup check --in FILE` checks a backup and counts what it holds.
+`deploy/airlockd-backup.timer` takes one daily into `/var/lib/airlock-backups`
+and keeps two weeks.
+
+Secrets in a backup stay encrypted under the vault key. Keep the key apart from
+the backups: each is useless without the other, and together they are every
+credential airlock holds. To restore, stop airlockd, copy the backup to
+`/var/lib/airlock/airlock.db` (owner `airlock`, mode 0600) and start it with
+the same vault key. Owner grants, pending approvals and open tunnels live in
+memory and are not part of a backup. Neither are recordings: they are
+files under `recordings.dir`; copy that folder if you want them kept.
+
 **Audit log rotation and certificate renewal.** airlockd reopens
 `audit_log` and reloads its TLS certificates on `SIGHUP`
 (`systemctl reload airlockd`), so logrotate can move the file aside without
 copying it and a renewed certificate is served without a restart; `deploy/airlockd.logrotate` keeps a year of weekly files.
+
+### Upgrading
+
+From the extracted archive of the new version, on the gateway:
+
+```sh
+sudo ./airlockd config check --config /etc/airlock/airlockd.json   # the new version accepts your config
+sudo systemctl stop airlockd
+sudo cp -p /var/lib/airlock/airlock.db /var/lib/airlock/airlock.db.before-upgrade
+sudo install -m 755 airlockd /usr/local/bin/
+sudo install -m 644 deploy/airlockd.service deploy/airlockd-backup.service deploy/airlockd-backup.timer /etc/systemd/system/
+sudo install -m 644 deploy/airlockd.logrotate /etc/logrotate.d/airlockd
+sudo systemctl daemon-reload
+sudo systemctl start airlockd
+sudo systemctl enable --now airlockd-backup.timer
+```
+
+Then `airlockd status` shows the new version. airlockd brings the state file
+up to date when it opens it (it adds what the new version keeps; nothing
+already there is rewritten), and kept-mode runners on servers are replaced
+on each connection's next call.
+
+To go back, stop airlockd, reinstall the old
+binary and copy `airlock.db.before-upgrade` back; delete the copy once you
+are happy with the new version.
 
 ## Using the CLI
 
@@ -1199,8 +1278,8 @@ SSH sessions and tunnels through the endpoint end within seconds. The port
 stays bound, so turning it back on needs no restart; turning something on
 needs a recent full sign-in, turning it off does not. Both are audited.
 `accept_keys: false` in the configuration wins over the keys switch. There
-is no CLI command for these switches; `airlock status`
-reports what the endpoint accepts when it is not everything. Tunnels and
+is no CLI command for these switches; `airlock status` and `airlockd status`
+report what the endpoint accepts when it is not everything. Tunnels and
 shells through the `airlock` CLI go over HTTPS and are not affected.
 
 Register your own public key, or use a
@@ -1602,6 +1681,7 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 | gateway | `http://127.0.0.1:8443` (MCP at `/mcp`) | plain HTTP, published on loopback only |
 | web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
 | SSH endpoint | `127.0.0.1:2222` | tunnels, and shells on web-1; the seed registers `.dev/keys/id_ed25519` as key `dev` |
+| metrics | `http://127.0.0.1:9464/metrics` | Prometheus text |
 | web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). Their sshd trusts the CA in `/etc/ssh/airlock_ca.pub`, which `stack:seed` fills with `dev-ca`'s key as root |
 
 Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
@@ -1655,7 +1735,7 @@ mise run itest         # builds, then runs ./itest against its own stack
 ```
 
 The tests start a separate stack (project `airlock-itest` on
-`127.0.0.1:18443`, `18444` and `18422`, state in `.itest/`), so the dev stack keeps running. They
+`127.0.0.1:18443`, `18444`, `18422` and `18464`, state in `.itest/`), so the dev stack keeps running. They
 cover tools end to end (all three runner modes, password logins, fan-out, built-ins),
 big output (`read_output` pages and the resource compared by SHA-256, another token refused) and `find`/`grep` paging,
 live catalog changes, replacement of a tampered runner, sweeping of stale
@@ -1669,7 +1749,7 @@ shells (OpenSSH with a terminal, a command and `scp` through the SSH endpoint,
 and without either, a transcript for each), certificates both ways (issue,
 log in, wrong connection, revoke; a server that trusts the CA and one that
 does not),
-and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
+metrics, `airlockd status` and a backup, and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up
 for a look afterwards. CI runs them on Docker and Podman.

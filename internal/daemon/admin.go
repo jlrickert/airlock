@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -69,11 +70,14 @@ type admin struct {
 	vs  *vault.State
 	own *owner.Service
 	log *slog.Logger
+	// info is set when a daemon serves the socket; nil for commands that
+	// open the state file themselves.
+	info *daemonInfo
 }
 
 // newAdmin is the admin of a state file, recording to events.
-func newAdmin(st *store.Store, vs *vault.State, events *audit.Log, log *slog.Logger) admin {
-	return admin{st: st, vs: vs, own: &owner.Service{Store: st, Vault: vs, Audit: events}, log: log}
+func newAdmin(st *store.Store, vs *vault.State, events *audit.Log, log *slog.Logger, info *daemonInfo) admin {
+	return admin{st: st, vs: vs, own: &owner.Service{Store: st, Vault: vs, Audit: events}, log: log, info: info}
 }
 
 // adminActor is whoever is on the gateway's machine with the socket.
@@ -130,6 +134,15 @@ func adminHandler(a admin) http.Handler {
 		dec.DisallowUnknownFields()
 		return dec.Decode(v)
 	}
+	mux.HandleFunc("GET /daemon", func(w http.ResponseWriter, _ *http.Request) {
+		if a.info == nil {
+			reply(w, nil, errors.New("no daemon status here"))
+			return
+		}
+		s, err := a.daemonStatus()
+		reply(w, s, err)
+	})
+	mux.HandleFunc("GET /backup", a.serveBackup)
 	mux.HandleFunc("POST /owner-token", func(w http.ResponseWriter, r *http.Request) {
 		var req OwnerTokenRequest
 		if err := decode(r, &req); err != nil {

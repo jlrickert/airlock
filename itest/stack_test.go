@@ -29,7 +29,10 @@ const (
 	baseURL = "http://127.0.0.1:" + port
 	webPort = "18444"
 	sshPort = "18422"
-	webURL  = "http://127.0.0.1:" + webPort
+	// metricsURL is the gateway's Prometheus listener.
+	metricsPort = "18464"
+	metricsURL  = "http://127.0.0.1:" + metricsPort + "/metrics"
+	webURL      = "http://127.0.0.1:" + webPort
 )
 
 var (
@@ -99,6 +102,7 @@ func stackCmd(args ...string) *exec.Cmd {
 		"AIRLOCK_STACK_PORT="+port,
 		"AIRLOCK_STACK_WEB_PORT="+webPort,
 		"AIRLOCK_STACK_SSH_PORT="+sshPort,
+		"AIRLOCK_STACK_METRICS_PORT="+metricsPort,
 		"AIRLOCK_STACK_DIR="+stateDir,
 		"PODMAN_COMPOSE_WARNING_LOGS=false",
 	)

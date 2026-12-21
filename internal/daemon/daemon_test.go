@@ -57,6 +57,9 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "max_cert_ttl": "10s"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "max_cert_ttl": "9000h"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "ssh_endpoint": {"listen": ":2222", "allowed_cidrs": ["x"]}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "metrics": {"listen": "9464"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "metrics": {"listen": ":9464", "allowed_cidrs": ["10.0.0.0/33"]}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "metrics": {"listen": ":9464", "token": "x"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": 33}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "tunnels": {"lanes": -1}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1"}, "outputs": {"ttl": "25h"}}`,
@@ -132,7 +135,7 @@ func TestEndToEnd(t *testing.T) {
 	cfgPath := filepath.Join(dir, "c.json")
 	cfg := fmt.Sprintf(`{"state_dir": %q, "api": {"listen": "127.0.0.1:0"}, "audit_log": %q,
 		"web": {"listen": "127.0.0.1:0", "base_url": "http://localhost:8444"},
-		"ssh_endpoint": {"listen": "127.0.0.1:0"}}`, filepath.Join(dir, "s"), filepath.Join(dir, "audit.jsonl"))
+		"ssh_endpoint": {"listen": "127.0.0.1:0"}, "metrics": {"listen": "127.0.0.1:0"}}`, filepath.Join(dir, "s"), filepath.Join(dir, "audit.jsonl"))
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -192,12 +195,13 @@ func TestEndToEnd(t *testing.T) {
 	addrc := make(chan string, 1)
 	webc := make(chan string, 1)
 	sshc := make(chan string, 1)
+	metc := make(chan string, 1)
 	done := make(chan error, 1)
 	var logs bytes.Buffer
 	go func() {
 		done <- Serve(ctx, c, Options{Version: "test", Stderr: &lockedWriter{w: &logs},
 			Ready: func(a string) { addrc <- a }, WebReady: func(a string) { webc <- a },
-			SSHReady: func(a string) { sshc <- a }})
+			SSHReady: func(a string) { sshc <- a }, MetricsReady: func(a string) { metc <- a }})
 	}()
 	var addr string
 	select {
@@ -277,6 +281,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("owner token on /mcp %d", code)
 	}
 	testWebOwner(t, &r, cfgPath, "http://"+<-webc)
+	testOperations(t, &r, cfgPath, c, <-metc, sshAddr)
 	testReopen(t, c)
 
 	// Rekey over the socket, then serve again with the new key.
@@ -306,6 +311,82 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "audit.jsonl")); err != nil {
 		t.Error("audit log not created")
+	}
+
+	// Without a daemon, backups come from the file; status says none runs.
+	direct := filepath.Join(dir, "direct.db")
+	if err := r.cmd(t, cfgPath, "", "backup", "create", "--out", direct); err != nil {
+		t.Fatalf("direct backup: %v %s", err, r.err.String())
+	}
+	if err := r.cmd(t, cfgPath, "", "backup", "check", "--in", direct); err != nil || !strings.Contains(r.out.String(), "backup ok") {
+		t.Fatalf("check of the direct backup: %v %s", err, r.out.String())
+	}
+	if err := r.cmd(t, cfgPath, "", "status"); err == nil || !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("status without a daemon: %v", err)
+	}
+}
+
+// testOperations covers the running daemon's operations: metrics,
+// airlockd status and a backup over the admin socket.
+func testOperations(t *testing.T, r *run, cfgPath string, c *Config, metricsAddr, sshAddr string) {
+	t.Helper()
+	resp, err := http.Get("http://" + metricsAddr + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	for _, want := range []string{`airlock_build_info{version="test"} 1`, "airlock_vault_sealed 0", "airlock_connections 0",
+		"# TYPE airlock_tool_calls_total counter", "airlock_web_sessions "} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("metrics lack %q:\n%s", want, body)
+		}
+	}
+
+	if err := r.cmd(t, cfgPath, "", "status"); err != nil {
+		t.Fatalf("status: %v %s", err, r.err.String())
+	}
+	for _, want := range []string{"airlockd test, up ", "vault: unlocked", "api: 127.0.0.1:", "ssh endpoint: " + sshAddr + " (host key SHA256:",
+		"metrics: " + metricsAddr, "web: 127.0.0.1:", "connections: 0, none blocked", "tunnels: 0 open, 0 grants"} {
+		if !strings.Contains(r.out.String(), want) {
+			t.Fatalf("status lacks %q:\n%s", want, r.out.String())
+		}
+	}
+	if err := r.cmd(t, cfgPath, "", "status", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var ds DaemonStatus
+	if err := json.Unmarshal(r.out.Bytes(), &ds); err != nil || ds.Version != "test" || len(ds.Listeners) != 4 {
+		t.Fatalf("status --json: %v %+v", err, ds)
+	}
+
+	dir := filepath.Dir(c.AuditLog)
+	out := filepath.Join(dir, "live.db")
+	if err := r.cmd(t, cfgPath, "", "backup", "create", "--out", out); err != nil {
+		t.Fatalf("backup over the socket: %v %s", err, r.err.String())
+	}
+	if fi, err := os.Stat(out); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("backup file: %v %v", fi, err)
+	}
+	if _, err := os.Stat(out + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("temporary file left behind")
+	}
+	if sum := strings.Fields(r.out.String()); len(sum) != 2 || len(sum[0]) != 64 || sum[1] != out {
+		t.Fatalf("backup output %q", r.out.String())
+	}
+	if err := r.cmd(t, cfgPath, "", "backup", "check", "--in", out); err != nil || !strings.Contains(r.out.String(), "backup ok:") {
+		t.Fatalf("check: %v %s", err, r.out.String())
+	}
+	if err := r.cmd(t, cfgPath, "", "backup", "create", "--out", out); err == nil {
+		t.Fatal("backup replaced a file without --force")
+	}
+	if err := r.cmd(t, cfgPath, "", "backup", "create", "--out", out, "--force"); err != nil {
+		t.Fatalf("backup --force: %v", err)
+	}
+	junk := filepath.Join(dir, "junk.db")
+	_ = os.WriteFile(junk, []byte("junk"), 0o600)
+	if err := r.cmd(t, cfgPath, "", "backup", "check", "--in", junk); err == nil {
+		t.Fatal("junk checked out")
 	}
 }
 

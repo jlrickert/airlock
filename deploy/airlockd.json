@@ -14,6 +14,7 @@
     "allowed_cidrs": ["10.0.0.0/8"]
   },
   "ssh_endpoint": {"listen": "0.0.0.0:2222", "allowed_cidrs": ["10.0.0.0/8"], "max_cert_ttl": "24h"},
+  "metrics": {"listen": "127.0.0.1:9464"},
   "tools": {"per_connection": 4, "total": 32},
   "servers": {"breaker_for": "1h"},
   "tunnels": {"per_connection": 16, "idle_timeout": "30m", "max_duration": "12h"},

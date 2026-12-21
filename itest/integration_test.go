@@ -47,6 +47,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("GUI: connection filters", testConnectionFilters)
 	t.Run("dev agent shell holds only its token", testAgentShell)
 	t.Run("a token is saved, used, seen in the GUI and revoked", testTokenUse)
+	t.Run("operations: metrics, status, backup", testOperations)
 	t.Run("footprint", func(t *testing.T) { testFootprint(t, before) })
 }
 

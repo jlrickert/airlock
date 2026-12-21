@@ -40,6 +40,8 @@ type Config struct {
 	Web *Web `json:"web,omitempty"`
 	// SSHEndpoint turns on the forwarding-only SSH endpoint for tunnels.
 	SSHEndpoint *SSHEndpoint `json:"ssh_endpoint,omitempty"`
+	// Metrics turns on a Prometheus /metrics listener.
+	Metrics *Metrics `json:"metrics,omitempty"`
 
 	// Tools bounds concurrent tool calls.
 	Tools Tools `json:"tools"`
@@ -70,6 +72,13 @@ type API struct {
 	PublicURL string `json:"public_url,omitempty"`
 	// SessionTimeout ends an MCP session idle this long; zero means 1h.
 	SessionTimeout spec.Duration `json:"session_timeout,omitempty"`
+}
+
+// Metrics configures the Prometheus listener. It has no token: limit who
+// can scrape it with AllowedCIDRs, which when empty allows loopback only.
+type Metrics struct {
+	Listen       string   `json:"listen"`
+	AllowedCIDRs []string `json:"allowed_cidrs,omitempty"`
 }
 
 // SSHEndpoint configures the forwarding-only SSH endpoint.
@@ -294,6 +303,18 @@ func (c *Config) check() error {
 		}
 		if d := time.Duration(e.MaxCertTTL); d != 0 && (d < time.Minute || d > 30*24*time.Hour) {
 			p = append(p, "ssh_endpoint.max_cert_ttl must be between 1m and 30 days")
+		}
+	}
+	if m := c.Metrics; m != nil {
+		if _, port, err := net.SplitHostPort(m.Listen); err != nil {
+			p = append(p, fmt.Sprintf("metrics.listen %q must be host:port", m.Listen))
+		} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+			p = append(p, fmt.Sprintf("metrics.listen port %q is invalid", port))
+		}
+		for _, c := range m.AllowedCIDRs {
+			if _, err := netip.ParsePrefix(c); err != nil {
+				p = append(p, fmt.Sprintf("metrics: %q is not a CIDR", c))
+			}
 		}
 	}
 	if len(p) > 0 {
