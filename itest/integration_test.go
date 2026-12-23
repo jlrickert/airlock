@@ -41,6 +41,7 @@ func TestIntegration(t *testing.T) {
 	t.Run("tunnel services: ports, sockets and script streams", testServices)
 	t.Run("tunnel lanes and per-service limits", testTunnelLanes)
 	t.Run("GUI: tunnels page shows sessions by way in", testTunnelsPage)
+	t.Run("databases: agents and their tables", testDatabases)
 	t.Run("shells, commands and recordings", testShells)
 	t.Run("certificate logins", testCertificates)
 	t.Run("GUI: ssh endpoint switches", testGUISwitches)

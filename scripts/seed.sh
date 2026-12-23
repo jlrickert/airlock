@@ -32,6 +32,21 @@ airlock connection import --file "$tmp/connections.json" --replace
 echo "== secret PGPASSWORD on web-1 (scripts get AIRLOCK_SECRET_PGPASSWORD)"
 printf 'airlock-dev-db\n' | airlock secret set PGPASSWORD --connection web-1 --stdin
 
+echo "== database servers (web-1's hold sample data, web-2's are to work on, db-1's is not behind SSH) and the policy personal-data"
+dbserver() {
+  name=$1; shift
+  airlock dbserver delete "$name" >/dev/null 2>&1 || true
+  printf 'airlock-dev-db\n' | airlock dbserver create "$name" --user app --password-stdin "$@" >/dev/null
+}
+dbserver test-pg --connection web-1 --engine postgresql --tag test --description "Test, PostgreSQL: the shop"
+dbserver test-maria --connection web-1 --engine mariadb --tag test --description "Test, MariaDB: the blog"
+dbserver dev-pg --connection web-2 --engine postgresql --tag dev --description "Development, PostgreSQL"
+dbserver dev-maria --connection web-2 --engine mariadb --tag dev --description "Development, MariaDB"
+dbserver direct-pg --host db-1 --ca-file /dev-state/tls/ca.crt --engine postgresql --tag direct --description "On db-1, PostgreSQL: reached without SSH"
+airlock policy delete personal-data >/dev/null 2>&1 || true
+airlock policy create personal-data --dbserver-tag test --deny-table users --deny-table logins \
+  --description "Who the customers are stays in test" >/dev/null
+
 echo "== ssh key dev (.dev/keys/id_ed25519) for the SSH endpoint"
 airlock sshkey delete dev >/dev/null 2>&1 || true
 airlock sshkey create dev --file /dev-state/keys/id_ed25519.pub >/dev/null
@@ -46,10 +61,12 @@ airlock token create dev-agent --tag dev --all-tools --tunnel-port 8080 --tunnel
 chown "$(stat -c %u:%g /dev-state)" /dev-state/agent.token 2>/dev/null || true
 echo "secret written to .dev/agent.token"
 
-echo "== agent token dev-db (web-1 only, the tools tagged db)"
+echo "== agent token dev-db (web-1 only, the tools tagged db; reads and backs up what is on the test servers, and has databases dev_* on the dev ones)"
 airlock token revoke dev-db >/dev/null 2>&1 || true
 airlock token create dev-db --connection web-1 --tool-tag db > /dev-state/db-agent.token 2>/dev/null
 chown "$(stat -c %u:%g /dev-state)" /dev-state/db-agent.token 2>/dev/null || true
+airlock token grant dev-db --dbserver-tag test --action read --action backup >/dev/null
+airlock token grant dev-db --dbserver-tag dev --database 'dev_*' --action backup --action write --action create --action drop >/dev/null
 echo "secret written to .dev/db-agent.token"
 
 cat <<MSG
@@ -79,6 +96,19 @@ web-1. Compare:
   airlock tool list --tag db
   airlock script update uptime --add-tag low-risk   # tags are versioned
   airlock token update dev-agent --add-deny-tag password   # deny always wins
+
+Databases: test-pg/shop and test-maria/blog (web-1) hold sample data, whose
+users table the policy personal-data keeps from every agent. dev-pg and
+dev-maria (web-2) are yours to fill, and so is direct-pg (db-1), which airlockd
+connects to itself, over TLS. dev-db may copy into any name there that
+starts with dev_, without users:
+  airlock database list                                                   # asks every server
+  airlock database transfer test-pg/shop dev-pg/my_shop --create-database # you may take everything
+  airlock database drop dev-pg/my_shop                                    # after a backup
+  airlock database rules test-pg/shop                                     # the policies on it, and which tokens may use it
+  airlock token save db --server http://gateway:8443 --token-stdin < /dev-state/db-agent.token
+  airlock tool run db_transfer --token-name db -- --from test-pg/shop --to dev-pg/dev_shop --create-database   # refused
+  airlock tool run db_transfer --token-name db -- --from test-pg/shop --to dev-pg/dev_shop --create-database --exclude users --exclude 'logins*'
 
 dev-agent may open the services sql and dump_app on web-1 (airlock target list
 shows the names), not restore_copy or pg.
