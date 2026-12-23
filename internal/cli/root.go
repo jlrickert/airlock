@@ -36,6 +36,7 @@ func NewCommand(a *App) *cobra.Command {
 	root.AddCommand(
 		loginCmd(a), logoutCmd(a), whoamiCmd(a), statusCmd(a), versionCmd(a),
 		scriptCmd(a), builtinCmd(a), tagCmd(a), connectionCmd(a), secretCmd(a), credentialCmd(a),
+		dbserverCmd(a), policyCmd(a), databaseCmd(a), backupCmd(a), jobCmd(a),
 		tokenCmd(a), toolCmd(a), targetCmd(a), vaultCmd(a), auditCmd(a), useCmd(a), mcpCmd(a),
 		tunnelCmd(a), sshkeyCmd(a), sshcertCmd(a), shellCmd(a), recordingCmd(a), settingsCmd(a),
 	)

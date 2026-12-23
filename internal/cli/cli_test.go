@@ -70,6 +70,7 @@ type harness struct {
 	tools  *fakeTools
 	fp     string
 	ring   *audit.Ring
+	own    *owner.Service
 	config string
 	dir    string
 	wd     string            // working directory for the next runs, when set
@@ -100,9 +101,10 @@ func newHarness(t *testing.T) *harness {
 	pub, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(hostKey.Public))
 	tools := &fakeTools{st: st}
 	ring := audit.NewRing(100)
-	srv := httptest.NewServer((&api.Server{Owner: &owner.Service{Store: st, Vault: vs, Transport: &fake.Transport{}, FetchHostKey: func(context.Context, string, int) (ssh.PublicKey, error) { return pub, nil }}, Tools: tools, Records: ring}).Handler())
+	own := &owner.Service{Store: st, Vault: vs, Transport: &fake.Transport{}, FetchHostKey: func(context.Context, string, int) (ssh.PublicKey, error) { return pub, nil }}
+	srv := httptest.NewServer((&api.Server{Owner: own, Tools: tools, Records: ring}).Handler())
 	t.Cleanup(srv.Close)
-	hs := &harness{t: t, url: srv.URL, owner: ownerSecret, st: st, vs: vs, tools: tools, fp: ssh.FingerprintSHA256(pub), ring: ring,
+	hs := &harness{t: t, url: srv.URL, owner: ownerSecret, st: st, vs: vs, tools: tools, fp: ssh.FingerprintSHA256(pub), ring: ring, own: own,
 		config: t.TempDir(), dir: t.TempDir()}
 	hs.ok("login --server "+srv.URL+" --token-stdin", ownerSecret+"\n")
 	return hs

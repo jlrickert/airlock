@@ -58,6 +58,8 @@ var (
 	builtinNames    = listNames("/builtins")
 	tokenNames      = listNames("/tokens")
 	sshkeyNames     = listNames("/sshkeys")
+	dbserverNames   = listNames("/dbservers")
+	policyNames     = listNames("/dbpolicies")
 	toolNames       = both(scriptNames, builtinNames)
 )
 
@@ -205,6 +207,42 @@ func recordingIDs(ctx context.Context, a *App) []string {
 	return ids
 }
 
+// databaseServers completes the server of a SERVER/DATABASE. What is on the
+// server is left to airlock database list: completion opens no connections.
+func databaseServers(ctx context.Context, a *App) []string {
+	names := dbserverNames(ctx, a)
+	for i := range names {
+		names[i] += "/"
+	}
+	return names
+}
+
+func dbActions(context.Context, *App) []string { return store.DBActions() }
+
+func jobIDs(ctx context.Context, a *App) []string {
+	var l []wire.DatabaseJob
+	if !a.completeGet(ctx, "/jobs", &l) {
+		return nil
+	}
+	ids := make([]string, 0, len(l))
+	for _, j := range l {
+		ids = append(ids, j.ID)
+	}
+	return ids
+}
+
+func backupIDs(ctx context.Context, a *App) []string {
+	var l wire.BackupList
+	if !a.completeGet(ctx, "/backups", &l) {
+		return nil
+	}
+	ids := make([]string, 0, len(l.Backups))
+	for _, b := range l.Backups {
+		ids = append(ids, b.ID)
+	}
+	return ids
+}
+
 func openTunnelIDs(ctx context.Context, a *App) []string {
 	var st wire.TunnelStatus
 	if !a.completeGet(ctx, "/tunnels", &st) {
@@ -270,6 +308,11 @@ var nounNames = map[string]namer{
 	"token":      tokenNames,
 	"sshkey":     sshkeyNames,
 	"sshcert":    liveCertSerials,
+	"dbserver":   dbserverNames,
+	"policy":     policyNames,
+	"database":   databaseServers,
+	"backup":     backupIDs,
+	"job":        jobIDs,
 }
 
 // verbNames covers commands whose NAME is not the noun's own resource.
@@ -283,6 +326,7 @@ var verbNames = map[string]namer{
 	"airlock use":    savedNames,
 	"token forget":   savedNames,
 	"recording show": recordingIDs,
+	"database list":  dbserverNames,
 }
 
 // newNameVerbs take a name that does not exist yet.
@@ -306,6 +350,16 @@ var flagNames = map[string]namer{
 	"tool-tag": tagNames(true), "add-tool-tag": tagNames(true), "remove-tool-tag": tagNames(true),
 	"deny-tool-tag": tagNames(true), "add-deny-tool-tag": tagNames(true), "remove-deny-tool-tag": tagNames(true),
 	"service": serviceNames, "add-service": serviceNames, "remove-service": serviceNames, "unset-service": serviceNames,
+	"to":       databaseServers,
+	"dbserver": dbserverNames, "add-dbserver": dbserverNames, "remove-dbserver": dbserverNames,
+	"deny-dbserver": dbserverNames, "add-deny-dbserver": dbserverNames, "remove-deny-dbserver": dbserverNames,
+	"dbserver-tag": tagNames(false), "add-dbserver-tag": tagNames(false), "remove-dbserver-tag": tagNames(false),
+	"deny-dbserver-tag": tagNames(false), "add-deny-dbserver-tag": tagNames(false), "remove-deny-dbserver-tag": tagNames(false),
+	"deny-action": dbActions, "add-deny-action": dbActions, "remove-deny-action": dbActions,
+	"tls":         func(context.Context, *App) []string { return store.TLSModes() },
+	"engine":      func(context.Context, *App) []string { return store.Engines() },
+	"content":     func(context.Context, *App) []string { return wire.DatabaseContentKinds() },
+	"action":      dbActions,
 	"token-name":  savedNames,
 	"target":      targetNames,
 	"runner-mode": fixed(store.RunnerKept, store.RunnerEphemeral, store.RunnerNone),
@@ -324,8 +378,12 @@ func registerCompletions(a *App, c *cobra.Command) {
 		return
 	}
 	var pos namer
+	takes := 1
 	if strings.Contains(c.Use, " ") {
 		key := c.Parent().Name() + " " + c.Name()
+		if key == "database transfer" {
+			takes = 2
+		}
 		switch {
 		case verbNames[key] != nil:
 			pos = verbNames[key]
@@ -334,10 +392,10 @@ func registerCompletions(a *App, c *cobra.Command) {
 		}
 	}
 	c.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		if pos == nil || len(args) > 0 {
+		if pos == nil || len(args) >= takes {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		return candidates(ctxOf(cmd), a, pos, toComplete, nil), cobra.ShellCompDirectiveNoFileComp
+		return completed(candidates(ctxOf(cmd), a, pos, toComplete, nil))
 	}
 	for name, fn := range flagNames {
 		f := c.Flags().Lookup(name)
@@ -350,12 +408,22 @@ func registerCompletions(a *App, c *cobra.Command) {
 			if sv, ok := cmd.Flags().Lookup(name).Value.(interface{ GetSlice() []string }); ok {
 				given = sv.GetSlice()
 			}
-			return candidates(ctxOf(cmd), a, fn, toComplete, given), cobra.ShellCompDirectiveNoFileComp
+			return completed(candidates(ctxOf(cmd), a, fn, toComplete, given))
 		})
 	}
 	if f := c.Flags().Lookup("dir"); f != nil {
 		_ = c.MarkFlagDirname("dir")
 	}
+}
+
+// completed is what a completion offers. After the server of a database
+// its name is still to come, so the shell adds no space.
+func completed(l []string) ([]string, cobra.ShellCompDirective) {
+	d := cobra.ShellCompDirectiveNoFileComp
+	if len(l) > 0 && strings.HasSuffix(l[0], "/") {
+		d |= cobra.ShellCompDirectiveNoSpace
+	}
+	return l, d
 }
 
 // candidates filters names by the typed prefix, dropping values a

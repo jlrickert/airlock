@@ -131,12 +131,14 @@ func TestApprovalSummaryShowsEverything(t *testing.T) {
 	c = hold(t, q, "PUT", "/connections/prod", map[string]any{"roots": map[string]string{"secret": "/"}}, &ran)
 	expect(t, h.do(req{method: "GET", path: "/approvals/" + c.ID}), http.StatusOK, `&#34;secret&#34;: &#34;/&#34;`)
 
-	// Credential requests still hide their secrets.
-	c = hold(t, q, "POST", "/credentials", map[string]any{"name": "db", "password": "hunter2-hunter2"}, &ran)
-	w := h.do(req{method: "GET", path: "/approvals/" + c.ID})
-	expect(t, w, http.StatusOK, hiddenValue)
-	if strings.Contains(w.Body.String(), "hunter2") {
-		t.Fatal("password shown")
+	// Requests that carry a password still hide it.
+	for _, path := range []string{"/credentials", "/databases", "/databases/db/password"} {
+		c = hold(t, q, "POST", path, map[string]any{"name": "db", "password": "hunter2-hunter2"}, &ran)
+		w := h.do(req{method: "GET", path: "/approvals/" + c.ID})
+		expect(t, w, http.StatusOK, hiddenValue)
+		if strings.Contains(w.Body.String(), "hunter2") {
+			t.Fatalf("%s: password shown", path)
+		}
 	}
 }
 
