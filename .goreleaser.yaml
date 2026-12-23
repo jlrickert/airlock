@@ -1,0 +1,71 @@
+# The release: airlockd for Linux with its deploy/ files, the airlock CLI for
+# macOS and Linux, SHA256SUMS, and the CLI's formula in the Homebrew tap.
+# A v* tag runs it (.github/workflows/release.yml); mise run release:dry
+# builds the same into ./dist and publishes nothing.
+version: 2
+
+git:
+  ignore_tags: ["archive/*"]
+
+before:
+  hooks:
+    - scripts/runners.sh {{ .Version }}
+
+builds:
+  - id: airlockd
+    main: ./cmd/airlockd
+    binary: airlockd
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -tags=embedrunner]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: airlock
+    main: ./cmd/airlock
+    binary: airlock
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -tags=embedrunner]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: airlockd
+    ids: [airlockd]
+    name_template: "airlockd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    files: [LICENSE, README.md, deploy/*]
+  - id: airlock
+    ids: [airlock]
+    name_template: "airlock_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: SHA256SUMS
+
+snapshot:
+  version_template: 0.0.0-dev
+
+brews:
+  - ids: [airlock]
+    name: airlock
+    repository:
+      owner: jlrickert
+      name: homebrew-formulae
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Formula
+    homepage: "https://github.com/jlrickert/airlock"
+    description: "Give AI agents approved scripts on your servers, never logins"
+    license: "Apache-2.0"
+    install: |
+      bin.install "airlock"
+      generate_completions_from_executable(bin/"airlock", "completion")
+    test: |
+      assert_match version.to_s, shell_output("#{bin}/airlock version")
+
+# The release notes are the tag's message.
+changelog:
+  disable: true

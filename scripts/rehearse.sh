@@ -24,7 +24,7 @@ root=$(pwd)
 dir="$root/.rehearsal"
 net=airlock-rehearsal
 pre=airlock-rh
-version=0.0.0-rehearsal
+version=0.0.0-dev
 engine() { scripts/engine.sh "$@"; }
 on() { h="$1"; shift; engine exec -i "$pre-$h" "$@"; }
 
@@ -161,7 +161,7 @@ up() {
   chmod 700 "$dir"
   a=$(arch)
   echo "== release $version ($a)"
-  scripts/release.sh "v$version" >/dev/null
+  mise run release:dry >/dev/null 2>&1 || { echo "mise run release:dry failed" >&2; exit 1; }
   echo "== images"
   for img in gateway server server-alma client; do
     engine build -q -t "localhost/airlock-rehearsal/$img" -f "dev/rehearsal/$img.Containerfile" dev/rehearsal >/dev/null

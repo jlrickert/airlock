@@ -8,14 +8,29 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      # The Homebrew tap is another repository, so it takes a token of its own.
+      - name: Check for the tap's token
+        run: test -n "$TOKEN" || { echo "::error::set the HOMEBREW_TAP_GITHUB_TOKEN secret"; exit 1; }
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - run: scripts/build.sh
       - run: go test -race ./...
-      - run: scripts/release.sh "$GITHUB_REF_NAME"
-      - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+      # checkout leaves the commit in the tag's place, without its message.
+      - name: Take the release notes from the tag
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git for-each-ref --format='%(contents:body)' "refs/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md" || { echo "::error::the tag has no message to take notes from"; exit 1; }
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: v2.20.7
+          args: release --clean --release-notes=${{ runner.temp }}/notes.md
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}

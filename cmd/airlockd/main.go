@@ -12,7 +12,7 @@ import (
 	"github.com/jlrickert/airlock/internal/daemon"
 )
 
-// version is set with -ldflags "-X main.version=…" (scripts/release.sh).
+// version is set with -ldflags "-X main.version=…" (.goreleaser.yaml).
 var version = "dev"
 
 func main() {

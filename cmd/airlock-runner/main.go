@@ -16,7 +16,7 @@ import (
 	"github.com/jlrickert/airlock/internal/runner"
 )
 
-// version is set with -ldflags "-X main.version=…" (scripts/release.sh).
+// version is set with -ldflags "-X main.version=…" (scripts/runners.sh).
 var version = "dev"
 
 func main() {
