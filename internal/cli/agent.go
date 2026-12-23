@@ -144,6 +144,9 @@ func (s toolSchema) targets() []string {
 	return out
 }
 
+// takesTarget is false for a tool that runs on no target, such as db_list.
+func (s toolSchema) takesTarget() bool { _, ok := s.Properties["target"]; return ok }
+
 func (s toolSchema) fanout() bool { _, ok := s.Properties["targets"]; return ok }
 func (s toolSchema) dryRun() bool { _, ok := s.Properties["dry_run"]; return ok }
 

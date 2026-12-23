@@ -216,9 +216,6 @@ the token does not have.`,
 			if len(targets) > 0 && len(tags) > 0 {
 				return usagef("give --target or --tag, not both")
 			}
-			if len(targets) == 0 && len(tags) == 0 {
-				return usagef("--target NAME is required (or --tag T for a fan-out; --connection is the same as --target)")
-			}
 			merged := map[string]any{}
 			if paramsFile != "" {
 				b, err := readFile(paramsFile)
@@ -268,7 +265,16 @@ the token does not have.`,
 					return err
 				}
 				maps.Copy(merged, opts)
+				if schema.takesTarget() {
+					err = needTarget(targets, tags)
+				} else if len(targets)+len(tags) > 0 {
+					err = usagef("%s takes no --target or --tag (see: airlock tool show %s)", name, name)
+				}
+				if err != nil {
+					return err
+				}
 				switch {
+				case !schema.takesTarget():
 				case len(tags) > 0:
 					merged["tags"] = tags
 				case len(targets) == 1:
@@ -283,6 +289,9 @@ the token does not have.`,
 					return err
 				}
 			} else {
+				if err := needTarget(targets, tags); err != nil {
+					return err
+				}
 				if len(tags) > 0 || len(targets) != 1 {
 					return usagef("as the owner a tool runs on one connection: give one --target (fan-out needs an agent token, --token-name NAME)")
 				}
@@ -527,7 +536,10 @@ func (a *App) showTool(t *mcp.Tool) {
 	s := schemaOf(t)
 	fmt.Fprintf(a.Out, "%s\n\n%s\n", t.Name, strings.TrimSpace(t.Description))
 	names := s.params()
-	usage := "airlock tool run " + t.Name + " --target TARGET"
+	usage := "airlock tool run " + t.Name
+	if s.takesTarget() {
+		usage += " --target TARGET"
+	}
 	if len(names) > 0 {
 		fmt.Fprintln(a.Out, "\nParameters:")
 		var rows [][]string
@@ -568,7 +580,10 @@ func (a *App) showTool(t *mcp.Tool) {
 			usage += " [options]"
 		}
 	}
-	fmt.Fprintf(a.Out, "\nTargets: %s\n", strings.Join(s.targets(), ", "))
+	fmt.Fprintln(a.Out)
+	if s.takesTarget() {
+		fmt.Fprintf(a.Out, "Targets: %s\n", strings.Join(s.targets(), ", "))
+	}
 	var extra []string
 	if s.fanout() {
 		extra = append(extra, "several --target or --tag T run it on each at once")
@@ -595,13 +610,29 @@ func toolErrorCode(raw json.RawMessage) string {
 	return r.Error.Code
 }
 
+// needTarget refuses a run that says not where.
+func needTarget(targets, tags []string) error {
+	if len(targets) == 0 && len(tags) == 0 {
+		return usagef("--target NAME is required (or --tag T for a fan-out; --connection is the same as --target)")
+	}
+	return nil
+}
+
 // showToolResults prints a result: one target's, or each target's of a
 // fan-out after a "== TARGET" line on stderr.
 func (a *App) showToolResults(raw json.RawMessage) {
 	var env struct {
 		Results []json.RawMessage `json:"results"`
+		Target  *string           `json:"target"`
+		Error   json.RawMessage   `json:"error"`
 	}
-	if json.Unmarshal(raw, &env) != nil || env.Results == nil {
+	if json.Unmarshal(raw, &env) == nil && env.Results == nil && env.Target == nil && env.Error == nil {
+		// Of a tool that runs on no target, such as db_list, the result is
+		// all there is.
+		fmt.Fprintln(a.Out, strings.TrimRight(string(raw), "\n"))
+		return
+	}
+	if env.Results == nil {
 		a.showToolResult(raw)
 		return
 	}

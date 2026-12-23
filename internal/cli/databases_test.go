@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/database"
+	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/testcert"
@@ -226,6 +229,37 @@ func TestJobsAndBackups(t *testing.T) {
 		t.Errorf("job list:\n%s", out)
 	}
 	h.ok("backup list", "")
+}
+
+// An agent runs the database tools like any other, on no target.
+func TestAgentDatabaseTools(t *testing.T) {
+	h := databaseHarness(t)
+	h.ok("dbserver create dev --connection web-1 --engine postgresql --user app --no-password", "")
+	gw := gateway.New(gateway.Config{Store: h.st, Transport: &fake.Transport{}, Databases: h.own.Databases})
+	t.Cleanup(gw.Close)
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", gw.Handler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	_, secret, err := h.st.CreateToken(store.Token{Name: "ci", Kind: store.TokenAgent, Databases: []store.DatabaseGrant{
+		{Servers: store.Scope{All: true}, Databases: []string{"shop"}, Actions: []string{store.DBBackup}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.ok("token save ci --server "+srv.URL+" --token-stdin", secret+"\n")
+
+	if out := h.ok("tool list --token-name ci", ""); !strings.Contains(out, "db_backup") {
+		t.Errorf("tool list:\n%s", out)
+	}
+	out := h.ok("tool show db_backup --token-name ci", "")
+	if !strings.Contains(out, "airlock tool run db_backup -- --database DATABASE [options]") || strings.Contains(out, "Targets:") {
+		t.Errorf("tool show:\n%s", out)
+	}
+	if out := h.ok("tool run db_list --token-name ci", ""); !strings.Contains(out, `"server": "dev"`) {
+		t.Errorf("db_list:\n%s", out)
+	}
+	h.fails("tool run db_list --token-name ci --target web-1", "", ExitUsage, "takes no --target")
+	h.fails("tool run db_backup --token-name ci --dry-run -- --database dev/shop --exclude users --exclude pay_*", "", ExitError, "target_unavailable")
 }
 
 func TestParseWhen(t *testing.T) {

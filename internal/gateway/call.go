@@ -36,6 +36,7 @@ const (
 	CodeRateLimited       = "rate_limited"
 	CodeUnauthorized      = "unauthorized"
 	CodeOutputMismatch    = "output_mismatch"
+	CodeRefused           = "refused"
 	CodeInternal          = "internal"
 )
 
@@ -244,6 +245,9 @@ func (g *Gateway) invoke(ctx context.Context, who access.Principal, tok store.To
 	}
 	if name == builtin.RunCommand && g.cfg.Shells != nil {
 		return g.runCommand(ctx, who, tok, cat, raw, reqID, start)
+	}
+	if t := databaseTools[name]; t != nil && g.cfg.Databases != nil && cat.databases.offers(name) {
+		return g.databaseCall(ctx, who, cat, name, t, raw, reqID, start)
 	}
 	e := cat.tools[name]
 	if e == nil {

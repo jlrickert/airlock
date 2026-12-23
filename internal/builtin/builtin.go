@@ -8,6 +8,7 @@ package builtin
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/jlrickert/airlock/internal/spec"
@@ -132,6 +133,24 @@ const (
 	RunCommand = "run_command"
 )
 
+// Tools for databases, which the gateway answers too. They are listed for
+// tokens with database grants, by what those allow.
+const (
+	DBList     = "db_list"
+	DBInspect  = "db_inspect"
+	DBTransfer = "db_transfer"
+	DBBackup   = "db_backup"
+	DBBackups  = "db_backups"
+	DBRestore  = "db_restore"
+	DBCreate   = "db_create"
+	DBDrop     = "db_drop"
+	DBJob      = "db_job"
+)
+
+// gatewayTools are the names of the tools the gateway answers itself.
+var gatewayTools = []string{ListTargets, ReadOutput, RunCommand,
+	DBList, DBInspect, DBTransfer, DBBackup, DBBackups, DBRestore, DBCreate, DBDrop, DBJob}
+
 // TagsMeta is the key in an MCP tool's _meta that carries the tool's
 // tags, so an agent (and airlock tool list) can filter as a token does.
 const TagsMeta = "airlock/tags"
@@ -139,7 +158,7 @@ const TagsMeta = "airlock/tags"
 // Reserved reports whether a script may not use the name.
 func Reserved(name string) bool {
 	_, ok := tools[name]
-	return ok || name == ListTargets || name == RunCommand || name == ReadOutput
+	return ok || slices.Contains(gatewayTools, name)
 }
 
 // AllTags maps each built-in tool to its tags.
