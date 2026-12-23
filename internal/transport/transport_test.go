@@ -48,3 +48,22 @@ func TestDest(t *testing.T) {
 		t.Errorf("socket: %q", got)
 	}
 }
+
+func TestDestAddr(t *testing.T) {
+	for _, c := range []struct {
+		to       Dest
+		addr     string
+		onServer bool
+		text     string
+	}{
+		{Dest{Port: 5432}, "127.0.0.1:5432", true, "port 5432"},
+		{Dest{Host: "127.0.0.1", Port: 5432}, "127.0.0.1:5432", true, "127.0.0.1:5432"},
+		{Dest{Host: "::1", Port: 5432}, "[::1]:5432", true, "[::1]:5432"},
+		{Dest{Host: "db.internal", Port: 5432}, "db.internal:5432", false, "db.internal:5432"},
+		{Dest{Socket: "/run/pg"}, "/run/pg", true, "socket /run/pg"},
+	} {
+		if _, addr := c.to.Addr(); addr != c.addr || c.to.OnServer() != c.onServer || c.to.String() != c.text {
+			t.Errorf("%+v: %s %v %s", c.to, addr, c.to.OnServer(), c.to)
+		}
+	}
+}

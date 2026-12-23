@@ -555,15 +555,13 @@ func (t *Transport) Uninstall(ctx context.Context, conn store.Connection) error 
 // connection, separate from tool runs; each tunnel is its own SSH channel.
 // The client stays in the pool while any tunnel is open.
 func (t *Transport) Dial(ctx context.Context, conn store.Connection, to transport.Dest) (net.Conn, error) {
-	network, addr, what := "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(to.Port)), to.String()
-	if to.Socket != "" {
-		network, addr = "unix", to.Socket
-	}
+	what := to.String()
+	network, addr := to.Addr()
 	cl, err := t.acquireKey(ctx, conn, conn.Name+tunnelPool)
 	if err != nil {
 		return nil, err
 	}
-	if t.cfg.TunnelLanes > 1 && conn.RunnerMode != store.RunnerNone {
+	if t.cfg.TunnelLanes > 1 && conn.RunnerMode != store.RunnerNone && to.OnServer() {
 		if c, ok, err := t.dialLanes(ctx, conn, cl, network, addr, what); ok {
 			if err != nil {
 				t.release(cl)
