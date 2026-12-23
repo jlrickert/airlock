@@ -235,28 +235,41 @@ func (a *Authority) Allow(p Principal, act Action) (Principal, store.Connection,
 	return held, conn, nil
 }
 
+// stands checks that p's credential is still accepted. It returns the
+// agent token p acts as, as it is now, or nil for anyone else.
+func (a *Authority) stands(p *Principal) (*store.Token, error) {
+	if p.cred != nil {
+		if err := p.cred(); err != nil {
+			return nil, err
+		}
+	}
+	if p.agent == nil {
+		return nil, nil
+	}
+	cur, err := a.Store.CurrentToken(*p.agent)
+	if err != nil {
+		return nil, refuse(ErrGone, "token revoked, replaced or expired")
+	}
+	if !cur.AllowsAddr(p.addr) {
+		return nil, refuse(ErrGone, "address not allowed")
+	}
+	return &cur, nil
+}
+
 // permits is the one check: may p do act right now? A zero act asks only
 // whether the credential stands.
 func (a *Authority) permits(p *Principal, act Action) (store.Connection, error) {
 	var none store.Connection
-	if p.cred != nil {
-		if err := p.cred(); err != nil {
-			return none, err
-		}
+	tok, err := a.stands(p)
+	if err != nil || act == (Action{}) {
+		return none, err
 	}
-	var tok *store.Token
-	if p.agent != nil {
-		cur, err := a.Store.CurrentToken(*p.agent)
-		if err != nil {
-			return none, refuse(ErrGone, "token revoked, replaced or expired")
+	if act.Database != (store.DatabaseRef{}) {
+		db, err := a.database(p, tok, act)
+		if err == nil && p.db != nil && !db.same(p.db) {
+			err = refuse(ErrGone, "the database, or the tables allowed of it, changed")
 		}
-		if !cur.AllowsAddr(p.addr) {
-			return none, refuse(ErrGone, "address not allowed")
-		}
-		tok = &cur
-	}
-	if act == (Action{}) {
-		return none, nil
+		return db.Conn, err
 	}
 	conn, err := a.Store.GetConnection(act.Connection)
 	if err != nil {

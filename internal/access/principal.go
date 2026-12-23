@@ -59,6 +59,11 @@ type Action struct {
 	// on offer there: a port or a service, or a shell when Shell is set
 	// too.
 	Reach bool
+	// Database is the database to use, or a server alone, and DBAction what
+	// for: one of store.DBActions, or "" to look at it. See
+	// Authority.Database.
+	Database store.DatabaseRef
+	DBAction string
 }
 
 // Principal is who is acting, as the audit log names them, and the
@@ -85,6 +90,8 @@ type Principal struct {
 	// named as it stood then.
 	act Action
 	was *store.Service
+	// db is the database Database let the principal use, as it stood then.
+	db *Database
 	// also is an extra condition from With.
 	also func() bool
 }

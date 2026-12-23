@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 
 	"github.com/jlrickert/airlock/internal/protocol"
@@ -83,15 +84,45 @@ type Dialer interface {
 }
 
 // Dest is where a tunnel ends on the server: a unix socket when Socket
-// is set, and otherwise Port on 127.0.0.1.
+// is set, and otherwise Port on 127.0.0.1, or on Host. Only a database
+// the owner put on another machine than its connection's has a Host: no
+// client names one.
 type Dest struct {
+	Host   string
 	Port   int
 	Socket string
 }
 
-func (d Dest) String() string {
+// Addr is the network and address of the destination, as the server dials
+// it.
+func (d Dest) Addr() (network, addr string) {
 	if d.Socket != "" {
+		return "unix", d.Socket
+	}
+	host := d.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return "tcp", net.JoinHostPort(host, strconv.Itoa(d.Port))
+}
+
+// OnServer reports whether the destination is on the server itself, where
+// the runner may carry it: the runner dials nothing else.
+func (d Dest) OnServer() bool {
+	if d.Socket != "" || d.Host == "" {
+		return true
+	}
+	a, err := netip.ParseAddr(d.Host)
+	return err == nil && a.IsLoopback()
+}
+
+func (d Dest) String() string {
+	switch {
+	case d.Socket != "":
 		return "socket " + d.Socket
+	case d.Host != "":
+		_, addr := d.Addr()
+		return addr
 	}
 	return "port " + strconv.Itoa(d.Port)
 }
