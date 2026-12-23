@@ -1,13 +1,13 @@
-//go:build rehearsal
+//go:build installtest
 
-// Package rehearsal runs the real-server acceptance against VM-like hosts:
+// Package installtest checks a release on VM-like hosts:
 // airlockd installed from the release tarball by the README's own commands
 // under the hardened systemd unit, with TLS, and two OpenSSH servers whose
 // authorized_keys is managed by root (Debian and AlmaLinux). See
-// scripts/rehearse.sh, which TestMain runs.
+// scripts/install-test.sh, which TestMain runs.
 //
-// Run with: mise run rehearse. AIRLOCK_REHEARSE_KEEP=1 leaves the hosts up.
-package rehearsal
+// Run with: mise run test:install. AIRLOCK_INSTALLTEST_KEEP=1 leaves the hosts up.
+package installtest
 
 import (
 	"bytes"
@@ -55,17 +55,17 @@ func run(m *testing.M) int {
 		return 1
 	}
 	root = filepath.Dir(wd)
-	dir = filepath.Join(root, ".rehearsal")
-	up := exec.Command(filepath.Join(root, "scripts", "rehearse.sh"), "up")
+	dir = filepath.Join(root, ".installtest")
+	up := exec.Command(filepath.Join(root, "scripts", "install-test.sh"), "up")
 	up.Stdout, up.Stderr = os.Stderr, os.Stderr
 	if err := up.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "rehearse.sh up:", err)
+		fmt.Fprintln(os.Stderr, "install-test.sh up:", err)
 		return 1
 	}
-	if os.Getenv("AIRLOCK_REHEARSE_KEEP") != "1" {
+	if os.Getenv("AIRLOCK_INSTALLTEST_KEEP") != "1" {
 		defer func() {
-			if out, err := exec.Command(filepath.Join(root, "scripts", "rehearse.sh"), "down").CombinedOutput(); err != nil {
-				fmt.Fprintf(os.Stderr, "rehearse.sh down: %v\n%s", err, out)
+			if out, err := exec.Command(filepath.Join(root, "scripts", "install-test.sh"), "down").CombinedOutput(); err != nil {
+				fmt.Fprintf(os.Stderr, "install-test.sh down: %v\n%s", err, out)
 			}
 		}()
 	}
@@ -85,7 +85,7 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
-// on runs a command as root on a rehearsal host.
+// on runs a command as root on a host.
 func on(t *testing.T, host, stdin string, args ...string) string {
 	t.Helper()
 	out, err := onErr(host, stdin, args...)
@@ -96,7 +96,7 @@ func on(t *testing.T, host, stdin string, args ...string) string {
 }
 
 func onErr(host, stdin string, args ...string) (string, error) {
-	c := exec.Command(filepath.Join(root, "scripts", "rehearse.sh"), append([]string{"on", host}, args...)...)
+	c := exec.Command(filepath.Join(root, "scripts", "install-test.sh"), append([]string{"on", host}, args...)...)
 	c.Stdin = strings.NewReader(stdin)
 	out, err := c.CombinedOutput()
 	return string(out), err
@@ -121,7 +121,7 @@ func footprint(t *testing.T, host string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := exec.Command(filepath.Join(root, "scripts", "rehearse.sh"), "on", host,
+	c := exec.Command(filepath.Join(root, "scripts", "install-test.sh"), "on", host,
 		"runuser", "-u", "ops", "--", "sh", "-s", "--", "/etc/ssh/authorized_keys/%u")
 	c.Stdin = bytes.NewReader(b)
 	var out, errb bytes.Buffer
@@ -164,8 +164,8 @@ func eventually(t *testing.T, what string, f func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// TestRehearsal runs the steps in order; later steps build on earlier ones.
-func TestRehearsal(t *testing.T) {
+// TestInstall runs the steps in order; later steps build on earlier ones.
+func TestInstall(t *testing.T) {
 	type step struct {
 		name string
 		f    func(*testing.T)
@@ -177,6 +177,7 @@ func TestRehearsal(t *testing.T) {
 		{"acceptance", testAcceptance},
 		{"tunnels", testTunnels},
 		{"shells", testShells},
+		{"databases", testDatabases},
 		{"operations", testOperations},
 		{"vault", testVault},
 		{"journal", testJournal},
@@ -210,9 +211,9 @@ func testUnit(t *testing.T) {
 	score, _ := strconv.ParseFloat(m[1], 64)
 	t.Logf("systemd-analyze security airlockd: %.1f", score)
 	if score > 2.0 {
-		t.Errorf("exposure %.1f, was 1.4 when the rehearsal was written", score)
+		t.Errorf("exposure %.1f, was 1.4 when this was written", score)
 	}
-	if out := sh(t, "gw", "sudo -u airlock airlockd config check --config "+cfgPath); !strings.Contains(out, "tls certificate: airlock.rehearsal.test, localhost, expires") {
+	if out := sh(t, "gw", "sudo -u airlock airlockd config check --config "+cfgPath); !strings.Contains(out, "tls certificate: airlock.install.test, localhost, expires") {
 		t.Errorf("config check:\n%s", out)
 	}
 	if out := sh(t, "gw", "sudo -u airlock airlockd status --config "+cfgPath); !strings.Contains(out, "vault: unlocked") {
@@ -258,8 +259,8 @@ func testTLS(t *testing.T) {
 			t.Errorf("metrics from %s: %d, want 403", hostCIDR, resp.StatusCode)
 		}
 	}
-	out := on(t, "client", "", "curl", "-fsS", "http://airlock.rehearsal.test:9464/metrics")
-	if !strings.Contains(out, `airlock_build_info{version="0.0.0-rehearsal"} 1`) || !strings.Contains(out, "airlock_vault_sealed 0") {
+	out := on(t, "client", "", "curl", "-fsS", "http://airlock.install.test:9464/metrics")
+	if !strings.Contains(out, `airlock_build_info{version="0.0.0-dev"} 1`) || !strings.Contains(out, "airlock_vault_sealed 0") {
 		t.Errorf("metrics from the client:\n%s", out)
 	}
 }
@@ -267,7 +268,7 @@ func testTLS(t *testing.T) {
 // testGUI: password sign-in over HTTPS with a __Host- cookie, HSTS and the
 // CSP, then a CSRF-protected sign-out.
 func testGUI(t *testing.T) {
-	const pw = "rehearsal owner password 7f3a"
+	const pw = "install test owner password 7f3a"
 	sh(t, "gw", "printf '%s\\n' '"+pw+"' | sudo -u airlock airlockd owner set-password --config "+cfgPath+" --password-stdin")
 	c := httpClient()
 	var cookie *http.Cookie
@@ -346,8 +347,8 @@ func testAcceptance(t *testing.T) {
 		before[s] = footprint(t, s)
 	}
 	on(t, "client", "", "mkdir", "-p", "/root/tools")
-	for _, src := range []string{filepath.Join(root, "dev", "fixtures", "tools"), filepath.Join(root, "dev", "rehearsal", "tools")} {
-		if out, err := exec.Command(filepath.Join(root, "scripts", "engine.sh"), "cp", src+"/.", "airlock-rh-client:/root/tools/").CombinedOutput(); err != nil {
+	for _, src := range []string{filepath.Join(root, "dev", "fixtures", "tools"), filepath.Join(root, "dev", "installtest", "tools")} {
+		if out, err := exec.Command(filepath.Join(root, "scripts", "engine.sh"), "cp", src+"/.", "airlock-inst-client:/root/tools/").CombinedOutput(); err != nil {
 			t.Fatalf("copy tools: %v\n%s", err, out)
 		}
 	}
@@ -356,7 +357,7 @@ func testAcceptance(t *testing.T) {
 		return strings.Fields(on(t, s, "", "ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub"))[1]
 	}
 	f1, f2 := fp("srv-1"), fp("srv-2")
-	common := []string{"--user", "ops", "--credential", "ops-key", "--tag", "rehearsal"}
+	common := []string{"--user", "ops", "--credential", "ops-key", "--tag", "installtest"}
 	cli(t, append([]string{"connection", "create", "srv-1", "--host", "srv-1", "--host-key-fingerprint", f1,
 		"--root", "logs=/var/log/app", "--tunnel-port", "8080"}, common...)...)
 	cli(t, append([]string{"connection", "create", "srv-2", "--host", "srv-2", "--host-key-fingerprint", f2,
@@ -364,14 +365,14 @@ func testAcceptance(t *testing.T) {
 	cli(t, append([]string{"connection", "create", "srv-1-bare", "--host", "srv-1", "--host-key-fingerprint", f1,
 		"--runner-mode", "none"}, common...)...)
 
-	secret := regexp.MustCompile(`alk_\S+`).FindString(cli(t, "token", "create", "agent", "--tag", "rehearsal",
+	secret := regexp.MustCompile(`alk_\S+`).FindString(cli(t, "token", "create", "agent", "--tag", "installtest",
 		"--all-tools", "--cidr", hostCIDR, "--expires", "1d"))
 	if secret == "" {
 		t.Fatal("no agent token")
 	}
 	// The token is bound to this machine's address: from the client it is refused.
 	out := on(t, "client", "", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Authorization: Bearer "+secret,
-		"-H", "Content-Type: application/json", "-d", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "https://airlock.rehearsal.test:8443/mcp")
+		"-H", "Content-Type: application/json", "-d", `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "https://airlock.install.test:8443/mcp")
 	if out == "200" {
 		t.Errorf("the agent token worked from outside its CIDR")
 	}
@@ -452,7 +453,7 @@ func testAcceptance(t *testing.T) {
 
 func connect(t *testing.T, secret string) *mcp.ClientSession {
 	t.Helper()
-	c := mcp.NewClient(&mcp.Implementation{Name: "rehearsal", Version: "1"}, nil)
+	c := mcp.NewClient(&mcp.Implementation{Name: "installtest", Version: "1"}, nil)
 	tr := &http.Transport{TLSClientConfig: tlsConfig()}
 	cs, err := c.Connect(ctx(t), &mcp.StreamableClientTransport{
 		Endpoint:   apiURL + "/mcp",
@@ -534,7 +535,7 @@ kill $p`)
 	out = sh(t, "client", `
 rm -f /root/.ssh/known_hosts
 ssh -i /root/.ssh/me -p 2222 -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes \
-  -N -L 15081:localhost:8080 srv-1@airlock.rehearsal.test 2>/tmp/ssh.err &
+  -N -L 15081:localhost:8080 srv-1@airlock.install.test 2>/tmp/ssh.err &
 p=$!
 i=0; until curl -sf http://127.0.0.1:15081/hello.txt >/dev/null 2>&1 || [ $i -ge 100 ]; do sleep 0.2; i=$((i+1)); done
 curl -sf http://127.0.0.1:15081/big.bin | sha256sum
@@ -549,7 +550,7 @@ ssh-keygen -lf /root/.ssh/known_hosts`)
 		t.Errorf("endpoint host key: status %q, client saw:\n%s", fpr, out)
 	}
 	if _, err := onErr("client", "", "sh", "-c",
-		"ssh -i /root/.ssh/me -p 2222 -o BatchMode=yes srv-1@airlock.rehearsal.test true"); err == nil {
+		"ssh -i /root/.ssh/me -p 2222 -o BatchMode=yes srv-1@airlock.install.test true"); err == nil {
 		t.Errorf("the SSH endpoint ran a command")
 	}
 
@@ -587,7 +588,7 @@ func testShells(t *testing.T) {
 	if out, err := onErr("client", "", "airlock", "shell", "srv-1", "--", "exit 7"); err == nil || !strings.Contains(err.Error(), "7") {
 		t.Errorf("exit code of a remote command: %v\n%s", err, out)
 	}
-	out := sh(t, "client", "ssh -i /root/.ssh/me -p 2222 -o BatchMode=yes srv-1@airlock.rehearsal.test 'id -un; hostname'")
+	out := sh(t, "client", "ssh -i /root/.ssh/me -p 2222 -o BatchMode=yes srv-1@airlock.install.test 'id -un; hostname'")
 	if !strings.Contains(out, "ops") || !strings.Contains(out, "srv-1") {
 		t.Errorf("ssh command through the endpoint:\n%s", out)
 	}
@@ -668,6 +669,70 @@ sshd -t && systemctl reload sshd`)
 	}
 }
 
+// testDatabases: with the client programs installed as on any gateway that
+// moves databases, the service copies, backs up and restores them from
+// inside its sandbox.
+func testDatabases(t *testing.T) {
+	sh(t, "gw", "apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client mariadb-client >/dev/null 2>&1")
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(root, "dev", "target", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const pw = "install-test-db"
+	on(t, "srv-1", "create role app login createdb password '"+pw+"';\ncreate database shop owner app;\n\\c shop\nset role app;\n"+read("shop.postgresql.sql"),
+		"runuser", "-u", "postgres", "--", "psql", "-q", "-v", "ON_ERROR_STOP=1")
+	on(t, "srv-1", "create database blog; create user app@127.0.0.1 identified by '"+pw+"'; grant all on *.* to app@127.0.0.1;\nuse blog;\n"+read("blog.mariadb.sql"),
+		"mariadb")
+
+	postgres := func(db string) string {
+		return on(t, "srv-1", `select 'orders', count(*), md5(string_agg(o::text, ',' order by id)) from orders o
+union all select 'order_items', count(*), md5(string_agg(i::text, ',' order by order_id, line)) from order_items i
+union all select 'logins', count(*), md5(string_agg(l::text, ',' order by id)) from logins l
+union all select 'users', count(*), md5(string_agg(u::text, ',' order by id)) from users u`,
+			"runuser", "-u", "postgres", "--", "psql", "-tA", "-v", "ON_ERROR_STOP=1", "-d", db)
+	}
+	mariadb := func(db string) string {
+		out := on(t, "srv-1", "checksum table users, posts, comments; select count(*) from comments;", "mariadb", "-N", db)
+		return strings.ReplaceAll(out, db+".", "")
+	}
+	for _, e := range []struct {
+		server, engine, db string
+		rows               func(string) string
+		spoil              []string
+	}{
+		{"pg", "postgresql", "shop", postgres, []string{"runuser", "-u", "postgres", "--", "psql", "-q", "-d", "dev_shop", "-c", "delete from order_items"}},
+		{"maria", "mariadb", "blog", mariadb, []string{"mariadb", "dev_blog", "-e", "delete from comments"}},
+	} {
+		on(t, "client", pw+"\n", "airlock", "dbserver", "create", e.server, "--connection", "srv-1", "--engine", e.engine,
+			"--user", "app", "--password-stdin")
+		from, to := e.server+"/"+e.db, e.server+"/dev_"+e.db
+		want := e.rows(e.db)
+		cli(t, "database", "transfer", from, to, "--create-database")
+		if got := e.rows("dev_" + e.db); got != want {
+			t.Errorf("%s copied to %s:\n%s", from, to, diffLines(want, got))
+		}
+		backup := regexp.MustCompile(`bak_\w+`).FindString(cli(t, "database", "backup", from))
+		if backup == "" {
+			t.Fatalf("no backup of %s", from)
+		}
+		on(t, "srv-1", "", e.spoil...)
+		if e.rows("dev_"+e.db) == want {
+			t.Fatalf("%s is still whole", to)
+		}
+		cli(t, "backup", "restore", backup, "--to", to, "--replace")
+		if got := e.rows("dev_" + e.db); got != want {
+			t.Errorf("%s restored into %s:\n%s", backup, to, diffLines(want, got))
+		}
+	}
+	// What is kept is for the service's account alone.
+	if out := sh(t, "gw", "find /var/lib/airlock/backups -perm /077; find /var/lib/airlock/backups ! -user airlock"); out != "" {
+		t.Errorf("backups others can reach:\n%s", out)
+	}
+}
+
 // testOperations: audit log rotation by logrotate and reload, a renewed
 // certificate by reload, the backup timer's unit, a restore drill.
 func testOperations(t *testing.T) {
@@ -682,7 +747,7 @@ func testOperations(t *testing.T) {
 	// A renewed certificate is served after a reload, without a restart.
 	pid := strings.TrimSpace(on(t, "gw", "", "systemctl", "show", "-p", "MainPID", "--value", "airlockd"))
 	sh(t, "gw", `cd /root/ca
-openssl req -newkey ed25519 -nodes -subj /CN=airlock.rehearsal.test -keyout key2.pem -out req2.pem 2>/dev/null
+openssl req -newkey ed25519 -nodes -subj /CN=airlock.install.test -keyout key2.pem -out req2.pem 2>/dev/null
 openssl x509 -req -in req2.pem -CA ca.pem -CAkey ca.key -days 7 -extfile ext -set_serial 4242 -out cert2.pem 2>/dev/null
 install -m 644 cert2.pem /etc/airlock/tls/cert.pem
 install -m 640 -g airlock key2.pem /etc/airlock/tls/key.pem

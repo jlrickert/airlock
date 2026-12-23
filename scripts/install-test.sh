@@ -1,29 +1,30 @@
 #!/bin/sh
-# Real-server rehearsal: installs airlock the way the README tells a user
+# The install test's hosts: installs airlock the way the README tells a user
 # to, from the release tarball, on VM-like hosts with systemd as PID 1, and
-# leaves them running for the rehearsal tests (go test -tags rehearsal
-# ./rehearsal/). Nothing here touches the dev or integration stacks.
+# leaves them running for the tests (go test -tags installtest
+# ./installtest/). Nothing here touches the dev or integration stacks.
 #
-#   rehearse.sh up      build the release and images, start the hosts, install
-#   rehearse.sh down    remove the hosts, the network and .rehearsal/
-#   rehearse.sh on HOST CMD...   run CMD as root on gw, srv-1, srv-2 or client
+#   install-test.sh up      build the release and images, start the hosts, install
+#   install-test.sh down    remove the hosts, the network and .installtest/
+#   install-test.sh on HOST CMD...   run CMD as root on gw, srv-1, srv-2 or client
 #
-# Hosts (network airlock-rehearsal, 10.89.77.0/24):
-#   gw      10.89.77.10  airlock.rehearsal.test; airlockd from the tarball under
+# Hosts (network airlock-installtest, 10.89.77.0/24):
+#   gw      10.89.77.10  airlock.install.test; airlockd from the tarball under
 #                        the deploy/ unit. Published on 127.0.0.1: 19443 (API),
 #                        19444 (GUI), 19422 (SSH endpoint), 19464 (metrics).
-#   srv-1   10.89.77.31  Debian, OpenSSH, root-managed authorized_keys
+#   srv-1   10.89.77.31  Debian, OpenSSH, root-managed authorized_keys,
+#                        PostgreSQL and MariaDB on the loopback
 #   srv-2   10.89.77.32  AlmaLinux 9, same
 #   client  10.89.77.20  the owner's CLI (linux tarball), trusts the CA
 #
-# State (CA, owner token) is in .rehearsal/ (gitignored).
+# State (CA, owner token) is in .installtest/ (gitignored).
 set -eu
 unset CDPATH
 cd "$(dirname "$0")/.."
 root=$(pwd)
-dir="$root/.rehearsal"
-net=airlock-rehearsal
-pre=airlock-rh
+dir="$root/.installtest"
+net=airlock-installtest
+pre=airlock-inst
 version=0.0.0-dev
 engine() { scripts/engine.sh "$@"; }
 on() { h="$1"; shift; engine exec -i "$pre-$h" "$@"; }
@@ -32,8 +33,8 @@ on() { h="$1"; shift; engine exec -i "$pre-$h" "$@"; }
 # published port: podman machine forwards through gvproxy, otherwise the
 # bridge's gateway.
 host_cidr() {
-  if [ -n "${AIRLOCK_REHEARSE_HOST_CIDR:-}" ]; then
-    echo "$AIRLOCK_REHEARSE_HOST_CIDR"
+  if [ -n "${AIRLOCK_INSTALLTEST_HOST_CIDR:-}" ]; then
+    echo "$AIRLOCK_INSTALLTEST_HOST_CIDR"
   elif [ "$(engine_name)" = podman ] && podman machine inspect >/dev/null 2>&1; then
     echo 192.168.127.1/32
   else
@@ -164,29 +165,29 @@ up() {
   mise run release:dry >/dev/null 2>&1 || { echo "mise run release:dry failed" >&2; exit 1; }
   echo "== images"
   for img in gateway server server-alma client; do
-    engine build -q -t "localhost/airlock-rehearsal/$img" -f "dev/rehearsal/$img.Containerfile" dev/rehearsal >/dev/null
+    engine build -q -t "localhost/airlock-installtest/$img" -f "dev/installtest/$img.Containerfile" dev/installtest >/dev/null
   done
   engine network create --subnet 10.89.77.0/24 "$net" >/dev/null
-  run_host gw 10.89.77.10 localhost/airlock-rehearsal/gateway --network-alias airlock.rehearsal.test \
+  run_host gw 10.89.77.10 localhost/airlock-installtest/gateway --network-alias airlock.install.test \
     -p 127.0.0.1:19443:8443 -p 127.0.0.1:19444:19444 -p 127.0.0.1:19422:2222 -p 127.0.0.1:19464:9464
-  run_host srv-1 10.89.77.31 localhost/airlock-rehearsal/server
-  run_host srv-2 10.89.77.32 localhost/airlock-rehearsal/server-alma
+  run_host srv-1 10.89.77.31 localhost/airlock-installtest/server
+  run_host srv-2 10.89.77.32 localhost/airlock-installtest/server-alma
   engine run -d --name "$pre-client" --hostname client --network "$net" --ip 10.89.77.20 \
-    -e SSL_CERT_FILE=/etc/rehearsal/ca.pem -e XDG_CONFIG_HOME=/root/.config \
-    localhost/airlock-rehearsal/client >/dev/null
+    -e SSL_CERT_FILE=/etc/installtest/ca.pem -e XDG_CONFIG_HOME=/root/.config \
+    localhost/airlock-installtest/client >/dev/null
   wait_systemd gw srv-1 srv-2
 
   echo "== CA and server certificate"
   on gw sh -eu -c '
     mkdir -p /root/ca && cd /root/ca
-    openssl req -x509 -newkey ed25519 -nodes -days 7 -subj "/CN=airlock rehearsal CA" \
+    openssl req -x509 -newkey ed25519 -nodes -days 7 -subj "/CN=airlock install test CA" \
       -keyout ca.key -out ca.pem 2>/dev/null
-    openssl req -newkey ed25519 -nodes -subj /CN=airlock.rehearsal.test -keyout key.pem -out req.pem 2>/dev/null
-    printf "subjectAltName=DNS:airlock.rehearsal.test,DNS:localhost,IP:127.0.0.1\n" > ext
+    openssl req -newkey ed25519 -nodes -subj /CN=airlock.install.test -keyout key.pem -out req.pem 2>/dev/null
+    printf "subjectAltName=DNS:airlock.install.test,DNS:localhost,IP:127.0.0.1\n" > ext
     openssl x509 -req -in req.pem -CA ca.pem -CAkey ca.key -days 7 -extfile ext -out cert.pem 2>/dev/null'
   on gw cat /root/ca/ca.pem > "$dir/ca.pem"
-  on client mkdir -p /etc/rehearsal
-  on client sh -c 'cat > /etc/rehearsal/ca.pem' < "$dir/ca.pem"
+  on client mkdir -p /etc/installtest
+  on client sh -c 'cat > /etc/installtest/ca.pem' < "$dir/ca.pem"
 
   hc=$(host_cidr)
   echo "$hc" > "$dir/host_cidr"
@@ -195,15 +196,15 @@ up() {
   echo "== CLI on the client"
   engine cp "dist/airlock_${version}_linux_$a.tar.gz" "$pre-client:/root/"
   on client sh -eu -c "cd /root && tar -xzf airlock_${version}_linux_$a.tar.gz && install -m 755 airlock_${version}_linux_$a/airlock /usr/local/bin/"
-  on client airlock login --server https://airlock.rehearsal.test:8443 --token-stdin < "$dir/owner.token"
+  on client airlock login --server https://airlock.install.test:8443 --token-stdin < "$dir/owner.token"
 
   cat <<EOF
 == ready
   GUI       https://localhost:19444  (CA: $dir/ca.pem)
   API       https://localhost:19443
-  shell     scripts/rehearse.sh on client bash
-  tests     go test -tags rehearsal ./rehearsal/
-  remove    scripts/rehearse.sh down
+  shell     scripts/install-test.sh on client bash
+  tests     go test -tags installtest ./installtest/
+  remove    scripts/install-test.sh down
 EOF
 }
 
@@ -215,7 +216,7 @@ case "${1:-}" in
     on "$@"
     ;;
   *)
-    echo "usage: rehearse.sh up|down|on HOST CMD..." >&2
+    echo "usage: install-test.sh up|down|on HOST CMD..." >&2
     exit 2
     ;;
 esac
