@@ -61,3 +61,10 @@ const (
 	RunnerUploaded  = "uploaded"  // ephemeral runner uploaded for this call
 	RunnerNone      = "none"      // runner mode none: nothing is placed
 )
+
+// DatabaseServerCreate records a database server, with the password to log
+// in with.
+type DatabaseServerCreate struct {
+	store.DatabaseServer
+	Password string `json:"password,omitempty"`
+}

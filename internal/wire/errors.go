@@ -26,6 +26,9 @@ const (
 	CodeBreaker      = "breaker_open"
 	CodeRunner       = "runner_failed"
 	CodeInternal     = "internal"
+	// CodeDatabase is a database server, or a client program, that refused
+	// or failed.
+	CodeDatabase = "database_failed"
 	// CodeAccessRequired is a recording read without its pass.
 	CodeAccessRequired = "access_required"
 	// Limits and unreachable servers.

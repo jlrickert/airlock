@@ -1,5 +1,6 @@
 // Package live is the registry of what is open through airlockd right
-// now: tunnels, shells and logins to the SSH endpoint. It holds the
+// now: tunnels, shells, logins to the SSH endpoint and jobs on databases.
+// It holds the
 // per-connection limits, knows which tunnels and shells belong to which
 // login, and ends whatever stops being allowed: one watcher checks every
 // open session's principal when the store changes.
@@ -23,6 +24,8 @@ const (
 	Tunnel Class = "tunnel"
 	Shell  Class = "shell"
 	Login  Class = "login"
+	// Job is a transfer, backup or restore of a database.
+	Job Class = "job"
 )
 
 // Why a session ended, in its close record. Shells add their own.
@@ -263,7 +266,7 @@ func (r *Registry) Close(ctx context.Context) error {
 	}
 }
 
-// Session is one live tunnel, shell or login.
+// Session is one live tunnel, shell, login or job.
 type Session struct {
 	r      *Registry
 	class  Class
