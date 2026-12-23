@@ -1856,8 +1856,8 @@ Then, with the connection in kept mode:
    nothing: `authorized_keys` untouched, nothing left in home, nothing
    running.
 
-`mise run rehearse` runs this whole list against throwaway hosts first; see
-[Rehearsal](#rehearsal).
+`mise run test:install` runs this whole list against throwaway hosts first; see
+[Install test](#install-test).
 
 ## Development
 
@@ -1989,13 +1989,13 @@ Pushing the tag releases it (`.goreleaser.yaml`): the archives and
 `HOMEBREW_TAP_GITHUB_TOKEN` secret. The first line of `notes.md` is a title;
 the rest is the release's notes.
 
-### Rehearsal
+### Install test
 
 ```sh
-mise run rehearse      # builds the release, then installs and checks it on systemd hosts
+mise run test:install   # builds the release, then installs and checks it on systemd hosts
 ```
 
-The rehearsal (`rehearsal/`, `scripts/rehearse.sh`) installs airlock the
+The install test (`installtest/`, `scripts/install-test.sh`) installs airlock the
 way this README says, on hosts that behave like VMs: systemd as PID 1, the
 release tarball, the setup commands above run verbatim (extracted from this
 file, so they cannot drift), the hardened `deploy/` unit, TLS from a
@@ -2007,15 +2007,16 @@ kills), TLS 1.3 only, GUI sign-in over HTTPS, the acceptance list above with
 a real sshd, then uninstalled), recorded commands over HTTPS
 and SSH with transcripts private to the service, certificate logins set up
 both ways (`TrustedUserCAKeys` on AlmaLinux, a `cert-authority` line on
-Debian) with a source address, logrotate and reload, a
+Debian) with a source address, a PostgreSQL and a MariaDB database copied,
+backed up and restored by the service, logrotate and reload, a
 certificate renewal by reload, the backup timer's unit and a restore, and a
 vault that starts sealed without its credential. The hosts use
-`127.0.0.1:19443`, `19444`, `19422` and `19464` and the `airlock-rehearsal`
-network; `AIRLOCK_REHEARSE_KEEP=1` leaves them up (`scripts/rehearse.sh on
-client bash` for a shell, `scripts/rehearse.sh down` to remove them). The
+`127.0.0.1:19443`, `19444`, `19422` and `19464` and the `airlock-installtest`
+network; `AIRLOCK_INSTALLTEST_KEEP=1` leaves them up (`scripts/install-test.sh on
+client bash` for a shell, `scripts/install-test.sh down` to remove them). The
 `deploy/` units run as shipped; in a container systemd cannot give the
 backup unit its own network namespace and says so, which is the one setting
-the rehearsal does not exercise. It is not part of CI.
+this test does not exercise. It is not part of CI.
 
 ## License
 

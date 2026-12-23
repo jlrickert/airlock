@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shared setup for the rehearsal servers, run at image build. It makes a
+# Shared setup for the install test's servers, run at image build. It makes a
 # box that looks managed: authorized_keys lives under /etc/ssh, owned by
 # root (config management places keys; airlock must never write them), the
 # login user has a noisy shell startup and a few dotfiles, and a service
@@ -7,7 +7,7 @@
 set -eu
 useradd --create-home --shell /bin/bash ops
 install -d -m 755 /etc/ssh/authorized_keys
-cat > /etc/ssh/sshd_config.d/10-rehearsal.conf <<'CONF'
+cat > /etc/ssh/sshd_config.d/10-installtest.conf <<'CONF'
 AuthorizedKeysFile /etc/ssh/authorized_keys/%u
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -16,7 +16,7 @@ AllowTcpForwarding yes
 CONF
 # A banner printed before any interactive check: a common slip that shows
 # whether airlock copes with stray output from startup files.
-printf 'echo "*** rehearsal server: authorised use only ***"\n' > /home/ops/.bashrc
+printf 'echo "*** test server: authorised use only ***"\n' > /home/ops/.bashrc
 printf '. ~/.bashrc\necho "last backup: ok"\n' > /home/ops/.bash_profile
 printf '[user]\n\tname = ops\n' > /home/ops/.gitconfig
 install -d -m 700 /home/ops/notes
@@ -30,7 +30,7 @@ while [ "$i" -le 200 ]; do
   i=$((i + 1))
 done
 chmod 644 /var/log/app/app.log
-echo "hello from the rehearsal" > /srv/files/hello.txt
+echo "hello from the install test" > /srv/files/hello.txt
 cat > /etc/systemd/system/files.service <<'UNIT'
 [Unit]
 Description=Loopback-only file server (tunnel target)

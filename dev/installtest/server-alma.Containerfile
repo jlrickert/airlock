@@ -1,4 +1,4 @@
-# Rehearsal server (AlmaLinux 9): a second distribution for the static
+# Install test server (AlmaLinux 9): a second distribution for the static
 # runner and for runner mode none. See server-setup.sh.
 FROM docker.io/library/almalinux:9
 RUN dnf -y install systemd openssh-server python3 procps-ng findutils \
