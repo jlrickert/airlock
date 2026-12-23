@@ -259,6 +259,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
 		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
 		SessionTimeout: time.Duration(cfg.API.SessionTimeout),
+		Databases:      d.databases,
 		Shells:         d.shells, CommandOutput: int(cfg.Shells.MaxOutput),
 		Outputs: gateway.OutputsConfig{TTL: time.Duration(cfg.Outputs.TTL), MaxSize: int(cfg.Outputs.MaxSize),
 			MaxMemory: int(cfg.Outputs.MaxMemory)},

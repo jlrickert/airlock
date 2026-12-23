@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,16 +16,20 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/builtin"
+	"github.com/jlrickert/airlock/internal/database"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/protocol"
 	"github.com/jlrickert/airlock/internal/recording"
 	"github.com/jlrickert/airlock/internal/shell"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/testcert"
 	"github.com/jlrickert/airlock/internal/transport"
 	"github.com/jlrickert/airlock/internal/transport/fake"
 	"github.com/jlrickert/airlock/internal/vault"
@@ -190,11 +195,46 @@ func setupLeak(t *testing.T) *leakEnv {
 		_, err := st.SetConnectionSecret("web-1", "CANARYSECRETNAME", []byte("canarysecretvalue"), k)
 		return err
 	})
+	// Database servers: their address, login and connection, and the
+	// policies on them.
+	cert, ca := testcert.New(t, time.Now().Add(time.Hour), "canarycert.internal")
+	direct, _ := testcert.PostgreSQL(t, &cert)
+	for _, d := range []store.DatabaseServer{
+		{Name: "test", Description: "The test server.", Tags: []string{"prod"}, Host: "canarydbhost.internal", Port: 47915},
+		{Name: "dev", Host: "localhost", Port: direct, CA: ca},
+		{Name: "maria", Engine: store.EngineMariaDB, Host: "canarydbhost.internal", Compress: true},
+		{Name: "canaryhiddendb"},
+	} {
+		d.Connection, d.User = "web-1", "canarydbuser"
+		if d.Engine == "" {
+			d.Engine = store.EnginePostgreSQL
+		}
+		if d.Name == "dev" { // airlockd connects to this one itself, and finds a certificate for another name
+			d.Connection = ""
+		}
+		must(t, func() error { _, err := st.CreateDatabaseServer(d); return err })
+		must(t, func() error { _, err := st.SetDatabasePassword(d.Name, []byte("canarydbpassword"), k); return err })
+	}
+	for _, p := range []store.DatabasePolicy{
+		{Name: "canarypolicy", Description: "canarypolicytext", Databases: []string{"shop"}, DenyTables: []string{"canarytable"}},
+		{Name: "canarypolicy2", Databases: []string{"canarycloseddb"}},
+	} {
+		p.Servers.Names = []string{"test"}
+		must(t, func() error { _, err := st.CreateDatabasePolicy(p); return err })
+	}
 	tr := &fake.Transport{}
 	reg := live.New(live.Config{Store: st})
+	vs := &vault.State{}
+	vs.Set(k)
+	dbs, err := database.New(database.Config{Store: st, Vault: vs, Transport: tr, Access: access.New(st, nil), Live: reg,
+		BackupsDir: filepath.Join(t.TempDir(), "canarybackups")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dbs.Close)
 	t.Cleanup(func() { _ = reg.Close(context.Background()) })
 	shells := shell.New(shell.Config{Store: st, Transport: tr, Recordings: &recording.Store{Dir: filepath.Join(t.TempDir(), "rec")}, Live: reg})
-	gw := New(Config{Store: st, Transport: tr, Shells: shells})
+	gw := New(Config{Store: st, Transport: tr, Shells: shells, Databases: dbs})
 	t.Cleanup(gw.Close)
 	srv := httptest.NewServer(gw.Handler())
 	t.Cleanup(srv.Close)
@@ -211,6 +251,7 @@ func setupLeak(t *testing.T) *leakEnv {
 			"47914", "canarysocket", "canarystream", "canaryparam",
 			"canarydenied", "canarydenytag", "canaryoutside", "canaryouttag",
 			"canarysecretname", "canarysecretvalue",
+			"canarydbhost", "47915", "canarycert", "x509", "certificate", fmt.Sprintf(":%d", direct), fmt.Sprintf("port %d", direct), "canarypolicy", "canarytable", "canarycloseddb", "canarydbuser", "canarydbpassword", "canaryhiddendb", "canarybackups", "compress",
 		},
 		hostKey: hostKey.Public,
 	}
@@ -479,6 +520,51 @@ func TestLeak(t *testing.T) {
 	try(sh, builtin.RunCommand, map[string]any{"target": "web-2", "command": "uptime"})
 	try(sh, builtin.RunCommand, map[string]any{"target": "web-1", "command": "uptime", "timeout": "1y"})
 	try(sh, builtin.RunCommand, map[string]any{"target": "web-1"})
+
+	db := le.connect(tok(store.Token{Name: canaryToken + "-db", Databases: []store.DatabaseGrant{
+		{Servers: store.Scope{Names: []string{"test"}}, Actions: []string{store.DBRead, store.DBBackup}},
+		{Servers: store.Scope{Names: []string{"dev", "maria"}}, Actions: store.DBActions()}}}))
+	le.cap.set("database tools listing")
+	if !slices.Contains(toolNames(t, db), builtin.DBTransfer) {
+		t.Fatal("db_transfer is not listed")
+	}
+	databaseCalls := func() {
+		for _, c := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{builtin.DBList, map[string]any{}},
+			{builtin.DBList, map[string]any{"x": 1}},
+			{builtin.DBInspect, map[string]any{"database": "test/shop"}},
+			{builtin.DBInspect, map[string]any{"database": "maria/blog"}},
+			{builtin.DBInspect, map[string]any{"database": "nope/shop"}},
+			{builtin.DBInspect, map[string]any{"database": 5}},
+			{builtin.DBTransfer, map[string]any{"from": "test/shop", "to": "dev/shop"}},
+			{builtin.DBTransfer, map[string]any{"from": "test/shop", "to": "dev/shop", "dry_run": true}},
+			{builtin.DBTransfer, map[string]any{"from": "test/shop", "to": "test/shop"}},
+			{builtin.DBTransfer, map[string]any{"from": "test/shop", "to": "dev/shop", "where": map[string]any{"orders": "1=1"}}},
+			{builtin.DBBackup, map[string]any{"database": "test/shop", "snapshot": true}},
+			{builtin.DBBackup, map[string]any{"database": "test/shop"}},
+			{builtin.DBBackups, map[string]any{}},
+			{builtin.DBRestore, map[string]any{"backup": "bak_000000000000", "to": "dev/shop"}},
+			{builtin.DBInspect, map[string]any{"database": "shop"}},
+			{builtin.DBList, map[string]any{"server": "test"}},
+			{builtin.DBList, map[string]any{"server": "nope"}},
+			{builtin.DBCreate, map[string]any{"database": "dev/x"}},
+			{builtin.DBCreate, map[string]any{"database": "test/x"}},
+			{builtin.DBDrop, map[string]any{"database": "dev/x"}},
+			{builtin.DBDrop, map[string]any{"database": "dev/x", "dry_run": true}},
+			{builtin.DBJob, map[string]any{}},
+			{builtin.DBJob, map[string]any{"job": "job_000000000000", "wait": "1ms"}},
+		} {
+			try(db, c.tool, c.args)
+		}
+	}
+	for i, failure := range le.failingErrors() {
+		le.cap.set(fmt.Sprintf("database transport error %d", i))
+		le.tr.TunnelFunc = func(context.Context, store.Connection, int) (net.Conn, error) { return nil, failure }
+		databaseCalls()
+	}
 
 	le.cap.set("revoked mid-session")
 	must(t, func() error { return le.st.RevokeToken(canaryToken) })

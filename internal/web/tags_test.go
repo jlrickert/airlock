@@ -42,33 +42,33 @@ func listed(t *testing.T, h *harness, query string, names ...string) string {
 
 func TestScriptFilters(t *testing.T) {
 	h := setup(t, nil)
-	saveTagged(t, h.st, "db_backup", "shell", true, "db", "risky")
+	saveTagged(t, h.st, "nightly_backup", "shell", true, "db", "risky")
 	saveTagged(t, h.st, "db_size", "python", false, "db")
 	saveTagged(t, h.st, "restart_app", "bash", true, "ops")
 	h.login(testPassword)
 
-	names := []string{"db_backup", "db_size", "restart_app", "read_file"}
+	names := []string{"nightly_backup", "db_size", "restart_app", "read_file"}
 	for query, want := range map[string]string{
-		"":                          "db_backup db_size restart_app read_file",
-		"?q=db":                     "db_backup db_size",
+		"":                          "nightly_backup db_size restart_app read_file",
+		"?q=db":                     "nightly_backup db_size",
 		"?q=OPS":                    "restart_app",
-		"?tag=db":                   "db_backup db_size",
-		"?tag=db&tag=risky":         "db_backup",
+		"?tag=db":                   "nightly_backup db_size",
+		"?tag=db&tag=risky":         "nightly_backup",
 		"?tag=files":                "read_file",
 		"?tag=builtin":              "read_file",
-		"?tag=script":               "db_backup db_size restart_app",
+		"?tag=script":               "nightly_backup db_size restart_app",
 		"?tag=python":               "db_size",
-		"?tag=writes&q=db":          "db_backup",
+		"?tag=writes&q=db":          "nightly_backup",
 		"?type=python":              "db_size",
 		"?type=built-in":            "read_file",
-		"?type=cobol":               "db_backup db_size restart_app read_file",
-		"?kind=script":              "db_backup db_size restart_app",
+		"?type=cobol":               "nightly_backup db_size restart_app read_file",
+		"?kind=script":              "nightly_backup db_size restart_app",
 		"?kind=builtin":             "read_file",
-		"?writes=1":                 "db_backup restart_app",
+		"?writes=1":                 "nightly_backup restart_app",
 		"?writes=1&tag=ops":         "restart_app",
 		"?q=nothing-like-it":        "",
 		"?tag=db&kind=builtin":      "",
-		"?tag=":                     "db_backup db_size restart_app read_file",
+		"?tag=":                     "nightly_backup db_size restart_app read_file",
 		"?tag=db&type=shell&q=x":    "",
 		"?tag=no-tag-like-this-one": "",
 	} {

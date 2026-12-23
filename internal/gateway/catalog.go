@@ -37,6 +37,8 @@ type catalog struct {
 	shell []string
 	// services are the tunnel services the token may open, by connection.
 	services map[string][]TargetService
+	// databases are the database servers it may use databases on.
+	databases agentDatabases
 }
 
 // buildCatalog computes a token's tools: every current script that is not
@@ -117,7 +119,8 @@ func buildCatalog(st *store.Store, tok store.Token) (*catalog, error) {
 		sort.Strings(e.targets)
 	}
 	sort.Strings(c.shell)
-	return c, nil
+	c.databases, err = databasesOf(st, tok, conns)
+	return c, err
 }
 
 // mcpTool renders an entry as the MCP tool an agent sees.
