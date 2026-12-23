@@ -13,10 +13,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jlrickert/airlock/internal/database"
 	"github.com/jlrickert/airlock/internal/spec"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/stripe"
@@ -54,6 +56,9 @@ type Config struct {
 	Shells Shells `json:"shells"`
 	// Recordings says where shell recordings go and how long they stay.
 	Recordings Recordings `json:"recordings"`
+	// Databases says how airlockd works on the databases behind the
+	// connections.
+	Databases Databases `json:"databases"`
 	// Outputs bounds output kept for agents to read later (read_output),
 	// when a tool or run_command prints more than it may return.
 	Outputs Outputs `json:"outputs"`
@@ -147,6 +152,52 @@ type Recordings struct {
 	Dir       string        `json:"dir,omitempty"`
 	Retention spec.Duration `json:"retention,omitempty"`
 	MaxSize   spec.Size     `json:"max_size,omitempty"`
+}
+
+// Databases configures the work on databases.
+type Databases struct {
+	// Programs are the client programs that are not on airlockd's PATH, by
+	// name: pg_dump, psql, mariadb-dump and mariadb.
+	Programs map[string]string `json:"programs,omitempty"`
+	// MaxJobs is how many transfers, backups and restores run at once (4),
+	// and MaxDuration how long one may (12h).
+	MaxJobs     int           `json:"max_jobs,omitempty"`
+	MaxDuration spec.Duration `json:"max_duration,omitempty"`
+	// BackupsDir is where backups are kept (state_dir/backups), and
+	// MaxBackups how much room they may take in all (20GiB). They are not
+	// encrypted, and airlockd backup leaves them out.
+	BackupsDir string    `json:"backups_dir,omitempty"`
+	MaxBackups spec.Size `json:"max_backups,omitempty"`
+}
+
+// BackupsPath is where database backups go.
+func (c *Config) BackupsPath() string {
+	if c.Databases.BackupsDir != "" {
+		return c.Databases.BackupsDir
+	}
+	return filepath.Join(c.StateDir, "backups")
+}
+
+func (d *Databases) check() []string {
+	var p, known []string
+	if d.MaxJobs < 0 || d.MaxBackups < 0 {
+		p = append(p, "databases limits must not be negative")
+	}
+	if d.BackupsDir != "" && !filepath.IsAbs(d.BackupsDir) {
+		p = append(p, "databases.backups_dir must be an absolute path")
+	}
+	for _, names := range database.ProgramNames {
+		known = append(known, names...)
+	}
+	slices.Sort(known)
+	for name, path := range d.Programs {
+		if !slices.Contains(known, name) {
+			p = append(p, fmt.Sprintf("databases.programs: %q is not one of %s", name, strings.Join(known, ", ")))
+		} else if !filepath.IsAbs(path) {
+			p = append(p, fmt.Sprintf("databases.programs: %s must be an absolute path", name))
+		}
+	}
+	return p
 }
 
 // RecordingsPath is where shell recordings go.
@@ -287,6 +338,7 @@ func (c *Config) check() error {
 	if d := c.Recordings.Dir; d != "" && !filepath.IsAbs(d) {
 		p = append(p, "recordings.dir must be an absolute path")
 	}
+	p = append(p, c.Databases.check()...)
 	if c.Web != nil {
 		p = append(p, c.Web.check()...)
 	}

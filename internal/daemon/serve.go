@@ -20,6 +20,7 @@ import (
 	"github.com/jlrickert/airlock/internal/api"
 	"github.com/jlrickert/airlock/internal/approval"
 	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/database"
 	"github.com/jlrickert/airlock/internal/gateway"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/metrics"
@@ -94,6 +95,7 @@ type airlockd struct {
 	recordings *recording.Store
 	tunnels    *tunnel.Service
 	shells     *shell.Service
+	databases  *database.Service
 	gw         *gateway.Gateway
 	own        *owner.Service
 	// api serves /api/v1 and /mcp, and tunnels, and shells too; ssh and gui are nil
@@ -221,6 +223,12 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 	// channels outlive http.Server.Shutdown, so closing the registry ends
 	// them and waits for their close records.
 	d.authority = access.New(st, events)
+	// Jobs on databases let go of what they hold before their service does.
+	d.onClose(func() {
+		if d.databases != nil {
+			d.databases.Close()
+		}
+	})
 	d.sessions = live.New(live.Config{Store: st, Grants: d.authority.Grants})
 	d.onClose(func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -241,6 +249,12 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 			IdleTimeout:   time.Duration(cfg.Shells.IdleTimeout),
 			MaxDuration:   time.Duration(cfg.Shells.MaxDuration),
 		}})
+	if d.databases, err = database.New(database.Config{Store: st, Vault: vs, Transport: tr, Access: d.authority, Audit: events,
+		Live: d.sessions, Log: log, Programs: database.Programs{Paths: cfg.Databases.Programs},
+		BackupsDir: cfg.BackupsPath(), BackupsMax: int64(cfg.Databases.MaxBackups),
+		MaxJobs: cfg.Databases.MaxJobs, JobTime: time.Duration(cfg.Databases.MaxDuration)}); err != nil {
+		return d, fmt.Errorf("databases: %w", err)
+	}
 	d.gw = gateway.New(gateway.Config{
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
 		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
