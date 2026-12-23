@@ -69,7 +69,7 @@ func (s *Service) UpdateToken(who audit.Actor, name string, in store.Token) (sto
 		}
 		t.Connections, t.Tools = in.Connections, in.Tools
 		t.CIDRs, t.RatePerMinute, t.Expires = in.CIDRs, in.RatePerMinute, in.Expires
-		t.TunnelPorts, t.Services, t.Shell = in.TunnelPorts, in.Services, in.Shell
+		t.TunnelPorts, t.Services, t.Shell, t.Databases = in.TunnelPorts, in.Services, in.Shell, in.Databases
 		return nil
 	})
 	if err != nil {
