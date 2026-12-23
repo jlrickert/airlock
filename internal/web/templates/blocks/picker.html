@@ -1,16 +1,17 @@
 {{/* The token picker. */}}
 
-{{/* picker: a pick, of a token's connections or tools. The All switch,
-     then each tag in use and each name with a — / Allow / Deny choice.
+{{/* picker: a pick, of connections, tools or database servers. The All switch,
+     then each tag in use and each name with a — / Allow / Deny choice
+     (or the pick's own words).
      With script, a search narrows the list, it shows what is chosen or
      everything, and sets every match at once (picker.js). */}}
 {{define "picker"}}
 {{- $p := .}}
 {{- template "field" (checkbox $p.AllName (print "All " $p.Noun) (checked $p.All) (small "including ones added later")
-  (help (print "About all " $p.Noun) "With all on, Allow below changes nothing; only what is denied is left out."))}}
+  (help (print "About all " $p.Noun) (print "With all on, " $p.Allow " below changes nothing: only " $p.Deny " counts.")))}}
 <search class="picker-search" hidden data-picker-list="#{{$p.Key}}-pick" data-picker-all="#f-{{$p.AllName}}">
   <div class="field">
-    <label for="{{$p.Key}}-search">Find a tag or {{if eq $p.Key "conn"}}connection{{else}}tool{{end}}</label>
+    <label for="{{$p.Key}}-search">Find a tag or {{$p.One}}</label>
     <input type="search" id="{{$p.Key}}-search" aria-controls="{{$p.Key}}-pick" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
   </div>
   <div class="picker-tools">
@@ -20,8 +21,8 @@
     </div>
     <p class="picker-shown" role="status" data-picker-shown></p>
     <div class="picker-bulk" role="group" aria-label="Set every match" hidden data-picker-bulk>
-      <button type="button" class="button quiet" data-picker-set="allow" aria-controls="{{$p.Key}}-pick">Allow all <span data-picker-n></span></button>
-      <button type="button" class="button quiet" data-picker-set="deny" aria-controls="{{$p.Key}}-pick">Deny all <span data-picker-n></span></button>
+      <button type="button" class="button quiet" data-picker-set="allow" aria-controls="{{$p.Key}}-pick">{{$p.Allow}} all <span data-picker-n></span></button>
+      <button type="button" class="button quiet" data-picker-set="deny" aria-controls="{{$p.Key}}-pick">{{$p.Deny}} all <span data-picker-n></span></button>
       <button type="button" class="button quiet" data-picker-set="" aria-controls="{{$p.Key}}-pick">Clear all <span data-picker-n></span></button>
     </div>
   </div>
@@ -33,13 +34,13 @@
   <ul class="picker-list">
     {{- range $p.Tags}}
     <li data-picker-search="{{.Search}}">
-      <div class="picker-what"><span class="chip">{{.Value}}</span> <small>{{if .Missing}}{{.Description}}{{else}}{{.Count}} {{if eq $p.Key "conn"}}connection{{else}}tool{{end}}{{if ne .Count 1}}s{{end}}{{end}}</small>{{if .Auto}} <span class="state" title="airlock sets this tag itself">auto</span>{{end}}</div>
-      {{- template "tri" (tri (print $p.Key "-tag:" .Value) (print "Tag " .Value) .State)}}
+      <div class="picker-what"><span class="chip">{{.Value}}</span> <small>{{if .Missing}}{{.Description}}{{else}}{{.Count}} {{$p.One}}{{if ne .Count 1}}s{{end}}{{end}}</small>{{if .Auto}} <span class="state" title="airlock sets this tag itself">auto</span>{{end}}</div>
+      {{- template "tri" (tri (print $p.Key "-tag:" .Value) (print "Tag " .Value) .State $p)}}
     </li>
     {{- end}}
   </ul>
   {{- else}}
-  <p class="empty">No {{if eq $p.Key "conn"}}connection{{else}}tool{{end}} has a tag yet. {{if eq $p.Key "conn"}}Tag connections on their Settings tab.{{else}}Tag scripts with <code>"tags"</code> in their definition.{{end}}</p>
+  <p class="empty">No {{$p.One}} has a tag yet. {{codeText $p.TagHint}}</p>
   {{- end}}
   </section>
   <section class="picker-part">
@@ -49,7 +50,7 @@
     {{- range $p.Names}}
     <li data-picker-search="{{.Search}}">
       <div class="picker-what"><code>{{.Value}}</code>{{if .Builtin}} <span class="state">built-in</span>{{end}}{{if .Writes}} <span class="state warn">writes</span>{{end}}{{with .Description}} <small>{{.}}</small>{{end}}{{if .Tags}}<ul class="chips">{{range .Tags}}<li><span class="chip">{{.}}</span></li>{{end}}</ul>{{end}}</div>
-      {{- template "tri" (tri (print $p.Key ":" .Value) .Value .State)}}
+      {{- template "tri" (tri (print $p.Key ":" .Value) .Value .State $p)}}
     </li>
     {{- end}}
   </ul>
@@ -59,15 +60,15 @@
   </section>
   <p class="empty" hidden data-picker-none>Nothing matches.</p>
   <p class="empty" hidden data-picker-empty="chosen">Nothing chosen yet. Search, or show all.</p>
-  <p class="empty" hidden data-picker-empty="all">All {{$p.Noun}}, including ones added later; none denied. Search, or show all, to deny some.</p>
+  <p class="empty" hidden data-picker-empty="all">All {{$p.Noun}}, including ones added later; none left out. Search, or show all, to leave some out.</p>
 </div>
 {{end}}
 
-{{/* tri: a Tri (tri NAME LABEL STATE). A — / Allow / Deny radio set. */}}
+{{/* tri: a Tri (tri NAME LABEL STATE PICK). A — / Allow / Deny radio set. */}}
 {{define "tri"}}
 <div class="segmented" role="radiogroup" aria-label="{{.Label}}">
   <label><input type="radio" name="{{.Name}}" value=""{{if eq .State ""}} checked{{end}}><span aria-hidden="true">—</span><span class="visually-hidden">Neither</span></label>
-  <label class="allow"><input type="radio" name="{{.Name}}" value="allow"{{if eq .State "allow"}} checked{{end}}>Allow</label>
-  <label class="deny"><input type="radio" name="{{.Name}}" value="deny"{{if eq .State "deny"}} checked{{end}}>Deny</label>
+  <label class="allow"><input type="radio" name="{{.Name}}" value="allow"{{if eq .State "allow"}} checked{{end}}>{{.Allow}}</label>
+  <label class="deny"><input type="radio" name="{{.Name}}" value="deny"{{if eq .State "deny"}} checked{{end}}>{{.Deny}}</label>
 </div>
 {{end}}

@@ -184,3 +184,29 @@
   {{- range $scheme := (list "light" "dark")}}<span class="swatch" data-theme="{{$}}" data-scheme="{{$scheme}}">Aa<i class="sw-link"></i><i class="sw-accent"></i><i class="sw-ok"></i><i class="sw-warn"></i><i class="sw-err"></i></span>{{end -}}
 </span>
 {{- end}}
+
+{{/* words: a list of strings, each a chip that links nowhere. */}}
+{{define "words"}}
+{{- if .}}<ul class="chips">{{range .}}<li><span class="chip">{{.}}</span></li>{{end}}</ul>{{end}}
+{{- end}}
+
+{{/* patterns: patterns as code, comma-separated, or "none". */}}
+{{define "patterns"}}<span>{{range $i, $p := .}}{{if $i}}, {{end}}<code>{{$p}}</code>{{else}}none{{end}}</span>{{end}}
+
+{{/* backup-row: a wire.Backup in a table of cols "Backup" "Database"
+     "Taken" "What" "Size". */}}
+{{define "backup-row"}}
+<tr>
+  <th scope="row" data-label="Backup"><a href="/backups/{{.ID}}"><code>{{.ID}}</code></a></th>
+  <td data-label="Database">{{template "backup-of" .}}</td>
+  <td data-label="Taken">{{when .Created}}</td>
+  <td data-label="What">{{if .Partial}}part{{else}}whole{{end}}, {{len .Tables}} table{{if ne (len .Tables) 1}}s{{end}}{{if eq .Kind "recovery"}}, for recovery{{end}}</td>
+  <td data-label="Size" class="num">{{size64 .Size}}</td>
+</tr>
+{{- end}}
+
+{{/* backup-of: the database a wire.Backup was taken of. */}}
+{{define "backup-of"}}{{if .Gone}}<code>{{.Database}}</code> <small>server forgotten</small>{{else}}<a href="{{dburl .Database}}"><code>{{.Database}}</code></a>{{end}}{{end}}
+
+{{/* job-badge: a wire.DatabaseJob's state. */}}
+{{define "job-badge"}}<span class="state{{if eq .State "done"}} ok{{else if eq .State "failed"}} err{{else if eq .State "stopped"}} warn{{end}}">{{.State}}</span>{{end}}

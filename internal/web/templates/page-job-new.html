@@ -1,0 +1,76 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . $d.Heading (crumbs (crumb "/databases" "Databases") (crumb "/jobs" "Jobs")))}}
+{{- range $d.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- with $d.Plan}}
+{{- template "section" (section "plan" "What it would do" "job-plan" . status (help "Nothing has been written. Press the button below to start."))}}
+{{- end}}
+<form method="post" action="/jobs">
+  {{- template "csrf" .CSRF}}
+  <input type="hidden" name="kind" value="{{$d.Kind}}">
+  <div class="unit-grid">
+  {{- template "section" (section "what" "What" "job-what" $d stack)}}
+  {{- if ne $d.Kind "backup"}}
+  {{- template "section" (section "into" "Into" "job-into" $d stack)}}
+  {{- end}}
+  {{- template "section" (section "tables" "Tables" "job-tables" $d stack (help "Leave both empty to take everything: tables, views, routines and events."))}}
+  {{- if ne $d.Kind "restore"}}
+  {{- template "section" (section "rows" "Rows" "job-rows" $d stack (help "Leave these empty to take every row."))}}
+  {{- end}}
+  </div>
+  <p class="actions page-actions">
+    <button type="submit" class="button quiet" name="do" value="plan">Preview</button>
+    <button type="submit" class="button" name="do" value="run">{{$d.Verb}}</button>
+    <a class="button quiet" href="/jobs">Cancel</a>
+  </p>
+</form>
+{{end}}
+
+{{define "job-what"}}
+{{- if eq .Kind "restore"}}
+{{- template "field" (selectbox "backup" "Backup" .Backups (selected .Backup) (blank "Choose one") required)}}
+{{- else}}
+{{- template "field" (selectbox "from_server" "Server" .Servers (selected .From.Server) (blank "Choose one") required)}}
+{{- template "field" (field "from_name" "Database" (value .From.Name) (maxlength 64) (capitalize "none") (autocomplete "off") (suggest "/jobs/names" "f-from_server") required)}}
+{{- if eq .Kind "transfer"}}
+{{- template "field" (radios "content" "Take" .Contents (selected .Content))}}
+{{- end}}
+{{- template "field" (checkbox "snapshot" "One snapshot" (checked .Snapshot) (small "slower, and consistent") (help "Reads everything in one transaction, so that every table is as it was at one moment."))}}
+{{- end}}
+{{end}}
+
+{{define "job-into"}}
+{{- template "field" (selectbox "to_server" "Server" .Servers (selected .To.Server) (blank "Choose one") required)}}
+{{- template "field" (field "to_name" "Database" (value .To.Name) (maxlength 64) (capitalize "none") (autocomplete "off") (suggest "/jobs/names" "f-to_server") required (hint "One that is there, or a new name with the box below ticked."))}}
+{{- if eq .Kind "restore"}}
+{{- template "field" (checkbox "replace" "Replace what is there" (checked .Replace) (hint "Needed when the database holds anything. Only what the backup also holds is replaced."))}}
+{{- end}}
+{{- template "field" (checkbox "create_database" "Create the database if its server does not have it" (checked .Create))}}
+{{- template "field" (checkbox "no_recovery" "Skip the recovery backup" (checked .NoRecover) (hint "Before anything is replaced, airlock backs up what would be lost. Without that backup it is gone for good."))}}
+{{end}}
+
+{{/* database-names: a list of names, the options of a datalist. */}}
+{{define "database-names"}}{{range .}}<option value="{{.}}"></option>{{end}}{{end}}
+
+{{define "job-tables"}}
+{{- template "field" (field "tables" "Only these" (value .Tables) (rows 3) (hint "One per line: a name (`orders`), a glob (`orders_*`) or a regular expression between slashes (`/^log_/`)."))}}
+{{- template "field" (field "exclude" "All but these" (value .Exclude) (rows 3) (hint "Written the same way."))}}
+{{end}}
+
+{{define "job-rows"}}
+{{- template "field" (field "limit" "Most rows of each table" (type "number") (value .Limit) (inputmode "numeric") (hint "The newest are taken."))}}
+{{- template "field" (field "time_column" "Time column" (value .TimeColumn) (maxlength 128) (capitalize "none") (autocomplete "off") (hint "Such as `created_at`. It says which rows are new, in every table that has it."))}}
+{{- template "field" (field "since" "From (UTC)" (type "datetime-local") (value .Since))}}
+{{- template "field" (field "until" "Until (UTC)" (type "datetime-local") (value .Until))}}
+{{end}}
+
+{{define "job-plan"}}
+<dl class="facts">
+  {{- range .First}}<dt>First</dt><dd>{{.}}</dd>{{end}}
+  <dt>Steps</dt><dd>{{len .Steps}}{{with .Bytes}}, about {{size64 .}}{{end}}</dd>
+  {{- range .Notices}}<dt>Note</dt><dd>{{.}}</dd>{{end}}
+</dl>
+<details><summary>Every step</summary><ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol></details>
+{{end}}

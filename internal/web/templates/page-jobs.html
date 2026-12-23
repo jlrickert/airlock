@@ -1,0 +1,28 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Jobs" (help "Transfers, backups, restores and drops since airlockd started, for a week. A job goes on when you leave the page, and ends when the token that started it is revoked.") (actions "jobs-actions" nil) (tabs "Databases" $d.Areas))}}
+<div id="job-list" hx-get="/jobs/list" hx-trigger="poll" hx-swap="innerHTML" data-poll="3000">
+  {{- template "job-list" $d}}
+</div>
+{{end}}
+
+{{define "jobs-actions"}}
+<a class="button" href="/jobs/new?kind=transfer">Transfer</a>
+<a class="button quiet" href="/jobs/new?kind=backup">Back up</a>
+<a class="button quiet" href="/jobs/new?kind=restore">Restore</a>
+{{- end}}
+
+{{define "job-list"}}
+{{- template "section" (section "jobs" "All jobs" "table" (table "job-row" .Jobs (cols "Job" "State" "By" "Started" "Took" "Moved:num") (empty "None since airlockd started.")) (count (len .Jobs)))}}
+{{end}}
+
+{{define "job-row"}}
+<tr>
+  <th scope="row" data-label="Job"><a href="/jobs/{{.ID}}">{{.Title}}</a></th>
+  <td data-label="State">{{template "job-badge" .DatabaseJob}}{{if .Running}} <small>{{.Finished}} of {{.Total}} steps</small>{{end}}</td>
+  <td data-label="By"><code>{{.By}}</code></td>
+  <td data-label="Started">{{when .Started}}</td>
+  <td data-label="Took">{{.Took}}</td>
+  <td data-label="Moved" class="num">{{size64 .Bytes}}</td>
+</tr>
+{{- end}}

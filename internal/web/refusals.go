@@ -78,7 +78,7 @@ func statusOf(code string) int {
 		return http.StatusTooManyRequests
 	case wire.CodeSealed:
 		return http.StatusServiceUnavailable
-	case wire.CodeUnreachable, wire.CodeAuthFailed, wire.CodeHostKey, wire.CodeBreaker, wire.CodeRunner:
+	case wire.CodeUnreachable, wire.CodeAuthFailed, wire.CodeHostKey, wire.CodeBreaker, wire.CodeRunner, wire.CodeDatabase:
 		return http.StatusBadGateway
 	}
 	return http.StatusInternalServerError

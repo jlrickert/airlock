@@ -1,0 +1,60 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- $s := $d.Server.Name}}
+{{- template "pagehead" (pagehead . $d.Name mono (crumbs (crumb "/databases" "Databases") (crumbcode (print "/databases/" $s) $s)) (actions "database-actions" $d))}}
+{{- with $d.LookError}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- with $d.Contents}}
+{{- template "database-contents" .}}
+{{- end}}
+<div class="unit-grid">
+{{- template "section" (section "policies" "Policies" "rule-policies" $d wide (count (len $d.Policies))
+  (help "The policies about a database of this name on this server. Every agent is held to them, whatever its token says. You are not."))}}
+{{- template "section" (section "agents" "Agent tokens" "rule-uses" $d wide (count (len $d.Uses))
+  (help "The tokens that may use this database now, and what else they have on its server. airlock refuses a token a shell, or a tunnel to the server, while something on it is kept from them. It cannot judge scripts and file tools, so look at those yourself."))}}
+{{- template "section" (section "backups" "Backups" "rule-backups" $d wide (count (len $d.Backups)))}}
+</div>
+{{- template "confirm" (confirm .CSRF "drop-database" (print "Drop " $d.Name "?") (print "/databases/" $s "/drop") "Drop" danger nofill
+  (hidden "database" $d.Name) (open (ne (len $d.DropError) 0)) (errors $d.DropError) (body "database-drop-form" $d))}}
+{{end}}
+
+{{define "database-actions"}}
+<a class="button" href="/jobs/new?kind=transfer&amp;from={{.Ref}}">Transfer</a>
+<a class="button quiet" href="/jobs/new?kind=backup&amp;from={{.Ref}}">Back up</a>
+{{- if and .Contents (not .Server.ReadOnly)}}
+<button type="button" class="button quiet danger" commandfor="drop-database" command="show-modal">Drop</button>
+{{- end}}
+{{- end}}
+
+{{define "database-drop-form"}}
+<p>The database and all it holds are removed from <code>{{.Server.Name}}</code>, once a backup of it is kept on this gateway.</p>
+{{- template "field" (field "confirm" "Type its name to confirm" (maxlength 64) (capitalize "none") (autocomplete "off") required)}}
+{{- template "field" (checkbox "no_recovery" "Skip the backup" (hint "Without it, what the database holds is gone for good."))}}
+{{end}}
+
+{{define "database-contents"}}
+{{- template "section" (section "tables" "Tables" "table" (table "content-row" .Tables (cols "Table" "Rows, about:num" "Size:num" "Columns:num" "Agents" "Part of") (empty "It holds no tables.")) (count (len .Tables)))}}
+{{- if or .Views .Routines .Events}}
+{{- template "section" (section "others" "Besides tables" "content-others" .)}}
+{{- end}}
+{{end}}
+
+{{define "content-row"}}
+<tr>
+  <th scope="row" data-label="Table"><code>{{.Name}}</code></th>
+  <td data-label="Rows, about" class="num">{{.Rows}}</td>
+  <td data-label="Size" class="num">{{size64 .Bytes}}</td>
+  <td data-label="Columns" class="num">{{len .Columns}}</td>
+  <td data-label="Agents">{{if .Withheld}}<span class="state warn">{{.Withheld}}</span>{{else}}by their grants{{end}}</td>
+  <td data-label="Part of">{{range $i, $p := .PartOf}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</td>
+</tr>
+{{- end}}
+
+{{define "content-others"}}
+<dl class="facts">
+  {{- with .Views}}<dt>Views</dt><dd>{{template "patterns" .}}</dd>{{end}}
+  {{- with .Routines}}<dt>Routines</dt><dd>{{template "patterns" .}}</dd>{{end}}
+  {{- with .Events}}<dt>Events</dt><dd>{{template "patterns" .}}</dd>{{end}}
+</dl>
+{{end}}

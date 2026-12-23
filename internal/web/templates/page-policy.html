@@ -1,0 +1,47 @@
+{{define "content"}}
+{{- $f := .Data}}
+{{- $n := $f.Policy.Name}}
+{{- if $f.New}}
+{{- template "pagehead" (pagehead . "New policy" (crumbs (crumb "/databases" "Databases") (crumb "/policies" "Policies")))}}
+{{- else}}
+{{- template "pagehead" (pagehead . $n mono (crumbs (crumb "/databases" "Databases") (crumb "/policies" "Policies")) (actions "policy-actions" nil))}}
+{{- end}}
+{{- range $f.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+<form method="post" action="/policies{{if not $f.New}}/{{$n}}{{end}}">
+  {{- template "csrf" .CSRF}}
+  <div class="unit-grid">
+  {{- template "section" (section "policy" "Policy" "policy-about" $f stack)}}
+  {{- template "section" (section "denies" "What agents may not" "policy-denies" $f stack (help "Leave all of this empty to keep agents out of the databases altogether."))}}
+  {{- template "section" (section "servers" "On which servers" "picker" $f.Pick wide stackwide)}}
+  </div>
+  <p class="actions page-actions">
+    <button type="submit" class="button">{{if $f.New}}Add policy{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/policies">Cancel</a>
+  </p>
+</form>
+{{- if not $f.New}}
+{{- template "confirm" (confirm .CSRF "delete-policy" (print "Delete " $n "?") (print "/policies/" $n "/delete") "Delete" danger
+  (text "Agents are no longer held to it: what their tokens grant is open to them at once."))}}
+{{- end}}
+{{end}}
+
+{{define "policy-actions"}}
+<button type="button" class="button quiet danger" commandfor="delete-policy" command="show-modal">Delete</button>
+{{- end}}
+
+{{define "policy-about"}}
+{{- if .New}}
+{{- template "field" (field "name" "Name" (value .Policy.Name) (error .NameError) (pattern "[a-z][a-z0-9_\\-]{0,62}") (maxlength 63) (capitalize "none") (autocomplete "off") required autofocus (hint "Lowercase letters, digits, - and _, starting with a letter."))}}
+{{- end}}
+{{- template "field" (field "description" "Description (optional)" (value .Policy.Description) (maxlength 200) (autocomplete "off") prose (help "For you. Agents never see a policy or its name, only what is refused."))}}
+{{- template "field" (field "databases" "Databases (optional)" (value .Databases) (rows 3) (hint "Empty for every database, new ones too. One per line: a name (`shop`), a glob (`shop_*`) or a regular expression between slashes (`/^shop_/`)."))}}
+{{end}}
+
+{{define "policy-denies"}}
+{{- template "field" (field "deny_tables" "Take these tables" (value .DenyTables) (rows 4)
+  (help "No agent may transfer, back up or restore them, or see their columns. Partitions and children of a table are kept back with it.")
+  (hint "One per line: a name (`users`, `audit.log`), a glob (`pay_*`) or a regular expression between slashes (`/^log_/`)."))}}
+{{- template "action-boxes" .}}
+{{end}}

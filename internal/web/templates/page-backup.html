@@ -1,0 +1,26 @@
+{{define "content"}}
+{{- $b := .Data}}
+{{- template "pagehead" (pagehead . $b.ID mono (crumbs (crumb "/databases" "Databases") (crumb "/backups" "Backups")) (actions "backup-actions" $b))}}
+{{- template "section" (section "about" "Backup" "backup-about" $b)}}
+{{- template "section" (section "tables" "Tables" "backup-tables" $b (count (len $b.Tables)))}}
+{{- template "confirm" (confirm .CSRF "delete-backup" (print "Delete " $b.ID "?") (print "/backups/" $b.ID "/delete") "Delete" danger
+  (text "Its files are removed from this gateway for good."))}}
+{{end}}
+
+{{define "backup-actions"}}
+<a class="button" href="/jobs/new?kind=restore&amp;backup={{.ID}}">Restore</a>
+<button type="button" class="button quiet danger" commandfor="delete-backup" command="show-modal">Delete</button>
+{{- end}}
+
+{{define "backup-about"}}
+<dl class="facts">
+  <dt>Database</dt><dd>{{template "backup-of" .}}</dd>
+  <dt>Taken</dt><dd>{{when .Created}} by <code>{{.By}}</code>{{if eq .Kind "recovery"}}, before something was replaced or dropped{{end}}</dd>
+  <dt>Server</dt><dd>{{.Engine}} {{.Version}}</dd>
+  <dt>Holds</dt><dd>{{if .Partial}}part of the database{{else}}the whole database{{end}}{{if .Snapshot}}, as it was at one moment{{end}}{{if .WholeOnly}}; it can only be restored whole{{end}}</dd>
+  <dt>Size</dt><dd>{{size64 .Size}} on disk, {{size64 .Bytes}} unpacked</dd>
+  {{- with .RowsFrom}}<dt>Not every row of</dt><dd>{{template "patterns" .}}</dd>{{end}}
+</dl>
+{{end}}
+
+{{define "backup-tables"}}<p>{{template "patterns" .Tables}}</p>{{end}}

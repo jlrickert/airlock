@@ -1,0 +1,17 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Backups" (help "Kept on this gateway until you delete them, as files only airlockd's account can read. They are not encrypted, and `airlockd backup` does not include them.") (actions "backups-actions" $d) (tabs "Databases" $d.Areas))}}
+{{- template "section" (section "backups" "All backups" "backup-list" $d (count (len $d.Backups)))}}
+{{end}}
+
+{{define "backups-actions"}}
+<a class="button" href="/jobs/new?kind=backup">Back up</a>
+{{- if .Backups}}
+<a class="button quiet" href="/jobs/new?kind=restore">Restore</a>
+{{- end}}
+{{- end}}
+
+{{define "backup-list"}}
+<p class="hint">{{size64 .Used}} of {{size64 .Max}} used.</p>
+{{- template "table" (table "backup-row" .Backups (cols "Backup" "Database" "Taken" "What" "Size:num") (empty "None yet."))}}
+{{end}}

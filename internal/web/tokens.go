@@ -101,8 +101,8 @@ type tokenForm struct {
 	Problems     []string
 	Used         *store.TokenUse
 	Help         tokenHelp
-	// Tab is the open tab of a saved token: overview, settings, tools or
-	// activity.
+	// Tab is the open tab of a saved token: overview, settings, tools,
+	// databases or activity.
 	Tab  string
 	Tabs []tabItem
 	// Resolved is what the token reaches now (the tools tab and the
@@ -114,6 +114,12 @@ type tokenForm struct {
 	Targets  []string
 	Activity []auditRow
 	Live     bool
+	// Grants are its database grants and GrantUses what they come to now;
+	// GrantForm is a new one. Databases says the gateway has them at all.
+	Databases bool
+	Grants    []grantRow
+	GrantUses []useRow
+	GrantForm grantForm
 }
 
 // resolvedTool is one row of a token's Tools tab.
@@ -139,7 +145,7 @@ func (t resolvedTool) URL() string {
 
 // tokenTabs are a saved token's tabs. A POST comes from Settings.
 var tokenTabs = tabSet{Base: "/tokens/{name}", Tabs: []tabDef{
-	{"overview", "Overview"}, {"settings", "Settings"}, {"tools", "Tools"}, {"activity", "Activity"},
+	{"overview", "Overview"}, {"settings", "Settings"}, {"tools", "Tools"}, {"databases", "Databases"}, {"activity", "Activity"},
 }, Post: map[string]string{"*": "settings"}}
 
 // tokenActivityRows is how many records the activity tab shows.
@@ -214,7 +220,10 @@ func (s *Server) renderToken(w http.ResponseWriter, r *http.Request, f tokenForm
 	if !f.New {
 		f.Used = s.tokenUsed(f.Token)
 		f.Tab = tokenTabs.of(r)
-		s.fillTokenTabs(&f)
+		if err := s.fillTokenTabs(&f); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		if f.Tab == "tools" {
 			f.ToolList = toolListOf(f, r.URL.Query())
 		}
@@ -273,10 +282,12 @@ func (s *Server) tokenFromForm(r *http.Request) (t store.Token, f tokenForm, exp
 			t.Expires = s.cfg.Now().Add(lifetimes[i].D).UTC().Truncate(time.Second)
 		}
 	}
-	if !t.Connections.Selects() {
+	// A token may be for databases only, which are granted once it exists.
+	onlyDatabases := s.cfg.Owner.Databases != nil && !t.Connections.Selects() && !t.Tools.Selects()
+	if !t.Connections.Selects() && !onlyDatabases {
 		problems = append(problems, "Choose the connections the token reaches: all of them, or some by tag or by name.")
 	}
-	if !t.Tools.Selects() {
+	if !t.Tools.Selects() && !onlyDatabases {
 		problems = append(problems, "Choose the tools the token may call: all of them, or some by tag or by name.")
 	}
 	f.Token = t
@@ -288,6 +299,8 @@ type tokenCreated struct {
 	Token  store.Token
 	Secret string
 	Help   tokenHelp
+	// Databases says it can be granted some.
+	Databases bool
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
@@ -312,7 +325,8 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		s.renderToken(w, r, f, expires, code)
 		return
 	}
-	s.show(w, r, "token-created", "Token "+created.Name, "/tokens", tokenCreated{Token: created, Secret: secret, Help: s.tokenHelp()}, http.StatusCreated)
+	s.show(w, r, "token-created", "Token "+created.Name, "/tokens", tokenCreated{Token: created, Secret: secret, Help: s.tokenHelp(),
+		Databases: s.cfg.Owner.Databases != nil}, http.StatusCreated)
 }
 
 func (s *Server) updateToken(w http.ResponseWriter, r *http.Request) {
@@ -324,6 +338,8 @@ func (s *Server) updateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	in, f, expires, problems := s.tokenFromForm(r)
 	f.Token.Name, f.Token.Kind, f.Token.Hint, f.Token.Created = old.Name, old.Kind, old.Hint, old.Created
+	// The form has no database grants: they are on a tab of their own.
+	in.Databases, f.Token.Databases = old.Databases, old.Databases
 	if old.Kind != store.TokenAgent {
 		problems = []string{"Owner tokens and CLI sessions have no scope to change. Revoke them instead."}
 	}
@@ -363,10 +379,21 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // fillTokenTabs fills what a saved token's tabs show.
-func (s *Server) fillTokenTabs(f *tokenForm) {
+func (s *Server) fillTokenTabs(f *tokenForm) error {
 	t := f.Token
 	if t.Kind == store.TokenAgent {
 		s.resolveToken(f)
+	}
+	f.Databases = s.cfg.Owner.Databases != nil && t.Kind == store.TokenAgent
+	if f.Databases {
+		var err error
+		if f.GrantUses, err = s.grantUses(t.Name); err != nil {
+			return err
+		}
+		f.Grants = grantRows(t.Databases)
+		if f.GrantForm.Pick, err = s.pickServers(f.GrantForm.Grant.Servers); err != nil {
+			return err
+		}
 	}
 	f.Live = s.cfg.Records != nil
 	if f.Tab == "activity" && f.Live {
@@ -387,9 +414,13 @@ func (s *Server) fillTokenTabs(f *tokenForm) {
 			if key == "tools" {
 				tab.Count = len(f.Resolved)
 			}
+		case "databases":
+			tab.Count = len(f.Grants)
+			return f.Databases
 		}
 		return true
 	})
+	return nil
 }
 
 // resolveToken fills what a saved agent token reaches now: the scope as

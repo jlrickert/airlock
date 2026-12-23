@@ -35,6 +35,8 @@
 {{- if $t.Services}}
 {{- template "section" (section "services" "Tunnel services" "token-services" $t (count (len $t.Services)))}}
 {{- end}}
+{{- else if eq $d.Tab "databases"}}
+{{- template "token-databases" .}}
 {{- else if eq $d.Tab "activity"}}
 {{- template "section" (section "activity" "Recent activity" "token-activity" $d (count (len $d.Activity)) (help "The newest records the gateway still holds in memory; its audit log keeps them all."))}}
 {{- else}}
@@ -114,6 +116,7 @@
   <dt>Reaches now</dt><dd>{{with $d.Targets}}{{range $i, $c := .}}{{if $i}}, {{end}}<a href="/connections/{{$c}}"><code>{{$c}}</code></a>{{end}}{{else}}no connection{{end}}</dd>
   <dt>Tools</dt><dd>{{template "scope" $t.Tools}}{{if not $d.ResolveErr}}<a href="/tokens/{{$t.Name}}/tools">{{len $d.Resolved}} now</a>{{end}}</dd>
   <dt>Shells</dt><dd>{{if $t.Shell}}<span class="state warn">allowed</span> where the connection allows them{{else}}no{{end}}</dd>
+  {{- if $d.Databases}}<dt>Databases</dt><dd><a href="/tokens/{{$t.Name}}/databases">{{len $d.GrantUses}} now</a></dd>{{end}}
   {{- with $t.Services}}<dt>Tunnel services</dt><dd>{{range $i, $s := .}}{{if $i}}, {{end}}<code>{{$s}}</code>{{end}}</dd>{{end}}
   {{- with $d.TunnelPorts}}<dt>Tunnel ports</dt><dd>{{.}}</dd>{{end}}
   {{- with $t.CIDRs}}<dt>Addresses</dt><dd>{{range $i, $c := .}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}</dd>{{end}}
@@ -197,4 +200,58 @@ airlock use {{$t.Name}}   # in the project folder</pre>
 {{define "token-activity"}}
 {{- template "activity" (activity .Live .Activity "Nothing recent for this token." (without "actor"))}}
 <p class="actions"><a class="button quiet" href="/audit?actor={{.Token.Name}}">Watch live in Audit</a></p>
+{{end}}
+
+{{define "token-databases"}}
+{{- $d := .Data}}
+{{- $t := $d.Token}}
+{{- range $d.GrantForm.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- template "section" (section "grants" "Grants" "token-grants" (row $d .CSRF) (count (len $d.Grants))
+  (help "What the token may do with databases. A deny in any grant wins, and what a policy denies stays denied whatever a grant says."))}}
+{{- template "section" (section "uses" "What it may use now" "table" (table "use-row" $d.GrantUses (cols "Server" "May" "Kept back" "Look at") (empty "No database.")) (count (len $d.GrantUses))
+  (help "About what it may use" "By the names of the databases, whether there are any yet or not. Look at names what else the token has on the server that could reach what is kept from it, and that airlock cannot judge."))}}
+<form method="post" action="/tokens/{{$t.Name}}/databases">
+  {{- template "csrf" .CSRF}}
+  <div class="unit-grid">
+  {{- template "section" (section "databases" "Add a grant: servers" "picker" $d.GrantForm.Pick wide stackwide)}}
+  {{- template "section" (section "names" "Databases" "grant-names" $d.GrantForm stack)}}
+  {{- template "section" (section "actions" "What it may do" "grant-actions" $d.GrantForm stack)}}
+  {{- template "section" (section "grant-tables" "Tables" "grant-tables" $d.GrantForm stack)}}
+  </div>
+  <p class="actions page-actions"><button type="submit" class="button">Add grant</button></p>
+</form>
+{{end}}
+
+{{define "token-grants"}}
+{{- template "table" (table "grant-row" .It.Grants (cols "Servers" "Databases" "May" "Tables" "") (ctx (row .It.Token.Name .Ctx)) (empty "None: the token may use no database."))}}
+{{end}}
+
+{{define "grant-row"}}
+{{- $g := .It}}
+<tr>
+  <th scope="row" data-label="Servers">{{template "scope" $g.Servers}}</th>
+  <td data-label="Databases">{{if $g.Databases}}{{template "patterns" $g.Databases}}{{else}}every one{{end}}</td>
+  <td data-label="May">{{join $g.Actions}}</td>
+  <td data-label="Tables"><span>{{if $g.Tables}}only {{template "patterns" $g.Tables}}{{else}}all{{end}}{{with $g.DenyTables}}, never {{template "patterns" .}}{{end}}</span></td>
+  <td><button type="button" class="button quiet danger" commandfor="remove-grant-{{$g.ID}}" command="show-modal">Remove</button>
+    {{- template "confirm" (confirm .Ctx.Ctx (print "remove-grant-" $g.ID) "Remove this grant?" (print "/tokens/" .Ctx.It "/databases/remove") "Remove" danger
+      (hidden "grant" $g.Key) (text "Jobs that need it stop within a few seconds."))}}</td>
+</tr>
+{{- end}}
+
+{{define "grant-names"}}
+{{- template "field" (field "databases" "Only of these names (optional)" (value .Databases) (rows 3) (hint "Empty for every database, new ones too. One per line: a name (`shop`), a glob (`shop_*`) or a regular expression between slashes (`/^shop_/`)."))}}
+{{end}}
+
+{{define "grant-actions"}}
+<p class="hint">Any of them also lets it see what the database holds.</p>
+{{- template "action-boxes" .}}
+<p class="hint">Write, create and drop go for whole databases: tables go in a grant of their own. A token that something is kept from may not change that database.</p>
+{{end}}
+
+{{define "grant-tables"}}
+{{- template "field" (field "tables" "Only these (optional)" (value .Tables) (rows 3) (hint "One per line: a name (`orders`), a glob (`orders_*`) or a regular expression between slashes (`/^log_/`)."))}}
+{{- template "field" (field "deny_tables" "Never these (optional)" (value .DenyTables) (rows 3) (hint "Written the same way. They stay kept back whatever another grant of the token says."))}}
 {{end}}

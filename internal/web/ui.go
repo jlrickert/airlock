@@ -144,7 +144,7 @@ type Facts struct {
 }
 
 // Tri is a — / Allow / Deny choice for one name or tag, posted as Name.
-type Tri struct{ Name, Label, State string }
+type Tri struct{ Name, Label, State, Allow, Deny string }
 
 // Col is one column heading of a Table.
 type Col struct {
@@ -206,7 +206,13 @@ type Field struct {
 	// Source is a textarea of code. Validate checks it as it is typed.
 	Source   bool
 	Validate *Validate
+	// Suggest offers values to choose from, or type another.
+	Suggest *Suggest
 }
+
+// Suggest is where a field's suggestions come from: URL answers with the
+// options for what the field From, by its element ID, holds.
+type Suggest struct{ URL, From string }
 
 // Validate is where a field is checked as it is typed: URL answers with
 // markup for the element Target.
@@ -529,7 +535,7 @@ var uiFuncs = template.FuncMap{
 			return ok
 		}}
 	},
-	"tri":   func(name, label, state string) Tri { return Tri{name, label, state} },
+	"tri":   func(name, label, state string, p pick) Tri { return Tri{name, label, state, p.Allow(), p.Deny()} },
 	"facts": func(pairs map[string]string, empty string) Facts { return Facts{pairs, empty} },
 	"status": func() opt {
 		return opt{"status", func(b any) bool { s, ok := b.(*Section); ok = ok && set(&s.Status); return ok }}
@@ -663,6 +669,9 @@ var uiFuncs = template.FuncMap{
 	"source":       func() opt { return fieldOpt("source", func(f *Field) { f.Source = true }) },
 	"validate": func(url, target string) opt {
 		return fieldOpt("validate", func(f *Field) { f.Validate = &Validate{url, target} })
+	},
+	"suggest": func(url, from string) opt {
+		return fieldOpt("suggest", func(f *Field) { f.Suggest = &Suggest{url, from} })
 	},
 	"prose":       func() opt { return fieldOpt("prose", func(f *Field) { f.Prose = true }) },
 	"labelhidden": func() opt { return fieldOpt("labelhidden", func(f *Field) { f.LabelHidden = true }) },

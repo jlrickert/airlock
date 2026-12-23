@@ -1,0 +1,51 @@
+{{define "content"}}
+{{- $j := .Data.Job}}
+{{- template "pagehead" (pagehead . $j.Title (crumbs (crumb "/databases" "Databases") (crumb "/jobs" "Jobs")))}}
+{{- template "job-state" .Data}}
+{{end}}
+
+{{/* job-state: a jobView. It asks for itself again while the job runs. */}}
+{{define "job-state"}}
+<div id="job-state"{{if .Job.Running}} hx-get="/jobs/{{.Job.ID}}/state" hx-trigger="poll" hx-swap="outerHTML" data-poll="1500"{{end}}>
+{{- template "section" (section "job" "Job" "job-about" .)}}
+{{- if .Job.Failed}}
+{{- template "section" (section "failed" "Steps that failed" "table" (table "job-failure-row" .Job.Failed (cols "Step" "What was said")) (count (len .Job.Failed)))}}
+{{- end}}
+{{- if .Job.Running}}
+{{- template "confirm" (confirm .Job.CSRF "stop-job" "Stop this job?" (print "/jobs/" .Job.ID "/stop") "Stop" danger
+  (text "What it has already done stays done."))}}
+{{- end}}
+</div>
+{{end}}
+
+{{define "job-about"}}
+{{- $j := .Job}}
+{{- if $j.Running}}
+<div class="progress">
+  <p id="job-steps">{{$j.Finished}} of {{$j.Total}} steps, {{size64 $j.Bytes}} moved</p>
+  <progress aria-labelledby="job-steps"{{if $j.Total}} max="{{$j.Total}}" value="{{$j.Finished}}"{{end}}></progress>
+</div>
+{{- end}}
+{{- with $j.Error}}
+<p class="error" role="alert">{{.}}</p>
+{{- end}}
+<dl class="facts">
+  <dt>State</dt><dd>{{template "job-badge" $j.DatabaseJob}}</dd>
+  {{- with $j.Now}}<dt>Now</dt><dd>{{join .}}</dd>{{end}}
+  {{- with $j.From}}<dt>From</dt><dd><a href="{{if eq $j.Kind "restore"}}/backups/{{.}}{{else}}{{dburl .}}{{end}}"><code>{{.}}</code></a></dd>{{end}}
+  {{- with $j.To}}<dt>{{if eq $j.Kind "drop"}}Database{{else}}Into{{end}}</dt><dd>{{if eq $j.Kind "drop"}}<code>{{.}}</code>{{else}}<a href="{{dburl .}}"><code>{{.}}</code></a>{{end}}</dd>{{end}}
+  <dt>Started</dt><dd>{{when $j.Started}} by <code>{{$j.By}}</code>{{if eq $j.ByKind "agent"}}, an agent token{{end}}</dd>
+  <dt>Took</dt><dd>{{.Took}}{{if $j.Running}} so far{{end}}</dd>
+  {{- if not $j.Running}}<dt>Moved</dt><dd>{{size64 $j.Bytes}} in {{$j.Finished}} of {{$j.Total}} steps</dd>{{end}}
+  {{- with $j.Backup}}<dt>Backup</dt><dd><a href="/backups/{{.}}"><code>{{.}}</code></a></dd>{{end}}
+  {{- with $j.Recovery}}<dt>Taken first</dt><dd><a href="/backups/{{.}}"><code>{{.}}</code></a>, a backup of what would be lost</dd>{{end}}
+  {{- range $j.Notices}}<dt>Note</dt><dd>{{.}}</dd>{{end}}
+</dl>
+{{- if $j.Running}}
+<p class="actions"><button type="button" class="button quiet danger" commandfor="stop-job" command="show-modal">Stop</button></p>
+{{- end}}
+{{end}}
+
+{{define "job-failure-row"}}
+<tr><th scope="row" data-label="Step">{{.Step}}</th><td data-label="What was said">{{.Error}}</td></tr>
+{{- end}}

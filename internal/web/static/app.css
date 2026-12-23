@@ -261,6 +261,7 @@
   input[type="url"],
   input[type="tel"],
   input[type="number"],
+  input[type="datetime-local"],
   select,
   textarea {
     width: 100%;
@@ -275,7 +276,8 @@
   input[type="search"],
   input[type="url"],
   input[type="tel"],
-  input[type="number"] {
+  input[type="number"],
+  input[type="datetime-local"] {
     font-family: var(--mono);
   }
 
@@ -989,6 +991,23 @@
     max-width: 100%;
   }
 
+  /* How far a job is: its words, then the bar they name. */
+  .progress {
+    display: grid;
+    gap: var(--s1);
+    max-width: var(--form-wide);
+    margin-bottom: var(--s4);
+  }
+
+  .progress > p {
+    margin: 0;
+  }
+
+  .progress > progress {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
   .hint {
     max-width: var(--prose);
     margin: 0;
@@ -1209,6 +1228,21 @@
 
   .field.check > .field-head > .help {
     vertical-align: middle;
+  }
+
+  /* host-port: two fields on one row, the second a short one. */
+  .host-port {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+    gap: var(--s3);
+    align-items: start;
+    width: 100%;
+  }
+
+  @media (max-width: 30rem) {
+    .host-port {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   /* A set of choices under one name: checkboxes (checks), radios (choose)
