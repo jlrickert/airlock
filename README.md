@@ -138,7 +138,15 @@ change anything.
 
 ## Install
 
-Download the archive for your platform from the
+The `airlock` CLI, on macOS or Linux, with [Homebrew](https://brew.sh):
+
+```sh
+brew install jlrickert/formulae/airlock
+```
+
+The gateway, `airlockd`, runs on Linux and comes as an archive with its
+systemd units; there is one of the CLI too. Download the archive for your
+platform from the
 [releases](https://github.com/jlrickert/airlock/releases) and check it
 against `SHA256SUMS`:
 
@@ -1967,6 +1975,19 @@ metrics, `airlockd status` and a backup, and the footprint on the servers: `auth
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up
 for a look afterwards. CI runs them on Docker and Podman.
+
+### Releasing
+
+```sh
+mise run release:dry   # builds the archives and the Homebrew formula into ./dist
+git tag -s --cleanup=whitespace -F notes.md v1.2.3 && git push origin v1.2.3
+```
+
+Pushing the tag releases it (`.goreleaser.yaml`): the archives and
+`SHA256SUMS` go to GitHub, and the formula to
+[homebrew-formulae](https://github.com/jlrickert/homebrew-formulae) with the
+`HOMEBREW_TAP_GITHUB_TOKEN` secret. The first line of `notes.md` is a title;
+the rest is the release's notes.
 
 ### Rehearsal
 

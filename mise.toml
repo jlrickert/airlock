@@ -1,7 +1,8 @@
-# Versions CI uses: Go from go.mod, golangci-lint from the workflow.
+# Versions CI uses: Go from go.mod, the others from the workflows.
 [tools]
 go = "1.27.5"
 golangci-lint = "2.15.0"
+goreleaser = "2.20.7"
 
 [tasks.build]
 description = "Build the runner for linux/amd64+arm64, then airlockd and airlock with the runners embedded, into ./bin"
@@ -68,8 +69,8 @@ description = "Real-server rehearsal: install from the release tarball by the RE
 run = "go test -tags rehearsal -count=1 -timeout 30m -v ./rehearsal/"
 
 [tasks."release:dry"]
-description = "Build the release archives and SHA256SUMS into ./dist, as the tag workflow does (version 0.0.0-dev)"
-run = "scripts/release.sh v0.0.0-dev"
+description = "Build the release into ./dist, as the tag workflow does, and publish nothing (version 0.0.0-dev)"
+run = "HOMEBREW_TAP_GITHUB_TOKEN=unused goreleaser release --snapshot --clean"
 
 [tasks.check]
 description = "Build, lint and unit tests"
