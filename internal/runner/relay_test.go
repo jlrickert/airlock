@@ -227,6 +227,20 @@ func TestRelayCleansUp(t *testing.T) {
 	}
 	r2.stdin.Close()
 	<-r2.done
+	// The last one takes .airlock too, unless a kept runner is in it.
+	base := filepath.Join(home, ".airlock")
+	if _, err := os.Stat(base); !os.IsNotExist(err) {
+		t.Errorf(".airlock left behind: %v", err)
+	}
+	r3 := startRelay(t, home)
+	if err := os.WriteFile(filepath.Join(base, "airlock-runner"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r3.stdin.Close()
+	<-r3.done
+	if left, _ := os.ReadDir(base); len(left) != 1 || left[0].Name() != "airlock-runner" {
+		t.Errorf("left %v, want the kept runner", left)
+	}
 }
 
 func TestRelayNeedsSecret(t *testing.T) {
