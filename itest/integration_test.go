@@ -390,17 +390,24 @@ func testFootprint(t *testing.T, before map[string][]string) {
 		}
 		return added
 	}
-	if got := diff("web-2"); len(got) != 0 {
-		t.Errorf("ephemeral mode left %v in web-2's home", got)
+	// A tunnel relay, and the .airlock it is in, stay while its pooled SSH
+	// connection does. The databases on both servers are reached through one.
+	relay := func(p string) bool { return strings.HasPrefix(p, "./.airlock/relay-") }
+	left := diff("web-2")
+	if slices.ContainsFunc(left, relay) {
+		left = slices.DeleteFunc(left, func(p string) bool { return p == "./.airlock" || relay(p) })
 	}
-	// A tunnel relay stays while its pooled SSH connection does.
-	kept := slices.DeleteFunc(diff("web-1"), func(p string) bool { return strings.HasPrefix(p, "./.airlock/relay-") })
-	if got := kept; !slices.Equal(got, []string{"./.airlock", "./.airlock/airlock-runner"}) {
+	if len(left) != 0 {
+		t.Errorf("ephemeral mode left %v in web-2's home", left)
+	}
+	if got := slices.DeleteFunc(diff("web-1"), relay); !slices.Equal(got, []string{"./.airlock", "./.airlock/airlock-runner"}) {
 		t.Errorf("kept mode changed web-1's home by %v", got)
 	}
-	cli(t, "connection", "uninstall", "web-1")
-	if got := diff("web-1"); len(got) != 0 {
-		t.Errorf("uninstall left %v in web-1's home", got)
+	for _, target := range []string{"web-1", "web-2"} {
+		cli(t, "connection", "uninstall", target)
+		if got := diff(target); len(got) != 0 {
+			t.Errorf("uninstall left %v in %s's home", got, target)
+		}
 	}
 }
 

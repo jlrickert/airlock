@@ -73,15 +73,16 @@ func ServeRelay(ctx context.Context, stdin io.Reader, stdout io.Writer, home str
 	clear(secret)
 
 	base := filepath.Join(home, ".airlock")
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return fmt.Errorf("relay: %w", err)
-	}
 	sweepRelays(base)
-	dir, err := os.MkdirTemp(base, relayDirPrefix)
+	dir, err := relayDir(base)
 	if err != nil {
 		return fmt.Errorf("relay: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() {
+		_ = os.RemoveAll(dir)
+		// Only an empty folder goes: a kept runner and other relays stay.
+		_ = os.Remove(base)
+	}()
 	sock := filepath.Join(dir, relaySocket)
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "unix", sock)
 	if err != nil {
@@ -121,6 +122,20 @@ func ServeRelay(ctx context.Context, stdin io.Reader, stdout io.Writer, home str
 	}
 	r.mu.Unlock()
 	return nil
+}
+
+// relayDir makes a relay's folder in base. It tries again when a relay that
+// ended took base away in between.
+func relayDir(base string) (dir string, err error) {
+	for range 3 {
+		if err = os.MkdirAll(base, 0o700); err != nil {
+			return "", err
+		}
+		if dir, err = os.MkdirTemp(base, relayDirPrefix); !errors.Is(err, os.ErrNotExist) {
+			return dir, err
+		}
+	}
+	return "", err
 }
 
 // sweepRelays removes the folders of relays that are gone: their socket
