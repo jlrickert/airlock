@@ -19,6 +19,7 @@ func TestClientDependencies(t *testing.T) {
 		"api",
 		"approval",
 		"daemon",
+		"database",
 		"gateway",
 		"live",
 		"metrics",
@@ -31,6 +32,9 @@ func TestClientDependencies(t *testing.T) {
 		"web",
 	}
 	for _, dep := range strings.Fields(string(out)) {
+		if strings.HasPrefix(dep, "github.com/jlrickert/siphon") {
+			t.Errorf("airlock must not depend on %s", dep)
+		}
 		for _, s := range server {
 			if dep == internal+s || strings.HasPrefix(dep, internal+s+"/") {
 				t.Errorf("airlock must not depend on %s", dep)
