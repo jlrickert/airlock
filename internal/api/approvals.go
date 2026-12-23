@@ -19,18 +19,22 @@ import (
 // exemptFromApproval are changes that give an agent nothing: reading a
 // host key to show its fingerprint, checking a script without saving it,
 // unsealing the vault, ending one's own CLI session, ending a tunnel
-// grant, an open tunnel, an open shell or a login to the SSH endpoint, and
-// revoking an SSH certificate.
+// grant, an open tunnel, an open shell or a login to the SSH endpoint,
+// revoking an SSH certificate, stopping a job on a database, and planning
+// one or testing a login, which only read.
 var exemptFromApproval = map[string]bool{
-	"POST " + wire.Prefix + "/hostkeys":            true,
-	"POST " + wire.Prefix + "/scripts/validate":    true,
-	"POST " + wire.Prefix + "/vault/unlock":        true,
-	"DELETE " + wire.Prefix + "/session":           true,
-	"DELETE " + wire.Prefix + "/tunnels/{id}":      true,
-	"DELETE " + wire.Prefix + "/tunnels/open/{id}": true,
-	"DELETE " + wire.Prefix + "/shells/open/{id}":  true,
-	"DELETE " + wire.Prefix + "/sshlogins/{id}":    true,
-	"DELETE " + wire.Prefix + "/sshcerts/{serial}": true,
+	"POST " + wire.Prefix + "/hostkeys":              true,
+	"POST " + wire.Prefix + "/scripts/validate":      true,
+	"POST " + wire.Prefix + "/vault/unlock":          true,
+	"DELETE " + wire.Prefix + "/session":             true,
+	"DELETE " + wire.Prefix + "/tunnels/{id}":        true,
+	"DELETE " + wire.Prefix + "/tunnels/open/{id}":   true,
+	"DELETE " + wire.Prefix + "/shells/open/{id}":    true,
+	"DELETE " + wire.Prefix + "/sshlogins/{id}":      true,
+	"DELETE " + wire.Prefix + "/sshcerts/{serial}":   true,
+	"DELETE " + wire.Prefix + "/jobs/{id}":           true,
+	"POST " + wire.Prefix + "/jobs/{kind}/plan":      true,
+	"POST " + wire.Prefix + "/dbservers/{name}/test": true,
 }
 
 func needsApproval(r *http.Request) bool {

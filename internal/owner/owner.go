@@ -17,6 +17,7 @@ import (
 
 	"github.com/jlrickert/airlock/internal/access"
 	"github.com/jlrickert/airlock/internal/audit"
+	"github.com/jlrickert/airlock/internal/database"
 	"github.com/jlrickert/airlock/internal/live"
 	"github.com/jlrickert/airlock/internal/passwd"
 	"github.com/jlrickert/airlock/internal/recording"
@@ -46,6 +47,8 @@ type Service struct {
 	// off.
 	Tunnels *tunnel.Service
 	Shells  *shell.Service
+	// Databases works on databases; nil turns that off.
+	Databases *database.Service
 	// Recordings holds shell recordings; nil has none.
 	Recordings *recording.Store
 	// SSHEndpoint describes the SSH endpoint; nil when it is off.
@@ -149,6 +152,9 @@ func Code(err error) string {
 		return wire.CodeBreaker
 	case errors.Is(err, transport.ErrRunner):
 		return wire.CodeRunner
+	}
+	if code := database.Code(err); code != "" {
+		return code
 	}
 	return wire.CodeInternal
 }

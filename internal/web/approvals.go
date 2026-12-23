@@ -30,7 +30,7 @@ const hiddenValue = "[hidden]"
 var secretPath = regexp.MustCompile(`^/connections/[^/]+/secrets/[^/]+$`)
 
 // carriesSecrets reports whether a change's body may hold secrets: only
-// credential, vault and connection secret requests do. Elsewhere a field
+// credential, vault, database and connection secret requests do. Elsewhere a field
 // named "secret" is just a name (a root, a var, a tool parameter) and the
 // owner must see it.
 func carriesSecrets(c approval.Change) bool {
@@ -39,7 +39,7 @@ func carriesSecrets(c approval.Change) bool {
 	if secretPath.MatchString(rest) {
 		return true
 	}
-	for _, p := range []string{"/credentials", "/vault"} {
+	for _, p := range []string{"/credentials", "/vault", "/databases"} {
 		if rest == p || strings.HasPrefix(rest, p+"/") {
 			return true
 		}

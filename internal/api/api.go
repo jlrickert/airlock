@@ -147,6 +147,32 @@ func (s *Server) Handler() http.Handler {
 	route("PUT /tokens/{name}", s.updateToken)
 	route("DELETE /tokens/{name}", s.revokeToken)
 
+	route("GET /dbservers", s.listDatabaseServers)
+	route("POST /dbservers", s.createDatabaseServer)
+	route("GET /dbservers/{name}", s.getDatabaseServer)
+	route("PUT /dbservers/{name}", s.updateDatabaseServer)
+	route("DELETE /dbservers/{name}", s.deleteDatabaseServer)
+	route("PUT /dbservers/{name}/password", s.setDatabasePassword)
+	route("GET /dbservers/{name}/rules", s.databaseServerRules)
+	route("GET /dbservers/{name}/databases", s.listDatabases)
+	route("POST /dbservers/{name}/test", s.testDatabaseServer)
+	route("GET /dbpolicies", s.listDatabasePolicies)
+	route("POST /dbpolicies", s.createDatabasePolicy)
+	route("GET /dbpolicies/{name}", s.getDatabasePolicy)
+	route("PUT /dbpolicies/{name}", s.updateDatabasePolicy)
+	route("DELETE /dbpolicies/{name}", s.deleteDatabasePolicy)
+	route("POST /databases", s.makeDatabase)
+	route("GET /databases/contents", s.databaseContents)
+	route("GET /databases/rules", s.databaseRules)
+	route("GET /jobs", s.listJobs)
+	route("POST /jobs/{kind}", s.startJob)
+	route("POST /jobs/{kind}/plan", s.planJob)
+	route("GET /jobs/{id}", s.getJob)
+	route("DELETE /jobs/{id}", s.stopJob)
+	route("GET /backups", s.listBackups)
+	route("GET /backups/{id}", s.getBackup)
+	route("DELETE /backups/{id}", s.deleteBackup)
+
 	route("GET /breakers", s.listBreakers)
 	route("DELETE /breakers/{name}", s.resetBreaker)
 
@@ -259,7 +285,7 @@ func Status(code string) int {
 		return http.StatusTooManyRequests
 	case wire.CodeSealed:
 		return http.StatusServiceUnavailable
-	case wire.CodeUnreachable, wire.CodeAuthFailed, wire.CodeHostKey, wire.CodeBreaker, wire.CodeRunner:
+	case wire.CodeUnreachable, wire.CodeAuthFailed, wire.CodeHostKey, wire.CodeBreaker, wire.CodeRunner, wire.CodeDatabase:
 		return http.StatusBadGateway
 	}
 	return http.StatusInternalServerError

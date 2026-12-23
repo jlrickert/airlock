@@ -60,7 +60,7 @@ func checkCIDRs(cs []string) error {
 func tokenCmd(a *App) *cobra.Command {
 	c := noun("token", "Agent tokens: what each AI client may see and call")
 	c.Long = "An agent token is what an AI client presents to the gateway; its scope decides what the client may see and call.\n\n" +
-		"On the gateway, as the owner: create, list, show, update, revoke.\n" +
+		"On the gateway, as the owner: create, list, show, update, grant (databases), ungrant, revoke.\n" +
 		"On this machine, where an agent runs: save keeps a token's secret under its name, saved lists what is kept " +
 		"here, forget deletes one. airlock use NAME then points a project at a saved token."
 	c.AddCommand(savedCmds(a)...)
@@ -304,6 +304,7 @@ func tokenCmd(a *App) *cobra.Command {
 	uf.BoolVar(&uShell, "shell", false, "allow shells and run_command (--shell=false turns them off)")
 	c.AddCommand(update)
 
+	c.AddCommand(tokenGrantCmd(a), tokenUngrantCmd(a))
 	c.AddCommand(&cobra.Command{
 		Use:   "revoke NAME",
 		Short: "On the gateway: revoke a token immediately",
@@ -372,6 +373,9 @@ func (a *App) showToken(t store.Token) {
 		fmt.Fprintf(a.Out, "services:    %s\n", orDash(strings.Join(t.Services, ", ")))
 		fmt.Fprintf(a.Out, "tunnels:     %s\n", orDash(joinPorts(t.TunnelPorts)))
 		fmt.Fprintf(a.Out, "shell:       %s\n", map[bool]string{true: "allowed on connections that allow shells (recorded)", false: "-"}[t.Shell])
+		for i, g := range t.Databases {
+			fmt.Fprintf(a.Out, "database %d:  %s\n", i+1, grantText(g))
+		}
 	}
 	rate := "-"
 	if t.RatePerMinute > 0 {
