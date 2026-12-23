@@ -1,0 +1,9 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Policies" (help "What no agent may do with databases, or take of them, whatever its token says. A policy only takes away: grants on a token's Databases tab give. You are not held to policies, and a copy you make yourself is under the policies of where it lands.") (actions "policies-actions" $d) (tabs "Databases" $d.Areas))}}
+{{- template "section" (section "policies" "All policies" "table" (table "policy-row" $d.Policies (cols "Name" "Servers" "Databases" "Agents may not") (empty "None: agents are held to their tokens alone.")) (count (len $d.Policies)))}}
+{{end}}
+
+{{define "policies-actions"}}
+<a class="button" href="/policies/new">New policy</a>
+{{- end}}

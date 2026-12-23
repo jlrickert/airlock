@@ -1,0 +1,104 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- $n := $d.Server.Name}}
+{{- template "pagehead" (pagehead . $n mono (crumbs (crumb "/databases" "Databases")) (actions "dbserver-actions" (row $d .CSRF)) (tabs (print "Database server " $n) $d.Tabs))}}
+{{- if eq $d.Tab "settings"}}
+{{- template "dbserver-form" (row $d.Form .CSRF)}}
+<div class="unit-grid">
+{{- template "section" (section "password" "Password" "dbserver-secret" $d stack)}}
+{{- template "section" (section "forget" "Forget this server" "dbserver-forget" $d stack)}}
+</div>
+{{- template "confirm" (confirm .CSRF "set-password" (print "Password for " $n) (print "/databases/" $n "/password") "Save" nofill
+  (open (ne (len $d.PasswordError) 0)) (errors $d.PasswordError) (body "dbserver-secret-form" $d))}}
+{{- template "confirm" (confirm .CSRF "delete-dbserver" (print "Forget " $n "?") (print "/databases/" $n "/delete") "Forget" danger
+  (text "airlock forgets the server and its password. Its databases and their backups stay; agents can no longer use those backups."))}}
+{{- else if eq $d.Tab "about"}}
+{{- with $d.TestError}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+{{- with $d.Tested}}
+<p class="flash ok" role="status">Logged in: {{.Engine}} {{.Version}}.</p>
+{{- end}}
+<div class="unit-grid">
+{{- template "section" (section "about" "Server" "dbserver-about" $d)}}
+{{- template "section" (section "policies" "Policies" "rule-policies" $d wide (count (len $d.Policies))
+  (help "The policies about databases on this server. Every agent is held to them, whatever its token says. You are not."))}}
+{{- template "section" (section "agents" "Agent tokens" "rule-uses" $d wide (count (len $d.Uses))
+  (help "The tokens that may use databases here now, and what else they have on the server. airlock refuses a token a shell, or a tunnel to the server, while something on it is kept from them. It cannot judge scripts and file tools, so look at those yourself."))}}
+{{- template "section" (section "backups" "Backups" "rule-backups" $d wide (count (len $d.Backups)))}}
+</div>
+{{- else}}
+{{- with $d.ListError}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- else}}
+{{- template "section" (section "databases" "Databases" "table" (table "database-row" $d.Databases (cols "Name" "Size:num" "") (empty "It holds no databases of its own."))
+  (count (len $d.Databases)) (help "What the server lists now. airlock keeps no record of them, and leaves out the ones the server keeps for itself."))}}
+{{- end}}
+{{- template "confirm" (confirm .CSRF "new-database" (print "New database on " $n) (print "/databases/" $n "/create") "Create" nofill
+  (open (ne (len $d.NewError) 0)) (errors $d.NewError) (body "database-new-form" $d))}}
+{{- end}}
+{{end}}
+
+{{define "dbserver-actions"}}
+{{- $d := .It}}
+{{- if eq $d.Tab "databases"}}
+{{- if not $d.Server.ReadOnly}}
+<button type="button" class="button" commandfor="new-database" command="show-modal">New database</button>
+<a class="button quiet" href="/jobs/new?kind=transfer&amp;to={{$d.Server.Name}}/">Transfer into it</a>
+{{- end}}
+{{- else}}
+<form method="post" action="/databases/{{$d.Server.Name}}/test">
+  {{- template "csrf" .Ctx}}
+  <button type="submit" class="button quiet">Test login</button>
+</form>
+{{- end}}
+{{- end}}
+
+{{define "database-row"}}
+<tr>
+  <th scope="row" data-label="Name"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
+  <td data-label="Size" class="num">{{size64 .Bytes}}</td>
+  <td><div class="row-actions"><a class="button quiet" href="/jobs/new?kind=transfer&amp;from={{.Ref}}">Transfer<span class="visually-hidden"> {{.Name}}</span></a> <a class="button quiet" href="/jobs/new?kind=backup&amp;from={{.Ref}}">Back up<span class="visually-hidden"> {{.Name}}</span></a></div></td>
+</tr>
+{{- end}}
+
+{{define "database-new-form"}}
+{{- template "field" (field "database" "Name" (id "new-database-name") (value .NewName) (maxlength 64) (capitalize "none") (autocomplete "off") required (hint "It is made empty. To fill it from another database, transfer into the new name instead."))}}
+{{end}}
+
+{{define "dbserver-about"}}
+{{- $d := .Server}}
+<dl class="facts">
+  {{- with $d.Description}}<dt>Description</dt><dd>{{.}}</dd>{{end}}
+  <dt>Engine</dt><dd>{{.EngineTitle}}</dd>
+  <dt>Reached</dt><dd>{{if $d.Direct}}directly{{else}}SSH tunnel through <a href="/connections/{{$d.Connection}}"><code>{{$d.Connection}}</code></a>{{end}}</dd>
+  <dt>Address</dt><dd><code>{{.Address}}</code>{{if not $d.Direct}} as that machine sees it{{end}}</dd>
+  {{- if $d.Direct}}
+  <dt>TLS</dt><dd>{{.TLSTitle}}{{if $d.CA}}, by the certificate authority given{{end}}</dd>
+  {{- end}}
+  {{- if $d.Compress}}
+  <dt>Compression</dt><dd>when the server offers it</dd>
+  {{- end}}
+  <dt>User</dt><dd><code>{{$d.User}}</code></dd>
+  <dt>Password</dt><dd>{{with when $d.PasswordSet}}set {{.}}{{else}}none{{end}}</dd>
+  <dt>Writes</dt><dd>{{if $d.ReadOnly}}<span class="state">read-only</span>{{else}}allowed{{end}}</dd>
+  {{- with $d.Tags}}<dt>Tags</dt><dd>{{template "words" .}}</dd>{{end}}
+</dl>
+{{end}}
+
+{{define "dbserver-secret"}}
+<p>{{with when .Server.PasswordSet}}Set {{.}}. It is sealed in the vault and never shown.{{else}}None: airlockd logs in without one.{{end}}</p>
+<p class="actions"><button type="button" class="button quiet" commandfor="set-password" command="show-modal">{{if when .Server.PasswordSet}}Change{{else}}Set{{end}} the password</button></p>
+{{end}}
+
+{{define "dbserver-secret-form"}}
+{{- template "dbserver-password"}}
+{{- if when .Server.PasswordSet}}
+{{- template "field" (checkbox "remove" "Remove it" (small "log in without a password"))}}
+{{- end}}
+{{end}}
+
+{{define "dbserver-forget"}}
+<p>Its databases and their backups stay.</p>
+<p class="actions"><button type="button" class="button quiet danger" commandfor="delete-dbserver" command="show-modal">Forget</button></p>
+{{end}}

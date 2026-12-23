@@ -13,7 +13,7 @@
 <p>An agent sends it as <code>Authorization: Bearer …</code> to the gateway's <code>/mcp</code>. For Claude Code:</p>
 <pre class="code" tabindex="0" aria-label="Command">claude mcp add --transport http airlock {{.Help.Gateway}}/mcp \
   --header "Authorization: Bearer {{.Secret}}"</pre>
-<p class="actions"><a class="button" href="/tokens/{{.Token.Name}}">Done</a></p>
+<p class="actions"><a class="button" href="/tokens/{{.Token.Name}}">Done</a>{{if .Databases}} <a class="button quiet" href="/tokens/{{.Token.Name}}/databases">Grant databases</a>{{end}}</p>
 {{end}}
 
 {{define "token-save"}}

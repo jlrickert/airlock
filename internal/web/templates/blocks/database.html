@@ -1,0 +1,121 @@
+{{/* Database servers, policies and what they come to. */}}
+
+{{/* dbserver-record: a dbserverForm. What a database client asks for: the
+     engine, where it is and the login. A saved server's name stays and its
+     password has a dialog of its own. */}}
+{{define "dbserver-record"}}
+{{- $d := .Server}}
+{{- if .New}}
+{{- template "field" (field "name" "Name" (value $d.Name) (error .NameError) (pattern "[a-z][a-z0-9_\\-]{0,62}") (maxlength 63) (capitalize "none") (autocomplete "off") required autofocus (help "What airlock, its CLI and agents call it. A database on it is then written `name/database`.") (hint "Lowercase letters, digits, - and _, starting with a letter."))}}
+{{- end}}
+{{- template "field" (radios "engine" "Engine" (choices
+  (choice "postgresql" "PostgreSQL")
+  (choice "mariadb" "MariaDB or MySQL" (body "dbserver-mariadb" .))) (selected (or $d.Engine "postgresql")))}}
+<div class="host-port">
+{{- template "field" (field "host" "Host" (value $d.Host) (error .HostError) (maxlength 253) (capitalize "none") (autocomplete "off"))}}
+{{- template "field" (field "port" "Port" (value .Port) (error .PortError) (inputmode "numeric") (maxlength 5) (autocomplete "off") (hint "Empty: 5432 or 3306."))}}
+</div>
+{{- template "field" (field "user" "User" (value $d.User) (maxlength 128) (capitalize "none") (autocomplete "off") required (help "Who airlockd logs in as, to every database there. What this login may do is the last word: give it no more than the work needs. To make databases it needs the right to."))}}
+{{- if .New}}
+{{- template "dbserver-password"}}
+{{- end}}
+{{end}}
+
+{{define "dbserver-mariadb"}}
+{{- template "field" (checkbox "compress" "Use compression" (checked .Server.Compress) (help "What goes between airlockd and the server is compressed, when the server offers it. It helps on a slow network, and costs both some work on a fast one."))}}
+{{end}}
+
+{{define "dbserver-reach"}}
+{{- template "field" (radios "via" "airlockd connects" (choices
+  (choice "direct" "Directly" (body "dbserver-direct" .))
+  (choice "ssh" "Through an SSH tunnel" (body "dbserver-ssh" .))) (selected (or .Via "direct")))}}
+{{end}}
+
+{{define "dbserver-direct"}}
+{{- $d := .Server}}
+{{- template "field" (selectbox "tls" "TLS" .TLSModes (selected $d.TLS) (help "Unchecked, nobody can listen in, but airlockd would not notice another machine in the server's place. Not encrypted, anyone on the way can read what is moved."))}}
+{{- template "field" (field "ca" "Certificate authority (optional)" (value $d.CA) (error .CAError) (rows 5) source (hint "PEM certificates to go by instead of the system's, for a server with a certificate of its own making."))}}
+{{end}}
+
+{{define "dbserver-ssh"}}
+{{- if .Connections}}
+{{- template "field" (selectbox "connection" "Connection" .Connections (blank "Choose one") (selected .Server.Connection) (error .ConnError) (hint "The machine airlockd logs in to over SSH. The host above is then as that machine sees it; empty, it is the machine itself."))}}
+{{- else}}
+<p class="hint">A tunnel goes through one of your connections, and there are none yet. <a href="/connections/new">Add one</a> first.</p>
+{{- end}}
+{{end}}
+
+{{define "dbserver-details"}}
+{{- template "field" (field "description" "Description (optional)" (value .Server.Description) (maxlength 200) (autocomplete "off") prose (help "Agents that may use its databases read it."))}}
+{{- template "field" (checkbox "read_only" "Read-only" (checked .Server.ReadOnly) (small "never written to")
+  (hint "Refuses every transfer and restore into its databases, and making and dropping them: yours too."))}}
+{{- template "tagfield" (tagfield .TagPick "Tags" "Policies and token grants can name tags. Separate new ones with spaces.")}}
+{{end}}
+
+{{/* dbserver-form: a TableRow of a dbserverForm and the CSRF token. */}}
+{{define "dbserver-form"}}
+{{- $f := .It}}
+{{- range $f.Problems}}
+<p class="flash err" role="alert">{{.}}</p>
+{{- end}}
+<form method="post" action="/databases{{if not $f.New}}/{{$f.Server.Name}}{{end}}">
+  {{- template "csrf" .Ctx}}
+  <div class="unit-grid">
+  {{- template "section" (section "record" "Database server" "dbserver-record" $f stack)}}
+  {{- template "section" (section "reach" "How to reach it" "dbserver-reach" $f stack)}}
+  {{- template "section" (section "details" "Details" "dbserver-details" $f stack)}}
+  </div>
+  <p class="actions page-actions">
+    <button type="submit" class="button">{{if $f.New}}Add server{{else}}Save{{end}}</button>
+    <a class="button quiet" href="/databases{{if not $f.New}}/{{$f.Server.Name}}{{end}}">Cancel</a>
+  </p>
+</form>
+{{end}}
+
+{{define "dbserver-password"}}
+{{- template "field" (field "password" "Password" (type "password") (autocomplete "off") (hint "Sealed in the vault, and never shown again. The client programs never get it."))}}
+{{end}}
+
+{{/* action-boxes: a checkbox for each thing an agent may do with a
+     database; the argument's Has says which are ticked. */}}
+{{define "action-boxes"}}
+{{- template "field" (checkbox "action" "Read" (id "action-read") (value "read") (checked (.Has "read")) (small "transfer out of it"))}}
+{{- template "field" (checkbox "action" "Back up" (id "action-backup") (value "backup") (checked (.Has "backup")) (small "and restore its backups elsewhere"))}}
+{{- template "field" (checkbox "action" "Write" (id "action-write") (value "write") (checked (.Has "write")) (small "transfer and restore into it"))}}
+{{- template "field" (checkbox "action" "Create" (id "action-create") (value "create") (checked (.Has "create")) (small "make a database of that name"))}}
+{{- template "field" (checkbox "action" "Drop" (id "action-drop") (value "drop") (checked (.Has "drop")) (small "after a backup of it"))}}
+{{end}}
+
+{{/* rule-policies, rule-uses and rule-backups: a ruleData. */}}
+{{define "rule-policies"}}
+{{- template "table" (table "policy-row" .Policies (cols "Name" "Servers" "Databases" "Agents may not") (empty "None."))}}
+{{end}}
+
+{{define "rule-uses"}}
+{{- template "table" (table "use-row" .Uses (cols "Token" "May" "Kept back" "Look at") (empty "No agent token may use it. Grant one on its Databases tab."))}}
+{{end}}
+
+{{define "rule-backups"}}
+{{- template "table" (table "backup-row" .Backups (cols "Backup" "Database" "Taken" "What" "Size:num") (empty "None kept."))}}
+{{end}}
+
+{{/* policy-row: a policyRow in a table of cols "Name" "Servers"
+     "Databases" "Agents may not". */}}
+{{define "policy-row"}}
+<tr>
+  <th scope="row" data-label="Name"><a href="/policies/{{.Name}}"><code>{{.Name}}</code></a>{{with .Description}}<br><small>{{.}}</small>{{end}}</th>
+  <td data-label="Servers">{{template "scope" .Servers}}</td>
+  <td data-label="Databases">{{if .Databases}}{{template "patterns" .Databases}}{{else}}every one{{end}}</td>
+  <td data-label="Agents may not"><span>{{if .Closed}}use them at all{{else}}{{join .DenyActions}}{{if and .DenyActions .DenyTables}}; {{end}}{{with .DenyTables}}take {{template "patterns" .}}{{end}}{{end}}</span></td>
+</tr>
+{{- end}}
+
+{{/* use-row: a useRow, in a table whose first column is its Name. */}}
+{{define "use-row"}}
+<tr>
+  <th scope="row" data-label="Name"><a href="{{.URL}}"><code>{{.Name}}</code></a></th>
+  <td data-label="May"><span>{{range $i, $m := .May}}{{if $i}}<br>{{end}}{{$m}}{{end}}{{with .Refused}} <small>not {{join .}}, though granted: something is kept from it here</small>{{end}}</span></td>
+  <td data-label="Kept back">{{if .Limited}}<span class="state">some</span>{{else}}nothing{{end}}</td>
+  <td data-label="Look at">{{with .Around}}<span><span class="state warn">possible way around</span> {{join .}}</span>{{end}}</td>
+</tr>
+{{- end}}

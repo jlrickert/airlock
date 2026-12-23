@@ -1,0 +1,26 @@
+{{define "content"}}
+{{- $d := .Data}}
+{{- template "pagehead" (pagehead . "Databases" (help "The PostgreSQL and MariaDB servers airlockd logs in to, over a connection or directly, and whatever databases they hold. Copy a database into another, or into a new one, back it up on this gateway, and grant agent tokens what they may do. Policies say what no agent may.") (actions "databases-actions" $d) (tabs "Databases" $d.Areas))}}
+{{- template "section" (section "servers" "Database servers" "dbserver-list" $d (count (len $d.Servers)))}}
+{{end}}
+
+{{define "databases-actions"}}
+<a class="button" href="/databases/new">New server</a>
+{{- if .Servers}}
+<a class="button quiet" href="/jobs/new?kind=transfer">Transfer</a>
+{{- end}}
+{{- end}}
+
+{{define "dbserver-list"}}
+{{- template "table" (table "dbserver-row" .Servers (cols "Name" "Engine" "Reached" "Tags" "Writes") (empty "No database servers yet."))}}
+{{end}}
+
+{{define "dbserver-row"}}
+<tr>
+  <th scope="row" data-label="Name"><a href="/databases/{{.Name}}"><code>{{.Name}}</code></a>{{with .Description}}<br><small>{{.}}</small>{{end}}</th>
+  <td data-label="Engine">{{.Engine}}</td>
+  <td data-label="Reached">{{if .Direct}}directly{{else}}SSH tunnel through <a href="/connections/{{.Connection}}"><code>{{.Connection}}</code></a>{{end}}</td>
+  <td data-label="Tags">{{template "words" .Tags}}</td>
+  <td data-label="Writes">{{if .ReadOnly}}<span class="state">read-only</span>{{else}}allowed{{end}}</td>
+</tr>
+{{- end}}

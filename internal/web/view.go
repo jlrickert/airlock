@@ -58,6 +58,7 @@ var nav = []navItem{
 	{Title: "Overview", URL: "/"},
 	{Title: "Scripts", URL: "/scripts"},
 	{Title: "Connections", URL: "/connections"},
+	{Title: "Databases", URL: "/databases"},
 	{Title: "Credentials", URL: "/credentials"},
 	{Title: "Tokens", URL: "/tokens"},
 	{Title: "Tunnels", URL: "/tunnels"},
@@ -77,7 +78,8 @@ func (s *Server) newView(r *http.Request, title, path string) view {
 		v.SignedIn, v.CSRF = true, ws.CSRF
 		v.Nav = make([]navItem, 0, len(nav)+1)
 		for _, n := range nav {
-			if n.URL == "/tunnels" && s.cfg.Owner.Tunnels == nil || n.URL == "/recordings" && s.cfg.Owner.Recordings == nil {
+			if n.URL == "/tunnels" && s.cfg.Owner.Tunnels == nil || n.URL == "/recordings" && s.cfg.Owner.Recordings == nil ||
+				n.URL == "/databases" && s.cfg.Owner.Databases == nil {
 				continue
 			}
 			n.Current = n.URL == path
@@ -103,6 +105,9 @@ var funcs = template.FuncMap{
 	"codeText": codeText,
 	// size is a byte count for people, such as 3.4 MiB.
 	"size":     func(n int) string { return human.Bytes(int64(n)) },
+	"size64":   human.Bytes,
+	"dburl":    databaseURL,
+	"join":     func(list []string) string { return strings.Join(list, ", ") },
 	"kindText": kindText,
 	"when": func(t time.Time) string {
 		if t.IsZero() {

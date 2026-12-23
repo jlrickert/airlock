@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -302,7 +303,16 @@ func (s *Server) unblockConnection(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteConnection(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if err := s.cfg.Owner.DeleteConnection(who(r), name); err != nil {
+	err := s.cfg.Owner.DeleteConnection(who(r), name)
+	if errors.Is(err, store.ErrInUse) {
+		// Database servers are on it.
+		if d, ok := s.loadConnection(w, r); ok {
+			d.Problem = s.actionError(r, err, "deleting the connection")
+			s.showConnection(w, r, d, http.StatusConflict)
+		}
+		return
+	}
+	if err != nil {
 		s.storeError(w, r, err)
 		return
 	}

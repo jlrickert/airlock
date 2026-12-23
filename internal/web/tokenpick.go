@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"slices"
@@ -9,22 +10,39 @@ import (
 	"github.com/jlrickert/airlock/internal/store"
 )
 
-// pick is one of the token form's two choosers, connections or tools:
+// pick is a chooser of a token's connections, tools or database servers:
 // all of them, and by tag and by name, each row allowed, denied or
 // neither. Deny always wins.
 type pick struct {
-	// Key prefixes the rows' field names: conn or tool.
+	// Key prefixes the rows' field names: conn, tool or server.
 	Key string
 	// AllName is the field of the All switch.
 	AllName string
-	// Noun is what is picked, plural: connections or tools.
-	Noun  string
-	All   bool
-	Tags  []pickRow
-	Names []pickRow
+	// Noun is what is picked, plural.
+	Noun string
+	All  bool
+	// Yes and No are the choices' words, where Allow and Deny are not.
+	Yes, No string
+	Tags    []pickRow
+	Names   []pickRow
 	// Total is how many tags and names there are; Chosen how many of
 	// them are allowed or denied.
 	Total, Chosen int
+}
+
+// One is what is picked, singular.
+func (p pick) One() string { return strings.TrimSuffix(p.Noun, "s") }
+
+// Allow and Deny are the words of the two choices.
+func (p pick) Allow() string { return cmp.Or(p.Yes, "Allow") }
+func (p pick) Deny() string  { return cmp.Or(p.No, "Deny") }
+
+// TagHint says how what is picked gets its tags.
+func (p pick) TagHint() string {
+	if p.Key == "tool" {
+		return "Tag scripts with `\"tags\"` in their definition."
+	}
+	return "Tag " + p.Noun + " on their Settings tab."
 }
 
 // settle puts the chosen rows first, keeping the order within each part,

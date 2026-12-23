@@ -1,0 +1,4 @@
+{{define "content"}}
+{{- template "pagehead" (pagehead . "New database server" (crumbs (crumb "/databases" "Databases")))}}
+{{- template "dbserver-form" (row .Data .CSRF)}}
+{{end}}

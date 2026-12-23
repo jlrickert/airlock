@@ -16,7 +16,8 @@
      (as you type, the URL's answer goes into the element ID). A hint's
      `quoted` parts show as code.
      A checkbox has checked BOOL, small TEXT and mono (the label is a
-     name). A select has selected VALUE and blank LABEL (a first choice
+     name). An input has suggest URL FROM (values to pick from, which URL
+     answers for what the field with the element ID FROM holds). A select has selected VALUE and blank LABEL (a first choice
      with no value, such as Any). Radios have selected VALUE and id PREFIX
      (of each radio's id); CHOICES is (choices (choice VALUE LABEL opts…)…),
      and a choice may have small, help, hint and body DEFINE DATA (the
@@ -90,6 +91,7 @@
     {{- if .MaxLength}} maxlength="{{.MaxLength}}"{{end}}
     {{- if .Pattern}} pattern="{{.Pattern}}"{{end}}
     {{- if .Capitalize}} autocapitalize="{{.Capitalize}}"{{end}}
+    {{- if .Suggest}} list="{{$id}}-suggest"{{end}}
     {{- if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}
     {{- if .Accept}} accept="{{.Accept}}"{{end}}
     {{- if .Min}} min="{{.Min}}"{{end}}
@@ -99,6 +101,9 @@
     {{- if .Error}} aria-invalid="true"{{end}}
     {{- if .Required}} required{{end}}
     {{- if .Autofocus}} autofocus{{end}}>
+  {{- with .Suggest}}
+  <datalist id="{{$id}}-suggest" hx-get="{{.URL}}" hx-trigger="load, change from:#{{.From}}" hx-include="#{{.From}}" hx-swap="innerHTML"></datalist>
+  {{- end}}
   {{- end}}
   {{- template "field-notes" .}}
 </div>
