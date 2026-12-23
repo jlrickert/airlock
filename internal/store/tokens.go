@@ -73,10 +73,13 @@ type Token struct {
 	Services []string `json:"services,omitempty"`
 	// Shell lets an agent token open shells and run commands on the
 	// connections it reaches that allow shells. Off by default.
-	Shell   bool      `json:"shell,omitempty"`
-	Expires time.Time `json:"expires,omitzero"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
+	Shell bool `json:"shell,omitempty"`
+	// Databases are what an agent token may do with databases, and with
+	// which of their tables. Empty means none.
+	Databases []DatabaseGrant `json:"databases,omitempty"`
+	Expires   time.Time       `json:"expires,omitzero"`
+	Created   time.Time       `json:"created"`
+	Updated   time.Time       `json:"updated"`
 
 	// hash is the SHA-256 of the secret, set on tokens read from the
 	// store.
@@ -150,7 +153,7 @@ func checkToken(t *Token) error {
 	case TokenOwner, TokenCLI:
 		// The API does not apply address or rate limits, so a token
 		// must not claim them.
-		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.Services)+len(t.CIDRs) > 0 || t.Shell || t.RatePerMinute != 0 {
+		if !t.Connections.Empty() || !t.Tools.Empty() || len(t.TunnelPorts)+len(t.Services)+len(t.CIDRs)+len(t.Databases) > 0 || t.Shell || t.RatePerMinute != 0 {
 			return invalid("%s tokens have no scope, address or rate limits", t.Kind)
 		}
 	default:
@@ -161,6 +164,11 @@ func checkToken(t *Token) error {
 	}
 	if err := t.Tools.check("tool", spec.NameRe); err != nil {
 		return err
+	}
+	for i := range t.Databases {
+		if err := t.Databases[i].check(); err != nil {
+			return err
+		}
 	}
 	for i, c := range t.CIDRs {
 		p, err := netip.ParsePrefix(c)
@@ -226,7 +234,10 @@ func (s *Store) CreateToken(t Token) (Token, string, error) {
 		if err := tx.Bucket(bTokenHashes).Put([]byte(t.hash), []byte(t.Name)); err != nil {
 			return err
 		}
-		return putToken(tokens, t)
+		if err := putToken(tokens, t); err != nil {
+			return err
+		}
+		return checkBypasses(tx)
 	})
 	if err != nil {
 		return t, "", err
@@ -293,7 +304,10 @@ func (s *Store) UpdateToken(name string, fn func(*Token) error) (Token, error) {
 			return err
 		}
 		t.Updated = s.now()
-		return putToken(tokens, t)
+		if err := putToken(tokens, t); err != nil {
+			return err
+		}
+		return checkBypasses(tx)
 	})
 	return t, err
 }

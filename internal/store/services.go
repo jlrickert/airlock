@@ -110,9 +110,8 @@ func checkServices(tx *bolt.Tx, c *Connection) error {
 				return invalid("service %s: port %d out of range", name, svc.Port)
 			}
 		case ServiceSocket:
-			if !path.IsAbs(svc.Socket) || path.Clean(svc.Socket) != svc.Socket || len(svc.Socket) > 255 ||
-				strings.ContainsFunc(svc.Socket, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-				return invalid("service %s: socket %q must be an absolute, clean path", name, svc.Socket)
+			if err := checkSocketPath(svc.Socket); err != nil {
+				return fmt.Errorf("service %s: %w", name, err)
 			}
 		case ServiceScript:
 			def, err := streamScript(tx, svc.Script)
@@ -129,6 +128,15 @@ func checkServices(tx *bolt.Tx, c *Connection) error {
 		default:
 			return invalid("service %s needs exactly one of port, socket and script", name)
 		}
+	}
+	return nil
+}
+
+// checkSocketPath checks the path of a unix socket on a server.
+func checkSocketPath(p string) error {
+	if !path.IsAbs(p) || path.Clean(p) != p || len(p) > 255 ||
+		strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return invalid("socket %q must be an absolute, clean path", p)
 	}
 	return nil
 }

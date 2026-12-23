@@ -204,7 +204,10 @@ func (s *Store) CreateConnection(c Connection) (Connection, error) {
 			return err
 		}
 		c.own(nil, s.now())
-		return putJSON(conns, []byte(c.Name), c)
+		if err := putJSON(conns, []byte(c.Name), c); err != nil {
+			return err
+		}
+		return checkBypasses(tx)
 	})
 	return c, err
 }
@@ -234,7 +237,10 @@ func (s *Store) UpdateConnection(name string, fn func(*Connection) error) (Conne
 			return err
 		}
 		c.own(&old, s.now())
-		return putJSON(conns, []byte(name), c)
+		if err := putJSON(conns, []byte(name), c); err != nil {
+			return err
+		}
+		return checkBypasses(tx)
 	})
 	return c, err
 }
@@ -266,12 +272,18 @@ func (s *Store) ListConnections() ([]Connection, error) {
 }
 
 // DeleteConnection removes a connection and its breaker. Tokens naming it
-// keep the name and simply no longer match anything.
+// keep the name and simply no longer match anything. One with database servers
+// on it is ErrInUse.
 func (s *Store) DeleteConnection(name string) error {
 	return s.update(func(tx *bolt.Tx) error {
 		conns := tx.Bucket(bConnections)
 		if conns.Get([]byte(name)) == nil {
 			return notFound("connection", name)
+		}
+		if dbs, err := connectionDatabaseServers(tx, name); err != nil {
+			return err
+		} else if len(dbs) > 0 {
+			return fmt.Errorf("connection %q has database servers (%s): %w", name, strings.Join(dbs, ", "), ErrInUse)
 		}
 		if err := tx.Bucket(bBreakers).Delete([]byte(name)); err != nil {
 			return fmt.Errorf("delete breaker: %w", err)
@@ -330,7 +342,7 @@ func (s *Store) ImportConnections(batch []Connection, replace bool) ([]ImportRes
 			}
 			out = append(out, ImportResult{Name: c.Name, Action: action})
 		}
-		return nil
+		return checkBypasses(tx)
 	})
 	if err != nil {
 		return nil, err
