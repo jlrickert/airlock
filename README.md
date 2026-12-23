@@ -8,6 +8,9 @@ how servers are reached.
 It is a single-user tool: one owner runs `airlockd` (the gateway) and manages
 it with the `airlock` CLI.
 
+It also copies, backs up and restores [databases](#databases), and lets an
+agent do so without ever seeing the tables your policies deny.
+
 For the times a script is not enough, a connection can also allow recorded
 [shells](#shells), for you and, only if you say so, for an agent. That is off
 by default and changes what the agent can learn; see the security model.
@@ -89,6 +92,12 @@ whatever access you gave the credential. That rules out forced commands and
   login (a database role). A script service is only what the script does:
   the agent gets its bytes, never the command, its parameters or the
   credentials it uses. See [Tunnel services](#tunnel-services).
+- **Tables a policy denies never reach an agent through airlock's database
+  tools.** An agent works only on databases its token is granted, cannot send
+  SQL, and is refused when a transfer, a backup or a restore touches a denied
+  table. What else on that server could read those tables
+  is yours to judge; see [Databases](#databases) for what airlock refuses and
+  what it cannot see.
 
 **Shells are the exception, and only where you turn them on.** A shell is the
 opposite of an approved script: whoever holds it can run anything the login
@@ -201,6 +210,7 @@ a new secret.
 | `tunnels` | `per_connection` (16 open tunnels), `idle_timeout` (30m) and `max_duration` (12h), and `lanes` (8 SSH channels per tunnel, 1 to turn striping off, at most 32); see [Tunnels](#tunnels). A [service](#tunnel-services) can set its own time limits. |
 | `shells` | Limits for [shells](#shells): `per_connection` (4 open sessions), `idle_timeout` (30m) and `max_duration` (12h). `max_output` (1MiB) caps each stream of `run_command`. |
 | `recordings` | Where shell [recordings](#recordings) go: `dir` (`state_dir/recordings`), `retention` (`90d`) and `max_size` (1GiB, then the session ends). A `dir` outside `state_dir` must be writable by airlockd: under the shipped unit, add it to `ReadWritePaths=`. |
+| `databases` | Work on [databases](#databases): `max_jobs` (4 at once) and `max_duration` (12h) of a transfer, backup, restore or drop; `backups_dir` (`state_dir/backups`) and `max_backups` (20GiB in all); and `programs`, paths by name (`pg_dump`, `psql`, `mariadb-dump`, `mariadb`) of client programs that are not on the `PATH`. A `backups_dir` outside `state_dir` needs `ReadWritePaths=`, as for recordings. |
 | `outputs` | [Big output](#big-output) kept for the agent to read: `ttl` (1h, at most 24h), `max_size` (32MiB a call, split across fan-out targets; at most 48MiB, 0 keeps nothing) and `max_memory` (256MiB in all, oldest dropped first). Kept in memory only; a restart drops it. |
 
 Durations are Go durations such as `90s` or `1h30m`, or whole days such as
@@ -452,7 +462,8 @@ credential airlock holds. To restore, stop airlockd, copy the backup to
 `/var/lib/airlock/airlock.db` (owner `airlock`, mode 0600) and start it with
 the same vault key. Owner grants, pending approvals and open tunnels live in
 memory and are not part of a backup. Neither are recordings: they are
-files under `recordings.dir`; copy that folder if you want them kept.
+files under `recordings.dir`; copy that folder if you want them kept. The
+same goes for backups of [databases](#client-programs-and-backups).
 
 **Audit log rotation and certificate renewal.** airlockd reopens
 `audit_log` and reloads its TLS certificates on `SIGHUP`
@@ -479,6 +490,13 @@ Then `airlockd status` shows the new version. airlockd brings the state file
 up to date when it opens it (it adds what the new version keeps; nothing
 already there is rewritten), and kept-mode runners on servers are replaced
 on each connection's next call.
+
+A new version may add built-in tools, whose names scripts cannot have: the
+database tools took `db_list`, `db_inspect`, `db_transfer`, `db_backup`,
+`db_backups`, `db_restore`, `db_create`, `db_drop` and `db_job`. A script of
+yours by such a name cannot be saved again, and a token with databases gets
+the built-in tool instead of it. Save it under another name and delete the
+old one.
 
 To go back, stop airlockd, reinstall the old
 binary and copy `airlock.db.before-upgrade` back; delete the copy once you
@@ -763,6 +781,10 @@ stop at `limit`; when more is left, the result has `next_offset`, and the
 next call passes it as `offset`. A `truncated` result with no `next_offset`
 stopped at the walk's own bound (its depth, or the most entries one call
 walks): narrow `path` instead.
+
+A token that is granted [databases](#databases) also gets the `db_…` tools.
+They take a database as `SERVER/DATABASE`, not a target, and no tool choice of the token turns
+them on or off: the grants do.
 
 ### Big output
 
@@ -1336,6 +1358,188 @@ longer allows within seconds; `airlock token revoke` removes its keys with
 it. So an agent has the same permissions whether you hand it a key or the
 CLI with a token: the token decides.
 
+## Databases
+
+airlock can copy one database into another, back databases up and restore
+them, for PostgreSQL and MariaDB (MySQL too), through the connections you
+already have. An agent can be granted some of that, and kept from the tables
+it must not see. The work is done by
+[siphon](https://github.com/jlrickert/siphon), as a library inside airlockd.
+
+airlock connects to **database servers**, not to single databases. Record a
+server once and every database on it is there to use, new ones included,
+written `SERVER/DATABASE`:
+
+```sh
+# The password comes from a prompt
+airlock dbserver create reports --host db.example.com --engine postgresql --user app
+# Through an SSH tunnel: on these connections' own machines
+airlock dbserver create test --connection web-1 --engine postgresql --user app --tag test
+airlock dbserver create dev --connection web-2 --engine postgresql --user app --tag dev
+airlock dbserver test dev
+airlock database list                # what every server holds now
+
+# A copy to work on, under any name you like, and gone again after
+airlock database transfer test/shop dev/my_feature --create-database
+airlock database inspect dev/my_feature
+airlock database drop dev/my_feature
+
+airlock database transfer test/shop dev/shop --dry-run
+airlock database transfer test/shop dev/shop --exclude 'log*' --limit 1000 --time-column created_at
+airlock database backup test/shop
+airlock backup list
+airlock backup restore bak_… --to dev/shop --replace
+airlock job list                     # what runs, and what ran since airlockd started
+```
+
+The GUI's Databases page does the same. airlock keeps no list of databases: it
+asks the server each time, and leaves out the ones the server keeps for itself
+(`postgres`, `mysql` and the like), which cannot be used or dropped.
+
+Passwords are sealed in the vault. Dump and load programs run on the airlockd
+host and get a private socket that is already logged in, never the password.
+Data passes through airlockd, which keeps none of it but backups. To make and
+drop databases, the login needs the right to: `createdb` in PostgreSQL, a grant
+on the names in MariaDB.
+
+Before a transfer or a restore replaces anything, and before a database is
+dropped, airlock backs up what would be lost; `airlock job show` names that
+backup. PostgreSQL drops no database that others are connected to.
+`--read-only` on a server refuses every change to its databases, yours too.
+
+### Reaching a server
+
+- **Directly**, airlockd connects to `--host` itself, over TLS. `127.0.0.1` is
+  then airlockd's own machine.
+- **Through an SSH tunnel** (`--connection`), airlockd logs in to that
+  connection's machine and reaches the database from there: at `127.0.0.1`, or
+  at a `--host` the machine can reach.
+
+Everything else works the same on both. `airlock dbserver update` moves a
+server from one to the other (`--connection web-1`, or `--direct --host HOST`),
+and a server is recorded only once, whichever way. Without a tunnel, `--tls`
+says what the server must show:
+
+| `--tls` | Means |
+|---|---|
+| `verify` (default) | The certificate must be valid for the host, by the authorities the system trusts, or by those in `--ca-file`. |
+| `unverified` | TLS with any certificate. Nobody can listen in, but airlockd would not notice another machine in the server's place. |
+| `plain` | No encryption, for a network you trust. |
+
+With the first two, a server that offers no TLS is refused before the login
+begins. Through a tunnel there is nothing to choose: SSH protects the way to
+its machine, and TLS is used past it when the database offers it, unverified.
+
+`--compress` has a MariaDB or MySQL server compress what goes between it and
+airlockd, either way, which helps on a slow network. A server that does not
+offer it is used without. PostgreSQL has no such thing.
+
+airlock logs in by password: SCRAM on PostgreSQL, `mysql_native_password` or
+`ed25519` on MariaDB and MySQL. It cannot log in with MySQL 8's default
+`caching_sha2_password`, a client certificate or a cloud provider's identity.
+
+### Policies
+
+A policy is a rule every agent is held to, whatever its token says. It names
+servers, by name or by tag, and can be limited to some databases on them:
+
+```sh
+# On the test and production servers, these tables are never an agent's
+airlock policy create personal-data --dbserver-tag test --dbserver-tag prod \
+  --deny-table users --deny-table logins --deny-table 'pay_*'
+# Agents may not drop the shared databases
+airlock policy create shared --dbserver dev --database 'shared_*' --deny-action drop
+# With nothing named to deny, the databases are closed to agents
+airlock policy create hr --all-dbservers --database '/^hr/'
+airlock database rules test/shop     # the policies on it, and which tokens may use it
+```
+
+You are not held to policies, only agents are. And **a copy carries no
+protection with it**: the policies of where it lands apply. An agent's own copy
+never holds a denied table, but if you copy all of `test/shop` to `dev/shop`,
+its `users` are open to agents there unless a policy covers `dev`.
+
+### What an agent may do
+
+A token starts with no databases. Each grant gives it actions on some servers,
+by name or by tag, and there on every database or on those whose names match:
+
+```sh
+airlock token grant dev-db --dbserver test --action read --action backup
+airlock token grant dev-db --dbserver dev --database 'agent_*' --action create --action write --action drop
+airlock token grant dev-db --dbserver blog --action read --table 'posts*' --deny-table posts_drafts
+airlock token show dev-db            # its grants, numbered
+airlock token ungrant dev-db --number 3
+```
+
+| Action | Allows |
+|---|---|
+| `read` | Transfer out of it. |
+| `backup` | Back it up, and restore its backups into a database the token may write to. |
+| `write` | Transfer and restore into it. |
+| `create` | Make a database of that name, empty or as the destination of a transfer or a restore (which also needs `write`). |
+| `drop` | Drop it, after a backup. |
+
+Any action also lets it list the tables. The agent then has the tools
+`db_list`, `db_inspect`, `db_transfer`, `db_backup`, `db_backups`,
+`db_restore`, `db_create`, `db_drop` and `db_job`, as far as its grants have a
+use for them, and no way to send SQL. The rules:
+
+- **What a policy denies, no grant gives back.** The agent sees a denied
+  table's name and that it is denied, and nothing else of it.
+- **Deny wins.** A deny in any of the token's grants beats every allow, and so
+  does denying the connection a server is on.
+- **An agent hears only of databases its grants match.** For any other name the
+  answer is the same whether there is such a database or not.
+- **A request that touches a table kept back is refused**, naming the tables,
+  until the agent excludes them. Nothing is left out silently.
+- **Partitions and child tables** follow the tables they belong to.
+- **Backups are no way around.** A backup's tables are checked against today's
+  rules for the database it was taken of, also in a backup you took yourself.
+- **An agent cannot change a database with tables kept from it**, nor any
+  database on a MariaDB server where a policy or a grant keeps something back:
+  what it loads could bring a trigger or a function that copies them.
+- **No raw conditions and no snapshots** where tables are kept back. Row
+  limits and time windows are fine.
+
+A job ends within seconds when its token is revoked, its grant removed, or a
+policy takes something it relies on.
+
+**Other ways to the same tables.** A token that is kept from something on a
+database server cannot also have a shell, a tunnel to the server's port, or a
+unix socket service on that machine. For a server airlockd connects to
+directly, that is any connection to the same host. airlock refuses to save any side of such
+a combination, and checks again at each use. It cannot judge scripts, script
+services and file tools: the token's and the server's pages list those under
+"possible way around", for you to look at.
+
+What airlock cannot see:
+
+- another server, or a program of yours, that reaches the database over the
+  network;
+- that two different host names are the same machine;
+- that a table no policy names holds copies of a denied one's rows;
+- on MariaDB, that a view or trigger an agent loads into one database reads
+  another that it was not granted. A policy that closes the other one makes
+  airlock refuse the load; so does a login without rights there.
+
+So the **database login's own permissions are the last word**. Give airlock a
+user that can read and write no more than the work needs; a table that user
+cannot read cannot leak.
+
+### Client programs and backups
+
+airlockd runs `pg_dump` and `psql`, or `mariadb-dump` and `mariadb`, from its
+own host. The airlockd image has them. Elsewhere, install the ones you need;
+`pg_dump` must be no older than the server it reads. PostgreSQL's must be a
+release that refuses commands hidden in a dump: 18 or later, or 17.6, 16.10,
+15.14, 14.19 or 13.22. airlock refuses to run older ones.
+
+Backups are folders under `databases.backups_dir`, readable by airlockd's
+account only, and stay until you delete them. They are **not encrypted**, and
+`airlockd backup` does not include them. When they reach
+`databases.max_backups`, new ones are refused until you delete some.
+
 ## Shells
 
 Scripts are the normal way to work through airlock. A shell is for what they
@@ -1559,8 +1763,8 @@ stays running is a tunnel **relay** (`airlock-runner relay`), one per pooled
 SSH connection that carries striped tunnels: it listens on a socket in a
 private folder under `~/.airlock/relay-*`, accepts only lanes that present the
 secret airlockd gave it on stdin, reaches only the loopback port or socket the
-tunnel was granted, and exits and removes its folder when that SSH connection
-closes (leftovers are swept by the next one). `airlock connection uninstall
+tunnel was granted, and exits and removes its folder (and an empty
+`~/.airlock`) when that SSH connection closes (leftovers are swept by the next one). `airlock connection uninstall
 NAME` removes the runner and stops the relay, which ends striped tunnels open
 on it. The commands airlockd runs over
 SSH are fixed strings; the only variable part is a random hex nonce.
@@ -1670,7 +1874,10 @@ mise run stack:seed    # load dev/fixtures: credentials, tagged scripts,
                        # connections web-1 (shells allowed), web-2 (ephemeral runner),
                        # web-2-bare (no runner), web-2-ca (certificate login), web-1-pw,
                        # SSH key dev, agent token dev-agent (all tools, ports 8080 and 5432, services sql and dump_app,
-                       # no shell) and agent token dev-db (web-1, tools tagged db)
+                       # no shell), agent token dev-db (web-1, tools tagged db; reads and backs up what the test
+                       # database servers hold, and has databases dev_* on the dev ones), a PostgreSQL and a MariaDB
+                       # server on each machine, a PostgreSQL server without SSH (direct-pg), and the policy
+                       # personal-data on the test ones
 mise run shell:admin   # shell with the airlock CLI, logged in as the owner (tab completion on);
                        # `mise run shell` is the same
 mise run shell:agent   # shell with only the dev-agent token: what an agent gets
@@ -1685,7 +1892,8 @@ mise run stack:reset   # remove data (keys in .dev/ are kept)
 | web GUI | `http://localhost:8445` | password in `.dev/owner.password` |
 | SSH endpoint | `127.0.0.1:2222` | tunnels, and shells on web-1; the seed registers `.dev/keys/id_ed25519` as key `dev` |
 | metrics | `http://127.0.0.1:9464/metrics` | Prometheus text |
-| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_restore`, with the password in the connection's secret `PGPASSWORD`). Their sshd trusts the CA in `/etc/ssh/airlock_ca.pub`, which `stack:seed` fills with `dev-ca`'s key as root |
+| web-1, web-2 | inside the stack only | users `deploy` (key) and `pwuser` (password), logs in `/var/log/app`; on their own loopback, a file server on `127.0.0.1:8080` and PostgreSQL on `127.0.0.1:5432` (role and database `app`, password `airlock-dev-db`), with the sample database `shop`, and MariaDB on `127.0.0.1:3306` with `blog` (user `app`, the same password); web-1 lists both as tunnel ports, and has the services `sql` (port), `pg` (socket), `dump_app` and `restore_copy` (the stream scripts `db_dump` and `db_load`, with the password in the connection's secret `PGPASSWORD`). Their sshd trusts the CA in `/etc/ssh/airlock_ca.pub`, which `stack:seed` fills with `dev-ca`'s key as root |
+| db-1 | inside the stack only | the same image, whose PostgreSQL and MariaDB listen on the network, with a certificate for `db-1` from the CA `.dev/tls/ca.crt` (`/dev-state/tls/ca.crt` in `shell:admin`); no connection leads to it |
 
 Keys, the vault key and tokens, and the GUI password, are generated into `.dev/`
 (gitignored) on the first `mise run stack`. Open the GUI at `localhost`, not
@@ -1752,6 +1960,9 @@ shells (OpenSSH with a terminal, a command and `scp` through the SSH endpoint,
 and without either, a transcript for each), certificates both ways (issue,
 log in, wrong connection, revoke; a server that trusts the CA and one that
 does not),
+databases on real PostgreSQL and MariaDB servers (what an agent's rules refuse, from every side, partitions,
+backups made before a table was denied, databases made and dropped by name, names that are commands, a token revoked or a policy
+added during a transfer),
 metrics, `airlockd status` and a backup, and the footprint on the servers: `authorized_keys` unchanged, nothing left by the
 ephemeral runner or with no runner, only `~/.airlock/airlock-runner` by the kept one (and a tunnel relay's folder while it runs), nothing
 after `airlock connection uninstall`. `AIRLOCK_ITEST_KEEP=1` leaves the stack up
