@@ -1,7 +1,8 @@
 # A test server for the dev stack: OpenSSH with a key user and a password
-# user, and PostgreSQL on the loopback for bulk tunnel transfers.
+# user, PostgreSQL and MariaDB on the loopback (on the network where the
+# target has a certificate), both with sample databases (shop.postgresql.sql, blog.mariadb.sql).
 FROM docker.io/library/debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-server python3 procps postgresql iproute2 \
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server python3 procps postgresql mariadb-server iproute2 \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i "s/^ssl = on/ssl = off/" /etc/postgresql/*/main/postgresql.conf \
     && grep -q "^host *all *all *127.0.0.1/32 *scram-sha-256" /etc/postgresql/*/main/pg_hba.conf \
@@ -13,6 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-server 
     && echo 'pwuser:airlock-dev-password' | chpasswd \
     && mkdir -p /run/sshd /var/log/app
 COPY sshd_config /etc/ssh/sshd_config.d/airlock-dev.conf
+COPY *.sql /usr/local/share/airlock-dev/
 COPY entrypoint.sh /usr/local/sbin/target-entrypoint
 EXPOSE 22
 ENTRYPOINT ["/bin/sh", "/usr/local/sbin/target-entrypoint"]

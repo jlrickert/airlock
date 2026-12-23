@@ -10,6 +10,8 @@
 #            which only the host's loopback reaches; dev only)
 #   web-1    OpenSSH test server (users deploy: key, pwuser: password)
 #   web-2    same
+#   db-1     a database server that is not behind a connection: PostgreSQL and
+#            MariaDB on the network, with a certificate from .dev/tls/ca.crt
 #   client   `mise run shell:admin` (or `shell`): airlock CLI logged in as the
 #            owner, .dev/ mounted, a scratch /work, Claude Code
 #   agent    `mise run shell:agent`: what an agent gets. Only the dev-agent
@@ -48,6 +50,17 @@ services:
     hostname: web-2
     environment: {TARGET_NAME: web-2}
     volumes: ["${AIRLOCK_STACK_DIR:-./.dev}:/seed:ro"]
+
+  db-1:
+    build: *target
+    image: localhost/airlock-dev/target
+    hostname: db-1
+    environment: {TARGET_NAME: db-1}
+    # The integration tests slow its network with tc.
+    cap_add: [NET_ADMIN]
+    volumes: ["${AIRLOCK_STACK_DIR:-./.dev}:/seed:ro"]
+    # A name its certificate is not for.
+    networks: {default: {aliases: [db-alias]}}
 
   client:
     profiles: [tools]
