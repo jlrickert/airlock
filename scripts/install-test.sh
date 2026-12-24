@@ -1,5 +1,5 @@
 #!/bin/sh
-# The install test's hosts: installs airlock the way the README tells a user
+# The install test's hosts: installs airlock the way docs/gateway.md tells a user
 # to, from the release tarball, on VM-like hosts with systemd as PID 1, and
 # leaves them running for the tests (go test -tags installtest
 # ./installtest/). Nothing here touches the dev or integration stacks.
@@ -100,12 +100,12 @@ down() {
   rm -rf "$dir"
 }
 
-# readme_block prints the first sh block after a heading of a README.
-readme_block() { # heading [file]
-  awk -v h="$1" '$0 == h {f=1} f&&/^```sh/{g=1;next} g&&/^```/{exit} g' "${2:-README.md}"
+# docs_block prints the first sh block after a heading of a page.
+docs_block() { # heading file
+  awk -v h="$1" '$0 == h {f=1} f&&/^```sh/{g=1;next} g&&/^```/{exit} g' "$2"
 }
 
-# run_block runs a README block as root on gw in an extracted archive.
+# run_block runs a docs block as root on gw in an extracted archive.
 run_block() { # name archive-dir
   on gw sh -c "cat > /root/$1.sh" < "$dir/$1.sh"
   on gw sh -euc "cd /root/$2 && sh -eux /root/$1.sh" > "$dir/$1.log" 2>&1 || {
@@ -114,7 +114,7 @@ run_block() { # name archive-dir
   }
 }
 
-# new_config writes the example config, edited as the README says (api, web
+# new_config writes the example config, edited as the docs say (api, web
 # and their tls), for this network.
 new_config() { # archive-dir
   echo "   config: web on 19444 for $hc and the network; SSH endpoint and metrics for the client only"
@@ -144,13 +144,13 @@ owner_token() { # log
 }
 
 install_new() { # arch
-  echo "== install airlockd (README \"Gateway setup\", verbatim)"
+  echo "== install airlockd (docs/gateway.md, verbatim)"
   d="airlockd_${version}_linux_$1"
   engine cp "dist/$d.tar.gz" "$pre-gw:/root/"
   on gw sh -eu -c "cd /root && tar -xzf $d.tar.gz && cp ca/cert.pem ca/key.pem $d/"
   new_config "$d"
-  readme_block "## Gateway setup" > "$dir/setup.sh"
-  [ -s "$dir/setup.sh" ] || { echo "no setup block found in README.md" >&2; exit 1; }
+  docs_block "# Gateway setup" docs/gateway.md > "$dir/setup.sh"
+  [ -s "$dir/setup.sh" ] || { echo "no setup block found in docs/gateway.md" >&2; exit 1; }
   run_block setup "$d"
   # The last command prints the owner token.
   owner_token "$dir/setup.log"
