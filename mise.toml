@@ -65,7 +65,7 @@ description = "Tunnel throughput on the dev stack: a PostgreSQL dump and restore
 run = "scripts/bench-tunnel.sh"
 
 [tasks."test:install"]
-description = "Install the release by the README on systemd hosts, and check that all of it works there (needs podman or docker)"
+description = "Install the release by docs/gateway.md on systemd hosts, and check that all of it works there (needs podman or docker)"
 run = "go test -tags installtest -count=1 -timeout 30m -v ./installtest/"
 
 [tasks."release:dry"]

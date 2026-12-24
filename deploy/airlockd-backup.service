@@ -1,7 +1,7 @@
 # A dated backup of airlock's state file, taken from the running daemon
 # over its admin socket. Started daily by airlockd-backup.timer; keeps two
 # weeks. Secrets in a backup stay encrypted under the vault key: keep the
-# key apart from the backups. See "Backups" in the README.
+# key apart from the backups. See "Backups" in docs/gateway.md.
 [Unit]
 Description=airlock state backup
 After=airlockd.service

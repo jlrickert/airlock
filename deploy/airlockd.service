@@ -1,6 +1,6 @@
 # airlockd as a hardened systemd service. Install the binary to
 # /usr/local/bin/airlockd, the config to /etc/airlock/airlockd.json and the
-# vault key to /etc/airlock/vault.key (root, 0600); see the README.
+# vault key to /etc/airlock/vault.key (root, 0600); see docs/gateway.md.
 [Unit]
 Description=airlock gateway
 Wants=network-online.target

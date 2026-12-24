@@ -36,12 +36,12 @@ archives:
     ids: [airlockd]
     name_template: "airlockd_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     wrap_in_directory: true
-    files: [LICENSE, README.md, deploy/*]
+    files: [LICENSE, README.md, CONTRIBUTING.md, docs/*.md, deploy/*]
   - id: airlock
     ids: [airlock]
     name_template: "airlock_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     wrap_in_directory: true
-    files: [LICENSE, README.md]
+    files: [LICENSE, README.md, CONTRIBUTING.md, docs/*.md]
 
 checksum:
   name_template: SHA256SUMS
@@ -66,6 +66,5 @@ brews:
     test: |
       assert_match version.to_s, shell_output("#{bin}/airlock version")
 
-# The release notes are the tag's message.
-changelog:
-  disable: true
+# The release notes are the tag's message, passed with --release-notes. Do not
+# disable the changelog: that drops them too.

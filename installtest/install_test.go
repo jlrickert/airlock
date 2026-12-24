@@ -1,7 +1,7 @@
 //go:build installtest
 
 // Package installtest checks a release on VM-like hosts:
-// airlockd installed from the release tarball by the README's own commands
+// airlockd installed from the release tarball by docs/gateway.md's own commands
 // under the hardened systemd unit, with TLS, and two OpenSSH servers whose
 // authorized_keys is managed by root (Debian and AlmaLinux). See
 // scripts/install-test.sh, which TestMain runs.
@@ -571,8 +571,8 @@ ssh-keygen -lf /root/.ssh/known_hosts`)
 
 // testShells: a recorded command over HTTPS and over the SSH endpoint once
 // srv-1 allows shells, transcripts private under the hardened unit, and
-// logins with short-lived certificates set up the two ways the README
-// gives: TrustedUserCAKeys on srv-2 (AlmaLinux) and a cert-authority line
+// logins with short-lived certificates set up the two ways the docs
+// give: TrustedUserCAKeys on srv-2 (AlmaLinux) and a cert-authority line
 // in srv-1's root-managed authorized_keys. Root on the servers installs
 // both, never airlock; the servers' footprints are otherwise unchanged.
 func testShells(t *testing.T) {

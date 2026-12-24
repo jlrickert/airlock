@@ -1,6 +1,6 @@
 # Install test gateway host: a plain Debian box with systemd as PID 1, as a
 # real VM would have. airlock is not in the image: scripts/install-test.sh
-# copies the release tarball in and runs the README's install steps.
+# copies the release tarball in and runs the install steps of docs/gateway.md.
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus sudo logrotate openssl curl ca-certificates jq procps \
