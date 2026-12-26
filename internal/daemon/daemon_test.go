@@ -42,6 +42,7 @@ func TestParseConfig(t *testing.T) {
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "tls": {"cert": "x"}}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "public_url": "airlock.example.com"}}`,
 		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "public_url": "https://airlock.example.com/mcp"}}`,
+		`{"state_dir": "/s", "api": {"listen": "127.0.0.1:1", "trusted_proxies": ["127.0.0.1"]}}`,
 		webCfg(`"listen": "0.0.0.0:8444", "base_url": "https://a.example.com"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "http://a.example.com"`),
 		webCfg(`"listen": "127.0.0.1:8444", "base_url": "https://10.0.0.1"`),

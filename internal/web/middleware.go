@@ -3,12 +3,12 @@ package web
 import (
 	"context"
 	"crypto/subtle"
-	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 
 	"github.com/jlrickert/airlock/internal/store"
+	"github.com/jlrickert/airlock/internal/wire"
 )
 
 // csp allows the page's own files and nothing else: no inline script or
@@ -60,7 +60,7 @@ func addrFrom(ctx context.Context) string {
 // from the GUI's own origin; and the session cookie, if any, is loaded.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		addr := s.clientAddr(r)
+		addr := wire.ForwardedAddr(r, s.cfg.TrustedProxies)
 		setSecurityHeaders(w.Header(), s.secure)
 		if !s.allowedAddr(addr) {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -148,45 +148,10 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
 }
 
-// clientAddr is the address of the connection, unless that is a trusted
-// proxy. A trusted proxy's X-Forwarded-For header is then read from the
-// right, past any further trusted proxies, to the first address that is not
-// one. Anything left of that came from the client and is not believed.
-func (s *Server) clientAddr(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if peer, err := netip.ParseAddr(host); err != nil || !inAny(s.cfg.TrustedProxies, peer) {
-		return host
-	}
-	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for i := len(hops) - 1; i >= 0; i-- {
-		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-		if err != nil {
-			break
-		}
-		if !inAny(s.cfg.TrustedProxies, hop) {
-			return hop.Unmap().String()
-		}
-	}
-	return host
-}
-
 func (s *Server) allowedAddr(addr string) bool {
 	if len(s.cfg.AllowedCIDRs) == 0 {
 		return true
 	}
 	a, err := netip.ParseAddr(addr)
-	return err == nil && inAny(s.cfg.AllowedCIDRs, a)
-}
-
-func inAny(prefixes []netip.Prefix, a netip.Addr) bool {
-	a = a.Unmap()
-	for _, p := range prefixes {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
+	return err == nil && wire.AddrIn(s.cfg.AllowedCIDRs, a)
 }

@@ -259,6 +259,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		Store: st, Transport: tr, Access: d.authority, Log: log, Audit: events, Version: opts.Version,
 		PerConnection: cfg.Tools.PerConnection, Total: cfg.Tools.Total,
 		SessionTimeout: time.Duration(cfg.API.SessionTimeout),
+		BehindProxy:    len(cfg.API.TrustedProxies) > 0,
 		Databases:      d.databases,
 		Shells:         d.shells, CommandOutput: int(cfg.Shells.MaxOutput),
 		Outputs: gateway.OutputsConfig{TTL: time.Duration(cfg.Outputs.TTL), MaxSize: int(cfg.Outputs.MaxSize),
@@ -293,7 +294,7 @@ func build(cfg *Config, opts Options) (d *airlockd, err error) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = io.WriteString(w, "ok\n")
 	})
-	d.api = mux
+	d.api = wire.BehindProxies(prefixes(cfg.API.TrustedProxies), mux)
 
 	if cfg.Web != nil {
 		if d.gui, err = web.New(web.Config{

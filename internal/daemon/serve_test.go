@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/jlrickert/airlock/internal/audit"
 	"github.com/jlrickert/airlock/internal/sshkey"
 	"github.com/jlrickert/airlock/internal/store"
 	"github.com/jlrickert/airlock/internal/transport/fake"
@@ -82,5 +84,71 @@ func TestBuildWiring(t *testing.T) {
 	call("POST", "/connections/web-1/test", nil, http.StatusOK)
 	if got := <-tested; got != "web-1" {
 		t.Fatalf("tested %q", got)
+	}
+}
+
+// Behind a trusted proxy, a token's address limit applies to the client the
+// proxy names, and the audit log shows that client.
+func TestTokenCIDRsBehindProxy(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "airlock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := vault.GenerateKey()
+	h, _, err := vault.Init(vault.ParseSecret([]byte(key)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InitVault(h); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(vault.EnvKey, key)
+	_, agent, err := st.CreateToken(store.Token{Name: "agent", Kind: store.TokenAgent, CIDRs: []string{"10.0.0.0/8"}, Tools: store.Scope{All: true}, Connections: store.Scope{All: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	d, err := build(&Config{StateDir: dir, LogLevel: "error", API: API{Listen: "127.0.0.1:0", TrustedProxies: []string{"127.0.0.1/32"}}},
+		Options{Stderr: io.Discard, Transport: &fake.Transport{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+
+	for _, c := range []struct {
+		remote, xff, addr string
+		ok                bool
+	}{
+		{"127.0.0.1:5000", "10.1.2.3", "10.1.2.3", true},
+		{"127.0.0.1:5000", "198.51.100.7", "198.51.100.7", false},
+		{"127.0.0.1:5000", "10.1.2.3, 198.51.100.7", "198.51.100.7", false},
+		{"198.51.100.7:5000", "10.1.2.3", "198.51.100.7", false},
+	} {
+		do := func(method, path string, header map[string]string) int {
+			// As a real server on loopback sets it, with the proxy's public Host.
+			r := httptest.NewRequest(method, "https://airlock.example.com"+path, nil)
+			r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8443}))
+			r.RemoteAddr = c.remote
+			r.Header.Set("X-Forwarded-For", c.xff)
+			r.Header.Set("Authorization", "Bearer "+agent)
+			for k, v := range header {
+				r.Header.Set(k, v)
+			}
+			w := httptest.NewRecorder()
+			d.api.ServeHTTP(w, r)
+			return w.Code
+		}
+		if code := do("POST", "/mcp", nil); (code == http.StatusUnauthorized) == c.ok || code == http.StatusForbidden {
+			t.Errorf("mcp from %s for %q: %d, want let in = %v", c.remote, c.xff, code, c.ok)
+		}
+		// A tunnel is refused alike for every reason; the audit log has the
+		// address it was asked from.
+		if code := do("GET", wire.TunnelPath+"web-1?port=5432", map[string]string{"Connection": "Upgrade", "Upgrade": wire.TunnelProtocol}); code != http.StatusForbidden {
+			t.Fatalf("tunnel: %d", code)
+		}
+		if recs, _ := d.ring.Read(0, audit.Filter{Type: "tunnel"}, 1); len(recs) != 1 || recs[0].Str(audit.KeyAddr) != c.addr {
+			t.Errorf("tunnel from %s for %q: audited as %+v, want %s", c.remote, c.xff, recs, c.addr)
+		}
 	}
 }

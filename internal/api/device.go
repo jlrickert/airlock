@@ -33,7 +33,7 @@ func (s *Server) startDevice(w http.ResponseWriter, r *http.Request) error {
 	if s.Devices == nil || s.WebURL == "" {
 		return errNoGUI
 	}
-	key := "device:" + remoteHost(r)
+	key := "device:" + wire.ClientAddr(r)
 	if !s.limiter().Allow(key) {
 		return errTooMany
 	}
@@ -43,7 +43,7 @@ func (s *Server) startDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Every start counts, so one address cannot fill the table.
 	s.limiter().Fail(key)
-	code, dev, interval, err := s.Devices.Start(in.Client, remoteHost(r))
+	code, dev, interval, err := s.Devices.Start(in.Client, wire.ClientAddr(r))
 	if errors.Is(err, approval.ErrFull) {
 		return errTooMany
 	}
@@ -62,7 +62,7 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) error {
 	if s.Devices == nil || s.WebURL == "" {
 		return errNoGUI
 	}
-	key := "poll:" + remoteHost(r)
+	key := "poll:" + wire.ClientAddr(r)
 	if !s.limiter().Allow(key) {
 		return errTooMany
 	}

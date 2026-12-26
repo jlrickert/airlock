@@ -47,7 +47,7 @@ a new secret.
 | `state_dir` | Database and admin socket (mode 0700). |
 | `audit_log` | File for JSON audit records; stderr if empty. |
 | `log_level` | `debug`, `info`, `warn` or `error`. |
-| `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
+| `api` | The listener for `/mcp` and `/api/v1`: `listen`, its address; `tls`, `{"cert", "key"}` files (TLS 1.3 only; without it `listen` must be loopback unless `allow_plain_http` is set, for a TLS-terminating proxy); `trusted_proxies`, the CIDRs of proxies whose `X-Forwarded-For` names the client, see [Behind a proxy](#behind-a-proxy); `public_url`, optional, where agents reach it, such as `https://airlock.example.com:8443` (no path), only shown in the commands the GUI's token pages print; and `session_timeout`, after which an idle MCP session is closed (1h). |
 | `web` | The optional [web GUI](web-gui.md). Without it the GUI is off. |
 | `ssh_endpoint` | `{"listen", "allowed_cidrs"}`: the SSH endpoint for tunnels, and shells where allowed; see [SSH endpoint](tunnels.md#ssh-endpoint). Off without it. Also `max_cert_ttl` (24h; 1m to 30 days), the longest [certificate](certificates.md#certificates-for-the-ssh-endpoint) it issues, and `accept_keys` (true); set that to false to accept certificates only. |
 | `metrics` | `{"listen", "allowed_cidrs"}`: Prometheus metrics; see [Operations](#operations). Off without it. |
@@ -63,6 +63,39 @@ Durations are Go durations such as `90s` or `1h30m`, or whole days such as
 `30d`. Sizes are bytes, or a number with `KiB`, `MiB` or `GiB`.
 
 `airlockd config check` validates a file.
+
+## Behind a proxy
+
+A reverse proxy can put the API and the [web GUI](web-gui.md) on one address,
+such as `https://airlock.example.com`, without a port. Send `/mcp`,
+`/api/v1/`, `/tunnel/` and `/shell/` to the `api` listener and everything else
+to `web`; the GUI uses none of those paths. With the proxy on the same host:
+
+```json
+"api": {
+  "listen": "127.0.0.1:8443",
+  "trusted_proxies": ["127.0.0.1/32"],
+  "public_url": "https://airlock.example.com"
+},
+"web": {
+  "listen": "127.0.0.1:8444",
+  "trusted_proxies": ["127.0.0.1/32"],
+  "base_url": "https://airlock.example.com"
+}
+```
+
+- Set `trusted_proxies` on both. Without it every client has the proxy's
+  address: token `--cidr` limits and `allowed_cidrs` check the wrong one,
+  sign-in throttling treats everyone as one client, and the audit log doesn't
+  show who called. On loopback, `/mcp` also refuses every request that
+  doesn't name `localhost` in its `Host` header until it is set.
+- List only the proxy itself. Whatever can connect from a trusted address can
+  claim to be any client.
+- The proxy must add the client's address to `X-Forwarded-For`, pass HTTP/1.1
+  upgrades and not buffer responses, and its timeouts must be longer than the
+  `idle_timeout` of `tunnels` and `shells`.
+- The [SSH endpoint](tunnels.md#ssh-endpoint) isn't HTTP and keeps a port of
+  its own.
 
 ## Hardening
 

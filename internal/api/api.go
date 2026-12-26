@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -66,7 +65,7 @@ func (s *Server) limiter() *passwd.Limiter {
 // carries, or its CLI session.
 func who(r *http.Request) audit.Actor {
 	tok, _ := tokenFrom(r.Context())
-	return audit.Actor{Name: tok.Name, Kind: access.KindOwner, Via: audit.ViaAPI, Addr: remoteHost(r)}
+	return audit.Actor{Name: tok.Name, Kind: access.KindOwner, Via: audit.ViaAPI, Addr: wire.ClientAddr(r)}
 }
 
 type tokenKey struct{}
@@ -74,14 +73,6 @@ type tokenKey struct{}
 func tokenFrom(ctx context.Context) (store.Token, bool) {
 	t, ok := ctx.Value(tokenKey{}).(store.Token)
 	return t, ok
-}
-
-func remoteHost(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 type handler func(w http.ResponseWriter, r *http.Request) error

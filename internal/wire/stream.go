@@ -23,15 +23,6 @@ func Bearer(r *http.Request) (string, bool) {
 	return strings.TrimSpace(secret), ok
 }
 
-// ClientAddr is the request's client address without the port.
-func ClientAddr(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 // Upgrades reports whether the request asks to switch to protocol.
 func Upgrades(r *http.Request, protocol string) bool {
 	if !strings.EqualFold(r.Header.Get("Upgrade"), protocol) {

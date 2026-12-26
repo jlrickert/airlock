@@ -38,6 +38,8 @@ type Config struct {
 	Total         int
 	// SessionTimeout closes idle MCP sessions. Default 1h.
 	SessionTimeout time.Duration
+	// BehindProxy says that a proxy passes requests on, under a public name.
+	BehindProxy bool
 	// Access checks the tokens presented at /mcp. Nil makes one.
 	Access *access.Authority
 	// Shells runs run_command; nil never offers it.
@@ -114,6 +116,10 @@ func New(cfg Config) *Gateway {
 	g.handler = mcp.NewStreamableHTTPHandler(g.serverFor, &mcp.StreamableHTTPOptions{
 		SessionTimeout: cfg.SessionTimeout,
 		Logger:         cfg.Log,
+		// On loopback the SDK only takes a localhost Host, against DNS
+		// rebinding. A proxy passes on the public name. The check protects
+		// servers without a login; Handler wants a token first.
+		DisableLocalhostProtection: cfg.BehindProxy,
 	})
 	ch, cancel := cfg.Store.Watch()
 	done := make(chan struct{})

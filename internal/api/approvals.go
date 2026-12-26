@@ -74,7 +74,7 @@ func (s *Server) hold(w http.ResponseWriter, r *http.Request, tok store.Token, h
 		return rec.result()
 	}
 	c, err := s.Approvals.Add(approval.Change{Token: tok.Name, Method: r.Method, Path: shownPath(r.URL),
-		ContentType: r.Header.Get("Content-Type"), Body: body, Addr: remoteHost(r)}, replay)
+		ContentType: r.Header.Get("Content-Type"), Body: body, Addr: wire.ClientAddr(r)}, replay)
 	if errors.Is(err, approval.ErrFull) {
 		return &httpError{status: http.StatusTooManyRequests, body: wire.Error{Code: "rate_limited",
 			Message: "too many changes are waiting for approval; approve or deny some first"}}

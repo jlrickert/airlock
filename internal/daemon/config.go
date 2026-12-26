@@ -71,6 +71,8 @@ type API struct {
 	// unless AllowPlainHTTP is set (for a TLS-terminating proxy).
 	TLS            *TLS `json:"tls,omitempty"`
 	AllowPlainHTTP bool `json:"allow_plain_http,omitempty"`
+	// TrustedProxies may set X-Forwarded-For.
+	TrustedProxies []string `json:"trusted_proxies,omitempty"`
 	// PublicURL is where agents reach this listener, such as
 	// https://airlock.example.com:8443. It is only shown: the GUI puts it
 	// in the commands it prints for a token. Optional.
@@ -392,6 +394,11 @@ func (a *API) check() []string {
 		if u, err := url.Parse(a.PublicURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
 			strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 			p = append(p, "api.public_url must be the address agents use, such as https://airlock.example.com:8443 (no path)")
+		}
+	}
+	for _, c := range a.TrustedProxies {
+		if _, err := netip.ParsePrefix(c); err != nil {
+			p = append(p, fmt.Sprintf("api.trusted_proxies: %q is not a CIDR", c))
 		}
 	}
 	return p
